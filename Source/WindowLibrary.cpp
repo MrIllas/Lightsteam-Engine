@@ -48,159 +48,18 @@ void WindowLibrary::Start()
 void WindowLibrary::LoadZoom(const pugi::xml_node& settings)
 {
 	view.SetZoom(settings.attribute("zoom").as_float(.25f));
-	const float height = settings.attribute("drawerHeight").as_float(.35f);
-	drawerHeight = std::isfinite(height) && height > 0 && height < 1 ? height : .35f;
 }
 
 void WindowLibrary::SaveZoom(pugi::xml_node settings) const
 {
 	if (!settings.attribute("zoom")) settings.append_attribute("zoom");
 	settings.attribute("zoom") = view.zoom;
-	if (!settings.attribute("drawerHeight")) settings.append_attribute("drawerHeight");
-	settings.attribute("drawerHeight") = drawerHeight;
-}
-
-void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
-{
-	const auto& io = ImGui::GetIO();
-	const auto* payload = ImGui::GetDragDropPayload();
-	if (!enabled && payload && (payload->IsDataType("Nodes") || payload->IsDataType("VaultAssets")) &&
-		!ScriptUI::Scene().Playing())
-	{
-		const float bottom = viewport.Pos.y + viewport.Size.y;
-		const ImRect edge(viewport.Pos.x, bottom - ImGui::GetFontSize(), viewport.Pos.x + viewport.Size.x - rightInset, bottom);
-		if (edge.Contains(io.MousePos))
-		{
-			enabled = true;
-			keepFocus = true;
-		}
-	}
-
-	const auto* hovered = ImGui::GetCurrentContext()->HoveredWindow;
-	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
-	if (payload && ImGui::IsMouseDown(ImGuiMouseButton_Left))
-	{
-		if (scene && !placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") &&
-			!ScriptUI::Scene().Playing())
-		{
-			const auto* asset = resInstance->Find<Resource>(static_cast<const char*>(payload->Data));
-			if (asset)
-			{
-				const auto type = asset->GetType();
-				if (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::PREFAB || type == RESOURCE_TYPE::AUDIO_CLIP)
-				{
-					placementSource = payload->SourceId;
-				}
-			}
-		}
-		// The source tile can become completely clipped while the header is showing.
-		if (placementSource) ImGui::KeepAliveID(placementSource);
-		return;
-	}
-
-	// A clipped source tile cannot process its release. Finish its gesture before History records the drop.
-	if (placementSource && ImGui::GetActiveID() == placementSource)
-	{
-		ImGui::ClearActiveID();
-	}
-	placementSource = 0;
-}
-
-void WindowLibrary::ResetSlide()
-{
-	drawer.Reset();
-	placementSource = 0;
-}
-
-float WindowLibrary::DrawerHeight(float viewportHeight) const
-{
-	const float header = EditorDrawer::HeaderHeight();
-	const float maximum = std::max(header, viewportHeight - header);
-	const float minimum = std::min(maximum, header + 5.f * ImGui::GetFrameHeightWithSpacing());
-	return std::clamp(std::round(viewportHeight * drawerHeight), minimum, maximum);
-}
-
-float WindowLibrary::VisibleHeight() const
-{
-	return std::ceil(drawer.visible * DrawerHeight(ImGui::GetMainViewport()->Size.y));
-}
-
-void WindowLibrary::SlideDrawer()
-{
-	const auto& viewport = *ImGui::GetMainViewport();
-	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1)
-	{
-		ResetSlide();
-		return;
-	}
-	float target = enabled ? 1.f : 0.f;
-	if (enabled && placementSource) target = EditorDrawer::HeaderHeight() / DrawerHeight(viewport.Size.y);
-	drawer.Slide(target);
-}
-
-void WindowLibrary::DrawDrawer()
-{
-	const auto& viewport = *ImGui::GetMainViewport();
-	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1) return;
-	HandleDrawerInput(viewport);
-	const float visible = VisibleHeight();
-	if (visible <= 0) return;
-
-	// Slide the full-sized browser under the bottom edge so scrolling and layout stay stable.
-	ImGui::SetNextWindowViewport(viewport.ID);
-	ImGui::SetNextWindowPos({viewport.Pos.x, viewport.Pos.y + viewport.Size.y - visible});
-	ImGui::SetNextWindowSize({viewport.Size.x - rightInset, DrawerHeight(viewport.Size.y)});
-	if (drawer.opening && !keepFocus) ImGui::SetNextWindowFocus();
-	Update();
-}
-
-void WindowLibrary::StepBack()
-{
-	// NewFrame may already have cancelled the payload, but dragged still holds it here.
-	// Escape then only cancels the placement, or a cut, and leaves the drawer open.
-	if (!clipboard.cut && CanUseShortcuts()) enabled = false;
-}
-
-void WindowLibrary::DrawHeader()
-{
-	ImRect room = EditorDrawer::DrawHeader("Library");
-	if (drawer.visible == 1 && enabled && EditorDrawer::DragEdge(ImGuiDir_Up))
-	{
-		const ImGuiViewport& viewport = *ImGui::GetMainViewport();
-		const float bottom = viewport.Pos.y + viewport.Size.y;
-		drawerHeight = std::clamp((bottom - ImGui::GetMousePos().y) / viewport.Size.y, .1f, .95f);
-	}
-
-	const ImVec2 pos = ImGui::GetWindowPos();
-	const float padding = ImGui::GetStyle().WindowPadding.x;
-	ImDrawList* draw = ImGui::GetWindowDrawList();
-	std::string title = "Library   /   " + currentFolder->path;
-	if (placementSource && !dragged.empty())
-	{
-		constexpr const char* cancel = "Esc - Cancel";
-		room.Max.x -= ImGui::CalcTextSize(cancel).x;
-		draw->AddText({room.Max.x, room.Min.y}, ImGui::GetColorU32(ImGuiCol_Text), cancel);
-		room.Max.x -= padding;
-		title += "   /   " + dragged.front().name;
-	}
-	else
-	{
-		if (EditorDrawer::OptionsButton(room)) ImGui::OpenPopup("##LibraryOptions");
-		if (ImGui::BeginPopup("##LibraryOptions"))
-		{
-			DrawOptions();
-			ImGui::EndPopup();
-		}
-	}
-	if (room.GetWidth() > 0) ImGui::RenderTextEllipsis(draw, room.Min, room.Max, room.Max.x, title.c_str(), nullptr, nullptr);
-	ImGui::SetCursorScreenPos({pos.x + padding, pos.y + EditorDrawer::HeaderHeight() + ImGui::GetStyle().ItemSpacing.y});
 }
 
 void WindowLibrary::Update()
 {
-	if (EditorDrawer::Begin(*this))
+	if (BeginWindow())
 	{
-		DrawHeader();
 		if (!inspection) SynchronizeScripts();
 		dropHint = std::exchange(nextDropHint, {});
 
@@ -247,13 +106,6 @@ void WindowLibrary::Update()
 			dragged.clear();
 			dragPath.clear();
 		}
-		else if (!dragged.empty() && !placementSource && ImGui::BeginTooltip())
-		{
-			if (dragged.size() == 1) ImGui::TextUnformatted(dragged.front().name.c_str());
-			else ImGui::Text("%zu items", dragged.size());
-			if (!dropHint.empty()) ImGui::TextUnformatted(dropHint.c_str());
-			ImGui::EndTooltip();
-		}
 
 		if (nextFolder)
 		{
@@ -280,7 +132,6 @@ void WindowLibrary::Update()
 		}
 	}
 	ImGui::End();
-	keepFocus = false;
 }
 
 #pragma endregion

@@ -26,6 +26,7 @@ WindowAnimation::WindowAnimation(const char* title) : Window(false)
 
 void WindowAnimation::Update()
 {
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow())
 	{
 		auto* scene = SceneProperties::Instance();

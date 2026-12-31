@@ -162,6 +162,7 @@ WindowLighting::WindowLighting(ModuleScene& scene) : scene(scene)
 
 void WindowLighting::Update()
 {
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow())
 	{
 		auto* root = SceneProperties::Instance()->root;

@@ -3,6 +3,7 @@
 #include "PanelMaximizer.h"
 #include "ProjectCatalog.h"
 #include "Window.h"
+#include "External/PugiXml/src/pugixml.hpp"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include "SDL3/SDL.h"
 
@@ -14,27 +15,27 @@ namespace
 {
 	using Json = nlohmann::ordered_json;
 
+	std::string CaptureDocking()
+	{
+		// A layout should not change the user's table columns, sorting or other settings.
+		std::istringstream settings(ImGui::SaveIniSettingsToMemory());
+		ImGui::MarkIniSettingsDirty();
+		std::string line, result;
+		bool include = false;
+		while (std::getline(settings, line))
+		{
+			if (line.starts_with('[')) include = line.starts_with("[Window]") || line == "[Docking][Data]";
+			if (include) result += line + '\n';
+		}
+		return result;
+	}
+
 	std::string Trim(const std::string& value)
 	{
 		const auto first = value.find_first_not_of(" \t");
 		if (first == std::string::npos) return {};
 		return value.substr(first, value.find_last_not_of(" \t") - first + 1);
 	}
-}
-
-std::string EditorLayouts::CaptureDocking()
-{
-	// A layout should not change the user's table columns, sorting or other settings.
-	std::istringstream settings(ImGui::SaveIniSettingsToMemory());
-	ImGui::MarkIniSettingsDirty();
-	std::string line, result;
-	bool include = false;
-	while (std::getline(settings, line))
-	{
-		if (line.starts_with('[')) include = line.starts_with("[Window]") || line == "[Docking][Data]";
-		if (include) result += line + '\n';
-	}
-	return result;
 }
 
 void EditorLayouts::Load(std::filesystem::path path)
@@ -47,7 +48,7 @@ void EditorLayouts::Load(std::filesystem::path path)
 			std::unique_ptr<char, decltype(&SDL_free)> prefs(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
 			if (!prefs) throw std::runtime_error(SDL_GetError());
 			const auto key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
-			path = Projects::FromUtf8(prefs.get()) / "Workspaces" / (std::to_string(key) + ".json");
+			path = Projects::FromUtf8(prefs.get()) / "Layouts" / (std::to_string(key) + ".json");
 		}
 		if (std::filesystem::exists(path))
 		{
@@ -108,6 +109,23 @@ void EditorLayouts::Remove(const std::string& title)
 	Store(std::move(next));
 }
 
+EditorLayouts::Layout EditorLayouts::Default(const std::vector<Window*>& windows)
+{
+	const std::filesystem::path folder = GameFiles::Binaries() / "Resources/Defaults";
+	pugi::xml_document settings;
+	const std::string xml = GameFiles::Read(folder / "config.xml");
+	settings.load_buffer(xml.data(), xml.size());
+	const pugi::xml_node editor = settings.child("config").child("Editor");
+	if (!editor) throw std::runtime_error("Missing default panel settings.");
+	Layout layout;
+	layout.docking = GameFiles::Read(folder / "imgui.ini");
+	for (const Window* window : windows)
+	{
+		if (editor.child(window->SettingsKey()).attribute("value").as_bool()) layout.panels.insert(window->name);
+	}
+	return layout;
+}
+
 void EditorLayouts::Request(const std::string& title)
 {
 	pending = title;
@@ -123,22 +141,15 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 	if (!pending) return;
 	try
 	{
-		const auto layout = pending->empty() ? Layout{} : presets.at(*pending);
-		if (!pending->empty() && !layout.docking.contains("[Docking][Data]"))
+		const Layout layout = pending->empty() ? Default(windows) : presets.at(*pending);
+		if (!layout.docking.contains("[Docking][Data]") || !layout.docking.contains("DockSpace "))
 			throw std::runtime_error("Missing docking data.");
 
 		maximizer.Reset();
 		// The focused tab from the old layout would override the new dock's saved selection.
 		ImGui::SetWindowFocus(nullptr);
 		// ImGui replaces the dock tree here. Never invalidate a window during its Update.
-		if (pending->empty())
-		{
-			for (auto* panel : windows)
-			{
-				ImGui::ClearWindowSettings(panel->name.c_str());
-			}
-		}
-		else ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
+		ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
 		for (auto* window : windows)
 		{
 			window->enabled = window == keepOpen || layout.panels.contains(window->name);

@@ -291,7 +291,6 @@ namespace Inspector
 			{
 				if (!panel.filter.empty()) panel.filter.clear();
 				else if (!nav.current.empty()) Navigate({});
-				else panel.closeRequested = true;
 			}
 		}
 

@@ -25,6 +25,9 @@
     <None Include="..\Resources\EditorDefaults\config.xml">
       <Filter>Resources\EditorDefaults</Filter>
     </None>
+    <None Include="..\Resources\EditorDefaults\imgui.ini">
+      <Filter>Resources\EditorDefaults</Filter>
+    </None>
     <ClCompile Include="PrefabEditor.cpp">
       <Filter>Source\Tools\Prefabs</Filter>
     </ClCompile>
@@ -370,15 +373,6 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="EditorLayouts.cpp">
-      <Filter>Source\Core\Windows</Filter>
-    </ClCompile>
-    <ClCompile Include="EditorWorkspace.cpp">
-      <Filter>Source\Core\Windows</Filter>
-    </ClCompile>
-    <ClCompile Include="EditorDrawer.cpp">
-      <Filter>Source\Core\Windows</Filter>
-    </ClCompile>
-    <ClCompile Include="EditorOverlays.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="PanelMaximizer.cpp">
@@ -806,15 +800,6 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorLayouts.h">
-      <Filter>Header\Core\Windows</Filter>
-    </ClInclude>
-    <ClInclude Include="EditorWorkspace.h">
-      <Filter>Header\Core\Windows</Filter>
-    </ClInclude>
-    <ClInclude Include="EditorDrawer.h">
-      <Filter>Header\Core\Windows</Filter>
-    </ClInclude>
-    <ClInclude Include="EditorOverlays.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PanelMaximizer.h">

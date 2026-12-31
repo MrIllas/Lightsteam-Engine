@@ -97,14 +97,12 @@
       <AdditionalOptions>/execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <None Include="..\Resources\EditorDefaults\config.xml" />
+    <None Include="..\Resources\EditorDefaults\imgui.ini" />
     <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="ProjectHistory.cpp" />
     <ClInclude Include="ProjectHistory.h" />
     <ClCompile Include="ModuleEditor.cpp" />
     <ClCompile Include="EditorLayouts.cpp" />
-    <ClCompile Include="EditorWorkspace.cpp" />
-    <ClCompile Include="EditorDrawer.cpp" />
-    <ClCompile Include="EditorOverlays.cpp" />
     <ClCompile Include="PanelMaximizer.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberChatGPT.cpp" />
@@ -266,9 +264,6 @@
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="ModuleEditor.h" />
     <ClInclude Include="EditorLayouts.h" />
-    <ClInclude Include="EditorWorkspace.h" />
-    <ClInclude Include="EditorDrawer.h" />
-    <ClInclude Include="EditorOverlays.h" />
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberChatGPT.h" />

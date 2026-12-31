@@ -5,7 +5,6 @@
 #include "PugiXml/src/pugixml.hpp"
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <ranges>
 #include <utility>
@@ -1427,131 +1426,36 @@ void WindowAIChat::Shutdown()
 
 void WindowAIChat::Update()
 {
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-	const bool visible = EditorDrawer::Begin(*this);
-	ImGui::PopStyleVar();
-	if (visible)
+	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
 	{
-		TrackTyping();
-		DrawHeader();
+		SetInitialLayout();
+	}
+	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0}))
+	{
 		if (chatFont) ImGui::PushFont(chatFont, 16.f);
 		DrawChat();
 		if (chatFont) ImGui::PopFont();
 	}
 	ImGui::End();
-	keepFocus = false;
 }
 
-#pragma region Drawer
-
-void WindowAIChat::LoadSettings(const pugi::xml_node& settings)
+void WindowAIChat::SetInitialLayout()
 {
-	const float width = settings.attribute("drawerWidth").as_float();
-	drawerWidth = std::isfinite(width) && width > 0 && width < 1 ? width : 0;
-}
-
-void WindowAIChat::SaveSettings(pugi::xml_node settings) const
-{
-	if (!settings.attribute("drawerWidth")) settings.append_attribute("drawerWidth");
-	settings.attribute("drawerWidth") = drawerWidth;
-}
-
-float WindowAIChat::DrawerWidth() const
-{
-	const float editor = ImGui::GetMainViewport()->Size.x;
-	const float maximum = std::round(editor * .6f);
-	const float minimum = std::min(340.f, maximum);
-	const float width = drawerWidth > 0 ? editor * drawerWidth : std::min(editor * .27f, 510.f);
-	return std::clamp(std::round(width), minimum, maximum);
-}
-
-float WindowAIChat::VisibleWidth() const
-{
-	return std::ceil(drawer.visible * DrawerWidth());
-}
-
-float WindowAIChat::ReservedWidth() const
-{
-	return enabled ? DrawerWidth() : VisibleWidth();
-}
-
-void WindowAIChat::SlideDrawer()
-{
-	const ImGuiViewport& viewport = *ImGui::GetMainViewport();
-	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1)
+	for (const char* title : {"Inspector", "Code Editor"})
 	{
-		ResetSlide();
-		return;
+		if (const ImGuiWindow* window = ImGui::FindWindowByName(title); window && window->DockId)
+		{
+			ImGui::SetNextWindowDockID(window->DockId);
+			return;
+		}
 	}
-	drawer.Slide(enabled ? 1.f : 0.f);
-}
-
-void WindowAIChat::ResetSlide()
-{
-	drawer.Reset();
-}
-
-void WindowAIChat::DrawDrawer()
-{
-	const float visible = VisibleWidth();
-	if (visible <= 0) return;
-
-	// Slide the full-sized chat under the right edge so its text never wraps again on the way.
-	// The main menu covers the top of the editor, so the header starts below it.
-	ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
-	const ImRect area = viewport->GetBuildWorkRect();
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowPos({area.Max.x - visible, area.Min.y});
-	ImGui::SetNextWindowSize({DrawerWidth(), area.GetHeight()});
-	if (drawer.opening && !keepFocus)
-	{
-		ImGui::SetNextWindowFocus();
-		focus = true;
-	}
-	Update();
-}
-
-void WindowAIChat::DrawHeader()
-{
-	ImRect room = EditorDrawer::DrawHeader(Title);
-	if (drawer.visible == 1 && enabled && EditorDrawer::DragEdge(ImGuiDir_Left))
-	{
-		const ImGuiViewport& viewport = *ImGui::GetMainViewport();
-		const float right = viewport.Pos.x + viewport.Size.x;
-		drawerWidth = std::clamp((right - ImGui::GetMousePos().x) / viewport.Size.x, .01f, .6f);
-		// Remember the width that fits, not how far the mouse went past it.
-		drawerWidth = DrawerWidth() / viewport.Size.x;
-	}
-	if (EditorDrawer::OptionsButton(room)) ImGui::OpenPopup("##ChatOptions");
-	if (ImGui::BeginPopup("##ChatOptions"))
-	{
-		DrawOptions();
-		ImGui::EndPopup();
-	}
-	if (room.GetWidth() > 0)
-	{
-		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), room.Min, room.Max, room.Max.x, Title, nullptr, nullptr);
-	}
-	ImGui::SetCursorScreenPos(ImGui::GetWindowPos() + ImVec2(EditorDrawer::Grip, EditorDrawer::HeaderHeight()));
+	ImGui::SetNextWindowSize({400, 500});
 }
 
 bool WindowAIChat::Focused() const
 {
 	const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
 	return enabled && focused && focused->RootWindow == ImGui::FindWindowByName(Title);
-}
-
-void WindowAIChat::TrackTyping()
-{
-	const ImGuiContext& context = *ImGui::GetCurrentContext();
-	const bool typed = context.LastKeyboardKeyPressTime == context.Time || !context.IO.InputQueueCharacters.empty();
-	if (typed || !composer.Writing()) typedAt = context.IO.MousePos;
-}
-
-bool WindowAIChat::YieldsSpace() const
-{
-	const float nudge = ImGui::GetFontSize();
-	return composer.Writing() && ImLengthSqr(ImGui::GetIO().MousePos - typedAt) > nudge * nudge;
 }
 
 void WindowAIChat::StepBack()
@@ -1579,12 +1483,7 @@ void WindowAIChat::StepBack()
 		ShowLead();
 		focus = false;
 	}
-	else
-	{
-		enabled = false;
-	}
+	else return;
 	// A text box discards its changes when it sees Escape. Keep the key away from it.
 	ImGui::SetKeyOwner(ImGuiKey_Escape, ImHashStr(Title), ImGuiInputFlags_LockThisFrame);
 }
-
-#pragma endregion

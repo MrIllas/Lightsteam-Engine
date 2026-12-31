@@ -519,8 +519,7 @@ void WindowLibrary::Select(int index)
 void WindowLibrary::DragSource(const Entry& entry)
 {
 	if (!entry.item && entry.folder.ReadOnly()) return;
-	// Draw the asset label from the drawer, even if its source tile slides out of view.
-	if (!ImGui::BeginDragDropSource(entry.mesh ? 0 : ImGuiDragDropFlags_SourceNoPreviewTooltip)) return;
+	if (!ImGui::BeginDragDropSource()) return;
 	const std::string& path = entry.Path();
 	if (entry.mesh)
 	{
@@ -574,6 +573,9 @@ void WindowLibrary::DragSource(const Entry& entry)
 		ImGui::SetDragDropPayload("LibraryPaths", path.c_str(), path.size() + 1);
 	}
 
+	if (dragged.size() == 1) ImGui::TextUnformatted(dragged.front().name.c_str());
+	else ImGui::Text("%zu items", dragged.size());
+	if (!dropHint.empty()) ImGui::TextUnformatted(dropHint.c_str());
 	ImGui::EndDragDropSource();
 }
 

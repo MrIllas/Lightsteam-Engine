@@ -2391,13 +2391,6 @@ struct EmberEditor
 			auto* w = editor.PanelByTitle(GetField(args, "window"));
 			Require(w, "Unknown window.");
 			const bool open = args.at("open").get<bool>();
-			if (w->name == "Scene" || w->name == "Game")
-			{
-				Require(open, "The active viewport cannot be closed.");
-				Require(w->name == "Scene" || scene.Playing(), "Start Play to use Game.");
-				editor.OpenPanel(*w);
-				return "Focused";
-			}
 			if (w == &code && !open) Require(!code.Dirty(), "Save or discard unsaved code before closing.");
 			if (w == &code && args.contains("path"))
 			{

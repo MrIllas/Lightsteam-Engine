@@ -220,11 +220,39 @@ const char* WindowEvolveEmber::SettingsKey() const
 
 void WindowEvolveEmber::Update()
 {
+	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
+	{
+		SetInitialLayout();
+	}
 	if (BeginWindow())
 	{
 		Draw();
 	}
 	ImGui::End();
+}
+
+void WindowEvolveEmber::SetInitialLayout()
+{
+	ImGui::SetNextWindowSize({520, 640});
+	for (const char* title : {WindowAIChat::Title, "Inspector"})
+	{
+		// A closed window may only have its saved position.
+		ImGuiID dock = 0;
+		if (const ImGuiWindow* window = ImGui::FindWindowByName(title))
+		{
+			dock = window->DockId;
+		}
+		else if (const ImGuiWindowSettings* saved = ImGui::FindWindowSettingsByID(ImHashStr(title)))
+		{
+			dock = saved->DockId;
+		}
+		if (!dock)
+		{
+			continue;
+		}
+		ImGui::SetNextWindowDockID(dock);
+		return;
+	}
 }
 
 void WindowEvolveEmber::Load()

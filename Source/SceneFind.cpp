@@ -999,9 +999,10 @@ bool SceneFind::Draw(ModuleEditor& editor, SceneSettings& settings, bool input)
 	area.ClipWith(ImGui::GetCurrentWindow()->Rect());
 	const float width = ImMin(26 * font, ImMax(1.f, area.GetWidth() - 12));
 	const float height = ImGui::GetFrameHeight() + 2;
-	const float maxHeight = ImMin(area.GetHeight() * .4f, area.Max.y - top - 4);
 	const float controls = 2 * style.WindowPadding.y + 3 * style.ItemSpacing.y + 2 * height + 3 +
 		(view.component ? ImGui::GetTextLineHeightWithSpacing() : 0);
+	// Leave most of the view free, but show ten rows in a small docked Scene when they fit.
+	const float maxHeight = ImMin(ImMax(area.GetHeight() * .4f, controls + 10 * height), area.Max.y - top - 4);
 	const int count = int(rows.size()) + (view.Filtered() && rows.size() == 1 ? 1 : 0);
 	const float panel = ImMin(ImMax(1.f, maxHeight), controls + height * ImMax(2, count));
 	const float x = ImClamp(bounds.GetCenter().x - width * .5f, area.Min.x + 5, area.Max.x - width - 5);

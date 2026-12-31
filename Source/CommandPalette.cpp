@@ -85,13 +85,13 @@ void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 
 void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 {
-	auto panel = [&](const char* title, const std::string& location)
+	auto panel = [&](const char* title, const std::string& location, const char* shortcut = "")
 	{
 		if (auto* window = editor.PanelByTitle(title))
 		{
 			const char* label = window->name == "Find Usages" ? "Open Find Usages Panel" : title;
 			commands.push_back({label, location, [&editor, window] { editor.OpenPanel(*window); },
-				"", "", "open show window panel"});
+				shortcut, "", "open show window panel"});
 		}
 	};
 	for (const auto& group : editor.ViewGroups())
@@ -101,8 +101,7 @@ void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 			panel(title, std::string("View > ") + group.title);
 		}
 	}
-	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Ctrl+Space"});
-	panel("Docs", "Help");
+	panel("Docs", "Help", "F1");
 	panel("About", "Help");
 	auto& layouts = editor.layouts;
 	commands.push_back({"Save Layout...", "View > Layouts", [&layouts] { layouts.SaveAs(); }});
@@ -156,9 +155,6 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	}, "F6", stopped ? "Start Play first" : ""});
 	commands.push_back({"Tick", "Play", [] { ScriptUI::SetControl(Control::Tick); },
 		"F7", paused ? "" : "Pause Play first", "step frame"});
-
-	commands.push_back({editor.inspecting ? "Return to Game" : "Inspect Scene", "Play", [&editor] { editor.SwitchCamera(); },
-		"F8", stopped ? "Start Play first" : ""});
 	commands.push_back({"Fullscreen", "Scene", [&editor] { editor.ToggleFullscreen(); }, "F11", "", "borderless window"});
 	auto* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
 	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]

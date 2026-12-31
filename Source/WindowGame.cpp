@@ -59,15 +59,9 @@ void WindowGame::DrawSettings()
 		for (auto& dim : custom)
 			dim = std::clamp(dim, 1, 8192);
 	}
-	auto* root = SceneProperties::Instance()->root;
-	if (root && GameTime::IsStopped() && !app.scene->Locked())
-	{
-		ImGui::SeparatorText("Game cameras");
-		CameraActions(*root);
-	}
 }
 
-ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
+void WindowGame::PrepareView(ImVec2 room)
 {
 	auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
 	if (preset == 0)
@@ -82,24 +76,28 @@ ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 		windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
 	}
 	resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
-	if (!render) return resolution;
-
 	bound = camInstance->Bind(app.scene->generation, {resolution.x, resolution.y});
 	if (!bound && windowSize.y >= 1 && app.ui->HasOverlay(SceneProperties::Instance()->root))
 	{
 		camInstance->gameView.ResizeTarget({resolution.x, resolution.y});
 		bound = true;
 	}
-	return resolution;
 }
 
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	if (BeginEditorBackdrop(name.c_str(), inset))
+	bound = false;
+
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+	// Keys belong to the game during Play, not to the settings.
+	if (!GameTime::IsStopped()) flags |= ImGuiWindowFlags_NoNavInputs;
+
+	if (BeginWindow(flags))
 	{
-		const auto room = ImGui::GetContentRegionAvail();
-		PrepareView(room, true);
+		DrawSettings();
+		const ImVec2 room = ImGui::GetContentRegionAvail();
+		PrepareView(room);
 		if (!bound && !camInstance->Visible())
 		{
 			DrawCameraSetup();

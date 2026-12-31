@@ -5,9 +5,6 @@
 
 #include <string>
 
-// Fills the editor except for the inset on the right and at the bottom. Call End even when the viewport is clipped.
-bool BeginEditorBackdrop(const char* name, ImVec2 inset);
-
 class Window
 {
 public:

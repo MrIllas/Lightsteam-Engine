@@ -3,7 +3,6 @@
 #include "AssetGrid.h"
 #include "GridSelection.h"
 #include "LibraryTile.h"
-#include "EditorDrawer.h"
 #include "LibraryFiles.h"
 #include <functional>
 #include <set>
@@ -35,13 +34,6 @@ public:
 	explicit WindowLibrary(LibraryThumbnails& thumbnails, bool enabled = false);
 
 	void Start() override;
-	// Advance the slide before drawing the view above it, so both share one edge.
-	void SlideDrawer();
-	void DrawDrawer();
-	// Escape closes the Library when it has nothing else to cancel.
-	void StepBack();
-	void ResetSlide();
-	float VisibleHeight() const;
 	void Update() override;
 	void DrawOptions() override;
 	void SearchAllAssets();
@@ -53,8 +45,6 @@ public:
 	std::string UsageTarget() const;
 	void LoadZoom(const pugi::xml_node& settings);
 	void SaveZoom(pugi::xml_node settings) const;
-	// Width taken by Ember Chat on the right.
-	float rightInset = 0;
 
 #pragma endregion
 
@@ -94,9 +84,6 @@ private:
 
 #pragma region Drawing
 
-	void DrawHeader();
-	float DrawerHeight(float viewportHeight) const;
-	void HandleDrawerInput(const ImGuiViewport& viewport);
 	void DrawTreeView(float width);
 	void DrawFolderNode(ProjectFolder& folder);
 	void DrawBoxGrid();
@@ -162,9 +149,6 @@ private:
 #pragma endregion
 
 	LibraryThumbnails& thumbnails;
-	EditorDrawer drawer;
-	float drawerHeight = .35f; // Share of the editor.
-	ImGuiID placementSource = 0;
 	AssetGrid view;
 	AssetGrid resultsView;
 	std::string search;

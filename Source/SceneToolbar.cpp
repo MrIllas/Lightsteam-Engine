@@ -465,11 +465,6 @@ float SceneToolbar::Height()
 	return margin + ImGui::GetFrameHeight() + 2 * inset;
 }
 
-ImRect SceneToolbar::Slot(ImVec2 corner, float width)
-{
-	return {corner.x - margin - width, corner.y + margin, corner.x - margin, corner.y + Height()};
-}
-
 void SceneToolbar::DrawPill(const ImRect& area)
 {
 	ImDrawList* list = ImGui::GetWindowDrawList();
@@ -479,11 +474,10 @@ void SceneToolbar::DrawPill(const ImRect& area)
 }
 
 bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas,
-	SceneFind& find, bool input, float reserve)
+	SceneFind& find, bool input)
 {
 	const auto origin = ImGui::GetCursorScreenPos();
-	const float slot = reserve > 0 ? reserve + gap : 0.f;
-	const float available = ImGui::GetContentRegionAvail().x - 2 * margin - slot;
+	const float available = ImGui::GetContentRegionAvail().x - 2 * margin;
 	const float height = Height() - margin;
 	const bool stopped = GameTime::IsStopped();
 	const bool rect = stopped && canvas.Active();

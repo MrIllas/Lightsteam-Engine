@@ -253,6 +253,8 @@ void WindowDocs::Reader(bool compact)
 
 void WindowDocs::Update()
 {
+	ImGui::SetNextWindowSize({860, 620}, ImGuiCond_FirstUseEver);
+	ImGui::DockBesideScene(name.c_str());
 	if (std::exchange(focus, false)) ImGui::SetNextWindowFocus();
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{

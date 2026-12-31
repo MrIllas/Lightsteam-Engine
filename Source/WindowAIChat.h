@@ -4,14 +4,8 @@
 #include "EmberBrowser.h"
 #include "EmberComposer.h"
 #include "EmberTranscript.h"
-#include "EditorDrawer.h"
 #include "Window.h"
 #include <functional>
-
-namespace pugi
-{
-	class xml_node;
-}
 
 namespace Ember
 {
@@ -26,9 +20,9 @@ public:
 	void Start() override;
 	void Poll();
 	// Width of the mascots that show Ember's work. Zero while there is nothing to show.
-	float ToolbarWidth(float available) const;
-	// Fills the current window. Returns true when the user opens the chat.
-	bool Toolbar();
+	float ToolbarReserve(float side) const;
+	// Adds the status, the last notice and the mascots to the current row. Returns true when the user opens the chat.
+	bool Toolbar(float side, const std::string& status = {});
 	std::function<void(const Ember::Conversation&)> drawHistory;
 	std::function<bool()> sceneDirty;
 	std::function<void()> saveScene;
@@ -44,20 +38,9 @@ public:
 	void DrawOptions() override;
 
 	void Update() override;
-	// Advance the slide before drawing the view beside it, so both share one edge.
-	void SlideDrawer();
-	void DrawDrawer();
-	// Escape goes back one level and closes the chat after the last one.
+	// Escape goes back one level.
 	void StepBack();
-	void ResetSlide();
-	float VisibleWidth() const;
-	// The width once the slide ends, for tools that make room at once.
-	float ReservedWidth() const;
 	bool Focused() const;
-	// While the user writes, Space only belongs to the Scene after the mouse has moved.
-	bool YieldsSpace() const;
-	void LoadSettings(const pugi::xml_node& settings);
-	void SaveSettings(pugi::xml_node settings) const;
 	const char* SettingsKey() const override { return "Ember"; }
 
 private:
@@ -85,13 +68,8 @@ private:
 	std::string inspectedWorker, approvalName;
 	bool teamCollapsed = false, showChanges = false, inspectingHistory = false;
 	double celebrationUntil = 0;
-	EditorDrawer drawer;
-	float drawerWidth = 0; // Share of the editor. Zero until the user drags the edge.
-	ImVec2 typedAt;
 
-	float DrawerWidth() const;
-	void DrawHeader();
-	void TrackTyping();
+	static void SetInitialLayout();
 	void CloseFind();
 	void DrawChat();
 	void DrawArchiveConfirmation();
@@ -111,5 +89,7 @@ private:
 	void DrawTeamEvent(const Ember::Team& team, const Ember::TeamEvent& event, bool& toggled);
 	void DrawWorker(const Ember::Team& team, const Ember::Worker& worker, float height);
 	void OpenTeamMember(const Ember::Team& team, const Ember::Worker& worker);
+	// Shows who needs an answer, or the last result. Returns true when the user opens it.
+	bool ToolbarNotice(ImVec2 pos, float width);
 	bool SendDraft();
 };

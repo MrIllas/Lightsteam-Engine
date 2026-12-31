@@ -65,7 +65,7 @@ void WindowScene::Start()
 void WindowScene::Update()
 {
 	settings.RefreshScripts();
-	if (BeginEditorBackdrop(name.c_str(), inset))
+	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0.0f, 0.0f}))
 	{
 		RenderSpace();
 	}
@@ -75,32 +75,6 @@ void WindowScene::Update()
 bool WindowScene::Manipulating() const
 {
 	return transform.Dragging() || uiTool.Dragging() || selection.Pressed();
-}
-
-ImRect WindowScene::SelectionBounds(const std::vector<GameObject*>& objects) const
-{
-	ImRect result(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
-	if (objects.empty()) return result;
-	if (GameTime::IsStopped() && uiTool.Active())
-	{
-		if (uiTool.selectionMax.x > uiTool.selectionMin.x) result = ImRect(uiTool.selectionMin, uiTool.selectionMax);
-		return result;
-	}
-
-	// Use the same projection as the gizmos drawn in this frame, including orthographic cameras.
-	for (auto* object : objects)
-	{
-		float2 point;
-		auto* pose = object->GetComponent<ComponentTransform>(TRANSFORM);
-		if (pose && Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), point))
-		{
-			const float radius = 6 * ImGui::GetFontSize();
-			result.Add(ImRect(point.x - radius, point.y - radius, point.x + radius, point.y + radius));
-		}
-		const auto bounds = SceneSelection::MeshBounds(*object);
-		if (!bounds.IsInverted()) result.Add(bounds);
-	}
-	return result;
 }
 
 void WindowScene::Deactivate()
@@ -145,9 +119,7 @@ void WindowScene::RenderSpace()
 	}
 	auto& camera = camInstance->editorCamera;
 	const auto start = ImGui::GetCursorScreenPos();
-	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
-	ImGui::SetCursorScreenPos({start.x, top});
-	bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input, toolbarReserve);
+	bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input);
 	if (app.editor && find.Draw(*app.editor, settings, input)) input = false;
 	float reserved = 0;
 	const bool overTasks = DrawTasks(start, size, input, reserved);
@@ -194,7 +166,7 @@ void WindowScene::RenderSpace()
 	ImDrawListSplitter channels;
 	channels.Split(list, 2);
 	channels.SetCurrentChannel(list, 1);
-	const float toolsBottom = top + SceneToolbar::Height();
+	const float toolsBottom = start.y + SceneToolbar::Height();
 	const ImVec2 navigationSize(windowSize.x, windowSize.y - (toolsBottom - origin.y));
 	const bool overWidget = navigation.Update(camera, {origin.x, toolsBottom}, navigationSize,
 		hovered && !transform.Dragging() && !selection.Pressed(), settings.locked);

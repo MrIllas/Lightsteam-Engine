@@ -1219,6 +1219,7 @@ void WindowVault::LibraryDrop()
 
 void WindowVault::Update()
 {
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow(ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar) && enabled)
 	{
 		DrawContents();

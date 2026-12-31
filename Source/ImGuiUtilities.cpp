@@ -92,6 +92,21 @@ namespace ImGui
 		return pressed;
 	}
 
+	void DockBesideScene(const char* name)
+	{
+		if (FindWindowByName(name) || FindWindowSettingsByID(ImHashStr(name))) return;
+		for (const char* title : {"Scene", "Game"})
+		{
+			ImGuiID dock = 0;
+			// A closed window may only have its saved position.
+			if (const ImGuiWindow* window = FindWindowByName(title)) dock = window->DockId;
+			else if (const ImGuiWindowSettings* saved = FindWindowSettingsByID(ImHashStr(title))) dock = saved->DockId;
+			if (!dock) continue;
+			SetNextWindowDockID(dock);
+			return;
+		}
+	}
+
 	bool IconButton(const char* label, const char* tooltip)
 	{
 		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;

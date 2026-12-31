@@ -4,38 +4,18 @@
 
 ## Opening and closing
 
-Ember Chat slides in from the right. The Scene, Game and [Library](Library.md) shrink to make
-room for it. Drag its left edge to change the width. The editor remembers the width and
-whether the chat was open.
+Ember Chat is a panel that you can dock or float like the others. Open it from the **View**
+menu, or click Ember or a notice in the toolbar. The cursor starts in the message box.
 
-To open it, hold **Space** over the Scene, move right to **Ember** and release. You can also
-use the **View** menu, or click Ember in the toolbar or a notice. The cursor starts in the
-message box.
-
-To close it, choose **Ember** in the Space wheel again or press **Escape** until it closes.
-Each press goes back one step:
+**Escape** goes back one step at a time and leaves the panel open:
 
 1. Close the suggestions or an open menu.
 2. Close the search.
 3. Leave the message box.
 4. Return from Ember's Vault or a worker to the conversation.
-5. Close the chat.
 
-When the chat and the Library are both open, **Escape** closes the one in focus. From the
-Scene, it closes the one you used last. While you play, the key goes to the game until you
-click a tool.
-
-Your unsent message stays as it was, and Ember keeps working while the chat is closed.
-
-**Ctrl+Space** hides or restores all the editor tools, including the chat and the Library. It
-also works while you write a message. In the [Code Editor](Code-Editor.md) it suggests
-completions instead.
-
-While you write, **Space** types a space. Move the mouse over the Scene and **Space** opens the
-wheel instead.
-
-The chat closes when you press Play and returns when you press Stop. You can open it during
-Play.
+Your unsent message stays as it was, and Ember keeps working while the chat is closed. While
+you play, keys go to the game until you click another panel.
 
 ## Writing messages
 
@@ -71,7 +51,7 @@ sends nothing to the provider.
 - **Docs (N)** below a reply lists the manual pages that Ember used.
 - Point at the numbers below a reply to see the time, model, effort and tokens.
 - The mascot at the right end of the toolbar shows what Ember does, also while you play. It appears when Ember works. Click it to open the chat.
-- While the chat is closed, a notice below the toolbar tells you when Ember needs your approval or reply. Click it to open the chat.
+- A notice in the toolbar tells you when Ember or a worker needs your approval or reply. Click it to open the chat.
 - Click a mini Ember or a worker in **Team** to see its assignment and activity. To send
   instructions, choose **Message** or begin with the worker's name, such as `@Spark`.
   See [Follow and direct the team](Ember-Team.md#follow-and-direct-the-team).

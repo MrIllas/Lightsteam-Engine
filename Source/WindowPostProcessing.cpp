@@ -15,6 +15,7 @@ WindowPostProcessing::WindowPostProcessing(ModuleScene& scene) : scene(scene)
 
 void WindowPostProcessing::Update()
 {
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow())
 	{
 		GameObject* root = SceneProperties::Instance()->root;

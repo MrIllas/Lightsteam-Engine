@@ -15,11 +15,6 @@ namespace
 	constexpr float BarPadding = 8.f;
 	constexpr float BarGap = 3.f;
 
-	float MascotSize()
-	{
-		return ImGui::GetFrameHeight() + 2.f;
-	}
-
 	float MiniSize(float side)
 	{
 		return ImTrunc(side * .7f);
@@ -296,9 +291,8 @@ void WindowAIChat::OpenTeamMember(const Ember::Team& team, const Ember::Worker& 
 	}
 }
 
-float WindowAIChat::ToolbarWidth(float available) const
+float WindowAIChat::ToolbarReserve(float side) const
 {
-	const float side = MascotSize();
 	const Ember::Team* team = chatSession.ActiveTeam();
 	float members = 0;
 	if (team && !team->closed && ai.skills.showMiniEmbers)
@@ -309,10 +303,33 @@ float WindowAIChat::ToolbarWidth(float available) const
 		}
 	}
 	if (!Working() && members == 0 && celebrationUntil <= ImGui::GetTime()) return 0;
-	return ImMin(members + side + 2 * BarPadding, ImMax(side + 2 * BarPadding, available * .35f));
+	return ImMin(members + side + 2 * BarPadding, ImGui::GetWindowWidth() * .45f);
 }
 
-bool WindowAIChat::Toolbar()
+bool WindowAIChat::ToolbarNotice(ImVec2 pos, float width)
+{
+	const Ember::Conversation* pending = PendingRequest();
+	std::string text = notice;
+	if (pending)
+	{
+		text = pending->worker ? pending->worker->name : "Ember";
+		const bool question = pending->task && pending->task->state == Ember::Checklist::Waiting;
+		text += question ? " needs your reply" : " needs approval";
+	}
+	else if (noticeUntil <= ImGui::GetTime()) return false;
+	if (text.empty() || width < 60) return false;
+
+	const float font = ImGui::GetFontSize();
+	width = ImMin(width, ImGui::CalcTextSize(text.c_str()).x);
+	ImGui::SetCursorScreenPos(pos);
+	const bool clicked = ImGui::InvisibleButton("##EmberNotice", {width, font}, ImGuiButtonFlags_EnableNav);
+	if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+	Caption(text, pos, width, pending ? ImGuiCol_PlotHistogram : ImGuiCol_TextDisabled);
+	if (clicked) OpenNotification();
+	return clicked;
+}
+
+bool WindowAIChat::Toolbar(float side, const std::string& status)
 {
 	const Ember::Team* team = chatSession.ActiveTeam();
 	std::vector<const Ember::Worker*> members;
@@ -324,15 +341,29 @@ bool WindowAIChat::Toolbar()
 		}
 	}
 
-	const float side = MascotSize();
+	const bool show = Working() || !members.empty() || celebrationUntil > ImGui::GetTime();
 	const float mini = MiniSize(side);
 	const float pitch = mini + BarGap;
-	const float left = ImGui::GetWindowPos().x + BarPadding;
 	const float lead = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - BarPadding - side;
 	const float center = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() * .5f;
-	const float room = lead - left;
 	const std::string maxCount = "+" + std::to_string(members.size());
 	const float countWidth = ImMax(mini, ImGui::CalcTextSize(maxCount.c_str()).x + 8);
+	if (!status.empty())
+	{
+		const ImVec2 at(ImGui::GetCursorScreenPos().x, center - ImGui::GetFontSize() * .5f);
+		ImGui::SetCursorScreenPos(at);
+		const float reserve = members.empty() ? 0.f : countWidth + BarGap;
+		const float limit = ImMax(1.f, lead - at.x - reserve - 12);
+		if (!show || ImGui::CalcTextSize(status.c_str()).x <= limit) ImGui::TextDisabled("%s", status.c_str());
+		else
+		{
+			ImGui::Dummy({limit, ImGui::GetFontSize()});
+			Caption(status, at, limit, ImGuiCol_TextDisabled);
+			ImGui::SetItemTooltip("%s", status.c_str());
+		}
+	}
+	const float left = ImGui::GetItemRectMax().x + BarPadding;
+	const float room = lead - left - BarGap;
 	const bool overflow = !members.empty() && room < pitch * float(members.size());
 	size_t visible = members.size();
 	if (overflow)
@@ -340,8 +371,13 @@ bool WindowAIChat::Toolbar()
 		std::stable_partition(members.begin(), members.end(), [](const Ember::Worker* worker) { return NeedsAttention(*worker); });
 		visible = size_t(ImMax(0.f, (room - countWidth - BarGap) / pitch));
 	}
+	float start = lead - pitch * float(visible);
+	if (overflow) start -= countWidth + BarGap;
 
-	bool opened = false;
+	const float noticeLeft = left + ImGui::GetFontSize();
+	bool opened = ToolbarNotice({noticeLeft, center - ImGui::GetFontSize() * .5f}, start - noticeLeft - BarPadding);
+	if (!show || lead < left) return opened;
+
 	const ImVec2 pos(lead, center - side * .5f);
 	ImGui::SetCursorScreenPos(pos);
 	if (ImGui::InvisibleButton("##EmberWork", {side, side}))
@@ -372,7 +408,6 @@ bool WindowAIChat::Toolbar()
 		OpenTeamMember(*team, worker);
 		ImGui::PopID();
 	}
-	const float start = lead - pitch * float(visible) - countWidth - BarGap;
 	if (!overflow || start < left) return opened;
 
 	ImGui::SetCursorScreenPos({start, center - mini * .5f});

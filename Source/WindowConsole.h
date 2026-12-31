@@ -22,7 +22,8 @@ public:
 	~WindowConsole();
 
 	void Update() override;
-	void DrawMessages(ImVec2 origin, float width);
+	// Shows recent messages over the Game while it plays, and over the Scene otherwise.
+	void DrawMessages(bool playing);
 	bool ReportPlay(Authoring::Result result);
 
 	void LoadFilters(const pugi::xml_node& settings);

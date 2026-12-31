@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ObjectPicker.h"
+#include "GameTime.h"
 #include "ImGuiUtilities.h"
 #include "InspectorGrid.h"
 #include "LibraryThumbnails.h"
@@ -225,7 +226,8 @@ namespace Inspector
 		const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 		const bool closedPopup = std::exchange(popupOpen, popup);
 		if (!IsOpen() || !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return;
-		if (popup || closedPopup || ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload() || Scripts::gameFocused) return;
+		if (popup || closedPopup || ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload()) return;
+		if (Scripts::gameFocused && !GameTime::IsStopped()) return;
 		if (EditorProperties::Instance()->referencePick.Active()) return;
 		// A text field in another window has its own use for the key.
 		if (ImGui::GetActiveID() && !HasFocus()) return;

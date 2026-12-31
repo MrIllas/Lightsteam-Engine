@@ -23,6 +23,11 @@ Scroll up or select text to pause automatic scrolling while new messages arrive.
 over text and press **Ctrl+C** to copy. **Jump to Latest** resumes following the newest
 message that matches your current filters.
 
+## Messages over the Scene and Game
+
+New script messages, engine warnings and errors also show over the Scene, or over the Game during
+Play. They fade after 5 seconds, or 10 for errors. The **Log Types** you turn off stay hidden here too.
+
 ## When Play cannot start
 
 If you press **Play** and the game cannot start, Console opens with the reason above

@@ -103,16 +103,16 @@ A [texture generator](../API/RenderTexture.md#generator) takes exclusive ownersh
 
 | Control | Effect |
 | --- | --- |
-| **Play** | Checks the scripts and runs a copy of the scene |
-| **Pause**, **Resume** | Freezes and continues the game |
-| **Tick** | Advances one step of 1/60 second while paused |
-| **Stop** | Restores the original scene and applies any checked Inspector values |
+| **Play** (F5) | Checks the scripts and runs a copy of the scene |
+| **Pause**, **Resume** (F6) | Freezes and continues the game |
+| **Step Frame** (F7) | Advances one step of 1/60 second while paused |
+| **Stop** (F5) | Restores the original scene and applies any checked Inspector values |
 
-To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Tick** advances both clocks and physics once, even at zero world speed.
+To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Step Frame** advances both clocks and physics once, even at zero world speed.
 
 Click inside Game to give it the keyboard and mouse. Keys pressed in another panel do not reach the game. Press **Escape** to release a [locked cursor](../API/Cursor.md). Pause and switching to another window also release it.
 
-**Ctrl+Space** hides or restores editor tools, including [Find](Scene.md#find-nodes) in the live Scene. Test that combination in an exported game.
+The editor keeps **F5**, **F6**, **F7**, **F11** and **Shift+Space**, which [maximizes a panel](../Getting-started/Overview.md#maximizing-a-panel). If your game uses them, test them in an exported game.
 
 ## Changes during Play
 

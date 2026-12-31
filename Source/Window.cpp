@@ -15,24 +15,6 @@ namespace
 	}
 }
 
-bool BeginEditorBackdrop(const char* name, ImVec2 inset)
-{
-	const ImGuiViewport* viewport = ImGui::GetMainViewport();
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowPos(viewport->Pos);
-	ImGui::SetNextWindowSize({viewport->Size.x - inset.x, viewport->Size.y - inset.y});
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
-	constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
-		ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse |
-		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing;
-	const bool visible = ImGui::Begin(name, nullptr, flags);
-	ImGui::PopStyleVar(3);
-	ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
-	return visible;
-}
-
 bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 {
 	if (keepFocus)

@@ -1563,16 +1563,11 @@ void WindowCodeEditor::CloseDialog()
 
 void WindowCodeEditor::Dialogs()
 {
-	// Only a submitted window can receive a close click. Hiding the workspace
-	// or entering Play keeps every unsaved buffer open in the background.
+	// The title-bar X clears Window::enabled.
 	if (!enabled && !hidden && wasEnabled && Dirty() && pendingClose == Close::None)
 	{
-		auto* window = ImGui::FindWindowByName(name.c_str());
-		if (window && window->LastFrameActive == ImGui::GetFrameCount())
-		{
-			enabled = true;
-			pendingClose = Close::Window;
-		}
+		enabled = true;
+		pendingClose = Close::Window;
 	}
 	if (!request.empty())
 	{

@@ -20,7 +20,6 @@ namespace UIEditor
 		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input, const SceneSettings& settings);
 		bool snap = true;
 		bool isolate = false;
-		ImVec2 selectionMin{}, selectionMax{};
 
 	private:
 		// Where the canvas is in the window.

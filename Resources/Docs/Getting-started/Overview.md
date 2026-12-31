@@ -40,7 +40,7 @@ The editor reopens the last saved scene you worked on. If that file is missing, 
 
 ## Maximizing a panel
 
-Double-click the tab of a panel to fill the workspace. Double-click it again to go back. A floating panel fills its monitor. **Ctrl+Space** hides or restores all the editor tools.
+Double-click the tab of a panel to fill the workspace. Double-click it again to go back. **Shift+Space** does the same for the panel under the cursor, except while you type. A floating panel fills its monitor.
 
 Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until you press Stop. The editor always starts with the normal layout.
 

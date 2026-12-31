@@ -501,8 +501,6 @@ namespace UIEditor
 	{
 		const auto low = view.ToScreen(item.box.x, item.box.y);
 		const auto high = view.ToScreen(item.box.x + item.box.w, item.box.y + item.box.h);
-		selectionMin = low;
-		selectionMax = high;
 		ImGui::GetWindowDrawList()->AddRect(low, high, SceneSettings::HighlightColor(SceneHighlight::Selected), 0.f, 2.f);
 		if (item.driven || locked)
 			return;
@@ -530,7 +528,6 @@ namespace UIEditor
 	}
 	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input, const SceneSettings& sceneSettings)
 	{
-		selectionMin = selectionMax = {};
 		if (!active || !Graphics::Recording())
 			return false;
 		const auto origin = ImGui::GetCursorScreenPos();

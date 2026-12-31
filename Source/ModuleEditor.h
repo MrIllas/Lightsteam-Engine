@@ -10,8 +10,6 @@
 #include "NewScript.h"
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
-#include "EditorWorkspace.h"
-#include "EditorOverlays.h"
 #include "CommandPalette.h"
 #include "BakedLightingEditor.h"
 
@@ -127,10 +125,6 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
-	// The room that Ember Chat takes on the right and the Library at the bottom.
-	ImVec2 DrawerInset() const;
-	// The space a running Game has, including while its view is closed.
-	ImVec2 GameRoom() const;
 	struct ViewGroup
 	{
 		const char* title;
@@ -146,15 +140,16 @@ private:
 	WindowAudioMixer* audioMixer = nullptr;
 	ProjectHistory* history = nullptr;
 
+	// Size of the toolbar buttons compared to a normal row.
+	static constexpr float toolbarScale = 1.5f;
 	void MainMenuBar();
+	void SubMenuBar();
+	void PlaybackControls(float side);
+	bool PlaybackButton(const char* name, const char* tooltip, ImVec4 emberColor);
 	void Shortcuts();
-	// Escape goes to the drawer in focus, or closes the last one that had the focus.
+	// Escape goes back one level in Ember Chat while it has the focus.
 	void StepBack(bool busy);
-	void DrawContext(float topInset);
 	void SyncPlayback();
-	void SwitchCamera();
-	void ToggleTools();
-	void TogglePanel(Window& window);
 	void ToggleFullscreen();
 	void StartPlay();
 	WindowProjectSettings* projectSettings = nullptr;
@@ -170,21 +165,11 @@ private:
 	PanelMaximizer maximizer{windows};
 	EditorLayouts layouts;
 	CommandPalette palette;
-	EditorWorkspace workspace{windows};
-	EditorOverlays overlays;
 	WindowScene* sceneView = nullptr;
 	WindowGame* gameView = nullptr;
-	WindowLibrary* drawer = nullptr;
-	Window* lastDrawer = nullptr;
 	WindowConsole* console = nullptr;
-	bool menuVisible = false;
-	bool dismissing = false;
 	bool popupOpen = false;
-	bool inspecting = false;
-	bool visitedLive = false;
-	bool focusView = true;
 	bool wasPlaying = false;
-	std::unique_ptr<Camera> editCamera;
 
 	EditorProperties* eProps = nullptr;
 };

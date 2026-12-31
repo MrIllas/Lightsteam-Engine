@@ -265,6 +265,7 @@ void WindowAudioMixer::Draw(Json& data, bool playing)
 
 void WindowAudioMixer::Update()
 {
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow() && project.loaded)
 	{
 		if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());

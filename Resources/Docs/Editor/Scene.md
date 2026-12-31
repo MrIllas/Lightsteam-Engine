@@ -1,6 +1,6 @@
 # Scene
 
-The Scene is where you place and move nodes. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
+The Scene is where you place and move nodes. It has its own camera, separate from the game. During Play, open the **Scene** tab to inspect the running scene and the **Game** tab to go back.
 
 ## Scene toolbar
 
@@ -13,7 +13,7 @@ When space is tight, open **More Scene tools** for any controls that no longer f
 ## Find nodes
 
 With the Scene focused, press **/** or the **backtick** key. You can also open **Find** from the
-path at the top center or the top of the **Space** wheel. This works in 3D, **2D / Rect** and the live Scene.
+path at the top center. This works in 3D, **2D / Rect** and the running scene.
 
 - Clear the selection to search the whole scene. Select a node to search its branch, including nested children.
   For multiple selections, Find starts at their nearest shared parent.

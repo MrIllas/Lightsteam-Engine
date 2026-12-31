@@ -4,11 +4,21 @@
 #include "Loggs.h"
 #include "ModuleEditor.h"
 #include "ImGuiUtilities.h"
+#include "SceneToolbar.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include "External/PugiXml/src/pugixml.hpp"
 #include <algorithm>
 #include <format>
 #include <vector>
+
+namespace
+{
+	ImGuiWindow* VisibleView(const char* title)
+	{
+		ImGuiWindow* view = ImGui::FindWindowByName(title);
+		return view && view->Active && !view->Hidden ? view : nullptr;
+	}
+}
 
 WindowConsole::WindowConsole(bool enabled) : Window(enabled)
 {
@@ -108,18 +118,25 @@ void WindowConsole::CollectMessages(double now)
 	}
 }
 
-void WindowConsole::DrawMessages(ImVec2 origin, float width)
+void WindowConsole::DrawMessages(bool playing)
 {
 	const double now = ImGui::GetTime();
 	CollectMessages(now);
-	if (messages.empty() || width <= 0) return;
+	if (messages.empty()) return;
 
-	// Keep messages over the rendered view and under menus and floating tools.
-	auto* view = ImGui::FindWindowByName("Scene");
-	if (!view || !view->Active) view = ImGui::FindWindowByName("Game");
-	if (!view || !view->Active) return;
-	auto* draw = view->DrawList;
-	draw->PushClipRect(view->Pos, view->Rect().Max);
+	// Keep messages over the rendered view and under menus and other panels.
+	ImGuiWindow* scene = VisibleView("Scene");
+	ImGuiWindow* game = VisibleView("Game");
+	const bool overGame = game && (playing || !scene);
+	ImGuiWindow* view = overGame ? game : scene;
+	if (!view) return;
+	const ImRect area = view->InnerRect;
+	const float width = area.GetWidth() * .55f;
+	if (width <= 0) return;
+	const float tools = overGame ? ImGui::GetFrameHeightWithSpacing() : SceneToolbar::Height();
+	ImVec2 origin(area.Min.x + ImGui::GetFontSize(), area.Min.y + tools + ImGui::GetFontSize());
+	ImDrawList* draw = view->DrawList;
+	draw->PushClipRect(area.Min, area.Max);
 	const float size = ImGui::GetFontSize();
 	for (const auto& entry : messages)
 	{

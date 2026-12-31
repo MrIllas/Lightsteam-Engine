@@ -54,7 +54,7 @@ namespace Inspector
 		std::map<std::string, Navigation> history;
 		std::string selection, scrollPage, renameId, renameText, jumpField, jumpComponent;
 		double highlightEnd = 0;
-		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
+		bool inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
 		AddMenu addMenu;
 		MaterialEditor materials;
 		PostProcessingEditor effects;
