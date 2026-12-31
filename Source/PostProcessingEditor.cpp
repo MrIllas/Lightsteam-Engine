@@ -131,7 +131,13 @@ void PostProcessingEditor::Draw(CameraAsset& asset, MaterialEditor& materials, f
 	if (readOnly) ImGui::TextDisabled("This asset is read-only. Duplicate it to change the effects.");
 	ImGui::PushID("Effects");
 	ImGui::BeginDisabled(readOnly);
-	AddMenu(data);
+	if (addMenu.Button("Add effect"))
+	{
+		available.clear();
+		for (ResourceMaterial* material : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
+			if (CameraAsset::IsEffect(material->GetUUID())) available.emplace_back(material->GetUUID(), material->GetName());
+	}
+	addMenu.Draw("Effect", [this, &data] { return Addable(data); });
 	if (data.at("effects").empty() && data.at("materials").empty())
 		ImGui::TextWrapped("No effects yet. Choose Add effect to start.");
 	BuiltIn(data.at("effects"), column);
@@ -149,42 +155,37 @@ void PostProcessingEditor::Draw(CameraAsset& asset, MaterialEditor& materials, f
 	if (data != asset.Settings()) Inspector::StoreSettings(asset, data);
 }
 
-void PostProcessingEditor::AddMenu(Json& data)
+AddMenu::Entries PostProcessingEditor::Addable(Json& data) const
 {
-	if (ImGui::Button("Add effect"))
-	{
-		available.clear();
-		for (ResourceMaterial* material : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
-			if (CameraAsset::IsEffect(material->GetUUID())) available.emplace_back(material->GetUUID(), material->GetName());
-		std::ranges::sort(available, {}, &std::pair<std::string, std::string>::second);
-		ImGui::OpenPopup("Add effect");
-	}
-	ImGui::SetNextWindowSizeConstraints({ImGui::GetFontSize() * 15, 0}, {FLT_MAX, ImGui::GetMainViewport()->WorkSize.y * .7f});
-	if (!ImGui::BeginPopup("Add effect")) return;
+	AddMenu::Entries entries;
 	const bool polyx = ProjectGraphicsPipeline() == GraphicsPipeline::Polyx;
 	Json& effects = data.at("effects");
-	const char* group = "";
 	for (const PostEffect& effect : PostEffects::All())
 	{
 		if (polyx && !effect.Polyx()) continue;
-		if (std::string_view(group) != effect.group) ImGui::SeparatorText(effect.group);
-		group = effect.group;
-		if (ImGui::MenuItem(effect.label, nullptr, false, !effects.contains(effect.name))) effects[effect.name] = PostProfile::Start(effect);
-		ImGui::SetItemTooltip("%s", effect.tooltip);
+		AddMenu::Entry entry{effect.name, effect.label, effect.group, "Scene.sparkles", effect.tooltip};
+		if (effects.contains(effect.name)) entry.unavailable = "This asset already has it.";
+		entry.add = [&effects, &effect] { effects[effect.name] = PostProfile::Start(effect); };
+		entries.push_back(entry);
 	}
-	ImGui::SeparatorText("Your effects");
-	if (available.empty()) ImGui::TextDisabled("Materials with a full-screen shader appear here.");
-	Json& entries = data.at("materials");
-	const bool full = entries.size() >= PostProfile::maximumMaterials;
-	if (full) ImGui::TextDisabled("This asset has all %zu effects that it can hold.", PostProfile::maximumMaterials);
+
+	constexpr const char* category = "Your effects";
+	Json& materials = data.at("materials");
+	const bool full = materials.size() >= PostProfile::maximumMaterials;
 	for (const std::pair<std::string, std::string>& material : available)
 	{
-		const bool used = std::ranges::any_of(entries, [&material](const Json& entry) { return entry.at("material") == material.first; });
-		ImGui::PushID(material.first.c_str());
-		if (ImGui::MenuItem(material.second.c_str(), nullptr, false, !used && !full)) entries.push_back({{"material", material.first}, {"enabled", true}, {"afterGrading", false}});
-		ImGui::PopID();
+		const std::string& id = material.first;
+		AddMenu::Entry entry{id, material.second, category, "Library.Material"};
+		if (std::ranges::any_of(materials, [&id](const Json& used) { return used.at("material") == id; })) entry.unavailable = "This asset already has it.";
+		else if (full) entry.unavailable = "This asset has all " + std::to_string(PostProfile::maximumMaterials) + " effects that it can hold.";
+		entry.add = [&materials, id] { materials.push_back({{"material", id}, {"enabled", true}, {"afterGrading", false}}); };
+		entries.push_back(entry);
 	}
-	ImGui::EndPopup();
+	if (available.empty())
+	{
+		entries.push_back({"None", "No effects yet", category, "Library.Material", "", "Materials with a full-screen shader appear here."});
+	}
+	return entries;
 }
 
 void PostProcessingEditor::BuiltIn(Json& effects, float& column)

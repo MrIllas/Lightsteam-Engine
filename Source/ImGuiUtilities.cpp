@@ -1,5 +1,7 @@
 #include "ImGuiUtilities.h"
 
+#include "misc/cpp/imgui_stdlib.h"
+
 namespace ImGui
 {
 	bool GraphicsPipelineCombo(const char* label, GraphicsPipeline& pipeline)
@@ -93,10 +95,27 @@ namespace ImGui
 	bool IconButton(const char* label, const char* tooltip)
 	{
 		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
-		auto tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+		ImVec4 tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
+		if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
 		return clicked;
+	}
+
+	bool SearchField(const char* label, std::string* text, ImGuiInputTextFlags flags)
+	{
+		const ImVec2 padding = GetStyle().FramePadding;
+		const float size = GetFontSize();
+		const ImVec2 cursor = GetCursorScreenPos();
+		const ImVec2 start(cursor.x + 4, cursor.y + padding.y);
+		PushStyleVar(ImGuiStyleVar_FramePadding, {padding.x + size + 4, padding.y});
+		const bool changed = InputText(label, text, flags);
+		PopStyleVar();
+		if (const ImTextureID icon = GetLabelIcon("Hierarchy.search"))
+		{
+			GetWindowDrawList()->AddImage(icon, start, {start.x + size, start.y + size}, {0, 0}, {1, 1},
+				GetColorU32(ImGuiCol_TextDisabled));
+		}
+		return changed;
 	}
 
 	float HierarchyIndent()

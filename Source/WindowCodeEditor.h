@@ -42,6 +42,9 @@ public:
 	bool PrepareDeleteDocument(const std::string& path);
 	void OpenScript(const std::string& path, int line = 0, int column = 0);
 	void NewBehaviour(const std::string& folder);
+	Authoring::Result CreateScript(const std::string& path);
+	// Reads scripts that changed on disk and compiles them when automatic compiling is on.
+	Authoring::Result RefreshScripts();
 	bool Report(const Authoring::Result& result);
 	ModuleScene& Scene() const;
 
@@ -154,6 +157,8 @@ namespace ScriptUI
 {
 	void Open(const std::string& path, int line = 0, int column = 0);
 	void NewBehaviour(const std::string& folder);
+	// Creates a script file and compiles the project in the background.
+	Authoring::Result Create(const std::string& path);
 	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects);
 	ModuleScene& Scene();
 	bool Report(const Authoring::Result& result);

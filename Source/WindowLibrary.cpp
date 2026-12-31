@@ -185,7 +185,7 @@ void WindowLibrary::DrawHeader()
 	}
 	else
 	{
-		if (EditorDrawer::OptionsButton(room, "Library options")) ImGui::OpenPopup("##LibraryOptions");
+		if (EditorDrawer::OptionsButton(room)) ImGui::OpenPopup("##LibraryOptions");
 		if (ImGui::BeginPopup("##LibraryOptions"))
 		{
 			DrawOptions();

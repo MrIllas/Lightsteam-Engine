@@ -473,7 +473,6 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	}
 	else view.DrawLabel(label, pos);
 	ImGui::PopStyleVar();
-	ImGui::SetItemTooltip("%s", allAssets ? path.c_str() : label.c_str());
 	if (entry.options.canDrag && !box.Pressed()) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
 	if (entry.IsPart()) ImGui::PopID();

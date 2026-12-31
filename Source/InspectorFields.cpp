@@ -769,7 +769,7 @@ namespace Inspector
 						++end;
 					}
 					if (jump) ImGui::SetNextItemOpen(true);
-					const auto title = rowIt->group + "   " + std::to_string(end - rowIt) + "###Group/" + rowIt->id;
+					const std::string title = rowIt->group + "###Group/" + rowIt->id;
 					const bool open = script ? rowIt == rows.begin() : rowIt->group != "Debug";
 					expanded = ImGui::CollapsingHeader(title.c_str(), open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
 					if (expanded && camera && polyx && GraphicsField(part.type, key) == FieldScope::Pipeline)

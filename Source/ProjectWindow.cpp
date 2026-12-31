@@ -874,7 +874,7 @@ void ProjectWindow::DrawVault()
 	ImGui::PushID("Vault");
 	const auto right = ImGui::GetWindowWidth() - 10;
 	ImGui::SetCursorPos({right - 150, 9});
-	if (ImGui::IconButton("Icon.More", "Vault options")) ImGui::OpenPopup("Options");
+	if (ImGui::IconButton("Icon.More")) ImGui::OpenPopup("Options");
 	if (ImGui::BeginPopup("Options"))
 	{
 		vault->panel.DrawOptions();

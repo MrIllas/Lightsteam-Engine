@@ -1522,7 +1522,7 @@ void WindowAIChat::DrawHeader()
 		// Remember the width that fits, not how far the mouse went past it.
 		drawerWidth = DrawerWidth() / viewport.Size.x;
 	}
-	if (EditorDrawer::OptionsButton(room, "Ember Chat options")) ImGui::OpenPopup("##ChatOptions");
+	if (EditorDrawer::OptionsButton(room)) ImGui::OpenPopup("##ChatOptions");
 	if (ImGui::BeginPopup("##ChatOptions"))
 	{
 		DrawOptions();

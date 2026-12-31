@@ -458,7 +458,6 @@ namespace Inspector
 			DrawClipped(item.name, pos + ImVec2(indent, top), pos + ImVec2(split - 8, size.y), ImGuiCol_Text);
 			DrawClipped(item.path, pos + ImVec2(split, top), pos + size, ImGuiCol_TextDisabled);
 		}
-		ImGui::SetItemTooltip("%s%s%s", item.name.c_str(), item.path.empty() ? "" : "\n", item.path.c_str());
 		if (hovered && !item.node.empty()) EditorProperties::Instance()->referencePick.Show(item.node);
 		const bool finish = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 		if (clicked || finish) Choose(item);

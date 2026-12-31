@@ -7,6 +7,7 @@
 #include "InspectorReference.h"
 #include "LibraryImport.h"
 #include "LibraryThumbnails.h"
+#include "NewScript.h"
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
 #include "EditorWorkspace.h"
@@ -54,6 +55,7 @@ public:
 	EditorHierarchy hierarchy;
 	Inspector::ReferencePick referencePick;
 	Inspector::ObjectPicker objectPicker;
+	NewScript newScript;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
 	std::function<void()> openLighting;
 	std::function<void()> openPostProcessing;

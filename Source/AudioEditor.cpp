@@ -1,4 +1,5 @@
 #include "AudioEditor.h"
+#include "AddMenu.h"
 #include "NumberField.h"
 #include "InspectorReference.h"
 #include "ModuleAudio.h"
@@ -61,14 +62,21 @@ std::string AudioEditor::PickNew(const char* label)
 void AudioEditor::Effects(Json& effects)
 {
 	ImGui::BeginDisabled(effects.size() >= 32);
-	if (ImGui::Button("Add effect")) ImGui::OpenPopup("Audio effects");
+	// Only one popup is open at a time, so every effect list shares the menu.
+	static AddMenu menu;
+	menu.Button("Add effect");
 	ImGui::EndDisabled();
-	if (ImGui::BeginPopup("Audio effects"))
+	menu.Draw("Effect", [&effects]
 	{
-		for (auto kind : {"Low Pass", "High Pass", "Reverb", "Echo", "Distortion", "Compressor"})
-			if (ImGui::MenuItem(kind)) effects.push_back(Audio::Effect(kind));
-		ImGui::EndPopup();
-	}
+		AddMenu::Entries entries;
+		for (const char* kind : {"Low Pass", "High Pass", "Reverb", "Echo", "Distortion", "Compressor"})
+		{
+			AddMenu::Entry entry{kind, kind, "", "Vault.Music"};
+			entry.add = [&effects, kind] { effects.push_back(Audio::Effect(kind)); };
+			entries.push_back(entry);
+		}
+		return entries;
+	});
 	for (size_t i = 0; i < effects.size(); ++i)
 	{
 		auto& fx = effects[i];

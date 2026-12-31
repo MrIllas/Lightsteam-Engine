@@ -15,7 +15,7 @@ public:
 	// Draws the title bar and returns the room left for the title.
 	static ImRect DrawHeader(const char* icon);
 	// Takes its place from the end of the title's room.
-	static bool OptionsButton(ImRect& room, const char* tooltip);
+	static bool OptionsButton(ImRect& room);
 	// Returns true while the user drags the top or left edge of the window.
 	static bool DragEdge(ImGuiDir edge);
 

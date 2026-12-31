@@ -17,6 +17,27 @@
 
 using namespace AnimationWidgets;
 
+AddMenu::Entries WindowAnimation::Addable(Json& tracks, float start, float end)
+{
+	static constexpr std::pair<const char*, const char*> kinds[] = {{"Animation", "Scene.vector-triangle"}, {"Position", "Scene.arrows-move"},
+		{"Rotation", "Scene.rotate"}, {"Scale", "Scene.resize"}, {"Active", "Hierarchy.eye"}, {"Morph", "Scene.sphere"},
+		{"Material", "Library.Material"}, {"FOV", "Scene.angle"}, {"Camera", "Hierarchy.camera"}, {"Audio", "Vault.Music"},
+		{"Event", "Hierarchy.point"}, {"Subtitle", "Vault.Font"}, {"Sequence", "Vault.Movie"}};
+	AddMenu::Entries entries;
+	for (const std::pair<const char*, const char*>& track : kinds)
+	{
+		const char* kind = track.first;
+		AddMenu::Entry entry{kind, kind, "", track.second};
+		entry.add = [this, &tracks, kind, start, end]
+		{
+			tracks.push_back({{"kind", kind}, {"start", start}, {"end", end}, {"keys", Json::array()}});
+			activeTrack = int(tracks.size()) - 1;
+		};
+		entries.push_back(entry);
+	}
+	return entries;
+}
+
 void WindowAnimation::Timeline(ComponentDirector& director)
 {
 	auto& data = director.settings;
@@ -24,15 +45,9 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 	Number(data, "length", "Duration", .01f, 86400, 5);
 	float length = data.at("length");
 	auto& tracks = data.at("tracks");
-	if (draft.empty()) draft = "Animation";
-	Choose("Track type", draft, {"Animation", "Position", "Rotation", "Scale", "Active", "Morph", "Material",
-		"FOV", "Camera", "Audio", "Event", "Subtitle", "Sequence"});
 	float t = director.time;
-	if (ImGui::Button("Add track"))
-	{
-		tracks.push_back({{"kind", draft}, {"start", t}, {"end", length}, {"keys", Json::array()}});
-		activeTrack = int(tracks.size()) - 1;
-	}
+	addMenu.Button("Add track");
+	addMenu.Draw("Track", [this, &tracks, t, length] { return Addable(tracks, t, length); });
 	ImGui::SameLine();
 	if (ImGui::Button(preview ? "Pause" : "Preview")) preview = !preview;
 	ImGui::SameLine();

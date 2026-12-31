@@ -326,102 +326,78 @@ namespace Inspector
 		if (auto* p = ImGui::AcceptDragDropPayload("ScriptPath"))
 		{
 			panel.dropScript = static_cast<const char*>(p->Data);
-			panel.findComponent.clear();
 			std::vector<std::string> options;
 			for (auto& [name, info] : Types().items())
 				if (info.at("path") == panel.dropScript) options.push_back(name);
 			if (options.size() == 1)
 				pending = [this, name = options.front()] { Add(SCRIPT, name); };
 			else
-				ImGui::OpenPopup("Components");
+				panel.addMenu.Open();
 		}
 		ImGui::EndDragDropTarget();
 	}
 
-	void Objects::AddPopup()
+	AddMenu::Entries Objects::Addable()
 	{
-		ImGui::SetNextWindowSizeConstraints({260, 0}, {480, ImGui::GetFontSize() * 28});
-		if (!ImGui::BeginPopup("Components")) return;
-		if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##Find", "Find a component...", &panel.findComponent);
-		struct Choice
+		AddMenu::Entries entries;
+		const std::function<void(CO_TYPE, const std::string&, const std::string&, const std::string&, const std::string&)> option =
+			[this, &entries](CO_TYPE type, const std::string& category, const std::string& name, const std::string& tip, const std::string& kind)
 		{
-			CO_TYPE type;
-			std::string group, name, detail;
+			AddMenu::Entry entry{std::to_string(type) + ":" + kind, name, category, ComponentIcon(type), tip};
+			const bool repeats = !kind.empty();
+			if (!repeats && std::ranges::all_of(nodes, [type](GameObject* node) { return node->GetComponent(type); }))
+				entry.unavailable = nodes.size() == 1 ? "This node already has it." : "Every selected node already has it.";
+			entry.add = [this, type, kind] { pending = [this, type, kind] { Add(type, kind); }; };
+			entries.push_back(entry);
 		};
-		std::vector<Choice> choices;
-		auto option = [&](CO_TYPE type, std::string group, std::string name, std::string detail)
+		// A dropped script file lists only its own classes.
+		const bool dropped = !panel.dropScript.empty();
+		for (const auto& [name, info] : Types().items())
 		{
-			if (type != SCRIPT && !panel.dropScript.empty()) return;
-			if (type != SCRIPT && type != COLLIDERS && type != JOINTS && type != AUDIO_SOURCE &&
-				std::ranges::all_of(nodes, [&](auto* o) { return o->GetComponent(type); }))
-				return;
-			if (Match(group + " " + name, panel.findComponent)) choices.push_back({type, group, name, detail});
+			const std::string path = info.value("path", "");
+			if (!dropped || path == panel.dropScript) option(SCRIPT, dropped ? "" : "Scripts", name, path, name);
+		}
+		if (dropped) return entries;
+
+		option(TRANSFORM, "", "Transform", "Local position, rotation and scale", "");
+		option(ANIMATOR, "Animation", "Animator", "Play and blend animation clips", "");
+		option(DIRECTOR, "Animation", "Director", "Play a cinematic sequence", "");
+		option(AUDIO_LISTENER, "Audio", "Audio Listener", "Listen from this object", "");
+		option(AUDIO_SOURCE, "Audio", "Audio Source", "Play a clip from this object", "AudioSource");
+		option(MUSIC_PLAYER, "Audio", "Music Player", "Play a track or playlist", "");
+		option(PARTICLE_EMITTER, "Effects", "Particle Emitter", "Emit particles from an animation or script", "");
+		option(LIGHT, "Lighting", "Light", "Directional, point, spot or area lighting", "");
+		option(REFLECTION_PROBE, "Lighting", "Reflection Probe", "Capture local reflections inside a box", "");
+		option(CHARACTER_CONTROLLER, "Physics", "Character Controller", "Move a capsule against the world", "");
+		option(RIGIDBODY, "Physics", "Rigidbody", "Simulate motion and contacts", "");
+		for (const char* shape : ComponentColliders::shapes)
+			option(COLLIDERS, "Physics/Colliders", Label(shape), "Add a collision or trigger shape", shape);
+		for (const char* shape : ComponentJoints::shapes)
+			option(JOINTS, "Physics/Joints", Label(shape), "Constrain motion relative to a body or the world", shape);
+		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint", "");
+		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material", "");
+		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i) option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "", "");
+
+		AddMenu::Entry script{"NewScript", "New script", "", ComponentIcon(SCRIPT), "Create a script in Assets and add it"};
+		script.form = [this](const std::string& query, bool opening)
+		{
+			return EditorProperties::Instance()->newScript.DrawForm(query, opening, nodes);
 		};
-		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
-			option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "Lightsteam UI");
-		option(DIRECTOR, "Animation", "Director", "Play a cinematic sequence");
-		option(PARTICLE_EMITTER, "Effects", "Particle Emitter", "Emit particles from an animation or script");
-		option(ANIMATOR, "Animation", "Animator", "Play and blend animation clips");
-		option(AUDIO_SOURCE, "Audio", "AudioSource", "Play a clip from this object");
-		option(AUDIO_LISTENER, "Audio", "Audio Listener", "Listen from this object");
-		option(MUSIC_PLAYER, "Audio", "Music Player", "Play a track or playlist");
-		option(TRANSFORM, "Spatial", "Transform", "Local position, rotation and scale");
-		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
-		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
-		option(REFLECTION_PROBE, "Lighting", "Reflection Probe", "Capture local reflections inside a box");
-		option(LIGHT, "Lighting", "Light", "Directional, point, spot or area lighting");
-		option(RIGIDBODY, "Physics", "Rigidbody", "Simulate motion and contacts");
-		option(CHARACTER_CONTROLLER, "Physics", "Character Controller", "Move a capsule against the world");
-		for (auto shape : ComponentColliders::shapes)
-			option(COLLIDERS, "Physics / Colliders", shape, "Add a collision or trigger shape");
-		for (auto shape : ComponentJoints::shapes)
-			option(JOINTS, "Physics / Joints", shape, "Constrain motion relative to a body or the world");
-		for (auto& [name, info] : Types().items())
-			if (panel.dropScript.empty() || info.at("path") == panel.dropScript)
-				option(SCRIPT, "C# scripts", name, info.value("path", ""));
-		auto& cursor = panel.cursor;
-		if (ImGui::IsWindowAppearing() || ImGui::IsItemEdited()) cursor = 0;
-		if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) --cursor;
-		if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) ++cursor;
-		cursor = std::clamp(cursor, 0, (std::max)(0, int(choices.size()) - 1));
-		std::string group;
-		for (int i = 0; i < choices.size(); ++i)
-		{
-			auto& choice = choices[i];
-			if (group != choice.group)
-			{
-				group = choice.group;
-				ImGui::SeparatorText(group.c_str());
-			}
-			ImGui::PushID(i);
-			if (ImGui::Selectable(choice.name.c_str(), i == cursor) || (i == cursor && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
-			{
-				pending = [this, choice]
-				{
-					Add(choice.type, choice.type == SCRIPT || choice.type == COLLIDERS || choice.type == JOINTS || choice.type == AUDIO_SOURCE ? choice.name : "");
-				};
-				ImGui::CloseCurrentPopup();
-			}
-			if (i == cursor && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
-				ImGui::SetScrollHereY();
-			ImGui::SetItemTooltip("%s", choice.detail.c_str());
-			ImGui::PopID();
-		}
-		if (choices.empty()) ImGui::TextDisabled("No matching components");
-		ImGui::Separator();
-		if (ImGui::Selectable("New behaviour...")) ScriptUI::NewBehaviour("Assets");
-		if (ImGui::Selectable("Compile Scripts")) ScriptUI::Report(project.Compile());
-		if (panel.component.type != NONE)
-		{
-			bool available = !panel.component.kind.empty() ||
-							 std::ranges::any_of(nodes, [&](auto* o) { return !o->GetComponent(panel.component.type); });
-			if (ImGui::MenuItem("Paste Component as New", nullptr, false, available))
-				pending = [this] { Add(panel.component.type, panel.component.kind, &panel.component); };
-			if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("Every selected object already has this component.");
-		}
+		entries.push_back(script);
+		return entries;
+	}
+
+	void Objects::PasteMenu()
+	{
+		if (!ImGui::BeginPopupContextItem("Paste component")) return;
+		const Clip& copy = panel.component;
+		const bool copied = copy.type != NONE;
+		const bool available = copied && (!copy.kind.empty() ||
+			std::ranges::any_of(nodes, [&copy](GameObject* node) { return !node->GetComponent(copy.type); }));
+		if (ImGui::MenuItem("Paste Component as New", nullptr, false, available))
+			pending = [this] { Add(panel.component.type, panel.component.kind, &panel.component); };
+		if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", copied ? "Every selected node already has this component." : "Copy a component first.");
 		ImGui::EndPopup();
 	}
 

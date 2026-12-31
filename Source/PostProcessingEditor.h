@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AddMenu.h"
 #include "JsonUtils.h"
 #include <string>
 #include <utility>
@@ -18,10 +19,11 @@ public:
 private:
 	using Json = nlohmann::ordered_json;
 
-	void AddMenu(Json& data);
+	AddMenu::Entries Addable(Json& data) const;
 	void BuiltIn(Json& effects, float& column);
 	void Materials(Json& entries, MaterialEditor& materials, float& column);
 
+	AddMenu addMenu;
 	// The full-screen materials of the project by ID and name, read when the menu opens.
 	std::vector<std::pair<std::string, std::string>> available;
 	// A material of the asset that gets its own copy after the interface is drawn.

@@ -116,7 +116,7 @@ void WindowVault::LoadIcons(const std::function<void(const char*, std::initializ
 	load("Windows/window_documentation.png", {"Docs", "Open License"});
 	load("Windows/winwow_scene.png", {"Scene"});
 	load("dots-vertical.png", {"Icon.More"});
-	load("plus.png", {"+", "Vault.Add"});
+	load("plus.png", {"+", "Vault.Add", "Add Component"});
 	load("Vault/file-import.png", {"Vault.Import"});
 	load("Vault/refresh.png", {"Vault.Refresh"});
 	load("Vault/photo.png", {"Vault.Photo"});
@@ -711,8 +711,6 @@ void WindowVault::Tile(const Asset& item, int index)
 	if (ImGui::Selectable("##asset", active, ImGuiSelectableFlags_None, {width, height})) box.Click(Tiles(), index);
 	const bool hovered = ImGui::IsItemHovered();
 	if (hovered && view.AfterLabel(item.name, at) && ImGui::IsMouseClicked(0)) box.Press();
-	ImGui::SetItemTooltip("%s\n%s   %s%s", SourcePath(item.path).c_str(), item.category.c_str(), SizeLabel(item.bytes).c_str(),
-		CanImport(item) ? "" : "\nUnsupported format in the Library. Preview may still be available.");
 	const bool pending = discoveries.files.contains(SourcePath(item.path));
 	if (!pending && !box.Pressed() && ImGui::BeginDragDropSource())
 	{

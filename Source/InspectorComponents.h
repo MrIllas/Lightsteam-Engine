@@ -1,4 +1,5 @@
 #pragma once
+#include "AddMenu.h"
 #include "InspectorGrid.h"
 #include "InspectorReference.h"
 #include "InspectorPlay.h"
@@ -16,6 +17,7 @@ namespace Inspector
 	enum class FieldScope { Shared, Pipeline, Hidden };
 	FieldScope GraphicsField(CO_TYPE type, const std::string& key);
 	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter);
+	const char* ComponentIcon(CO_TYPE type);
 	std::string InstanceName(const GameObject& node, const std::string& id);
 	struct Section;
 	struct Clip
@@ -47,13 +49,13 @@ namespace Inspector
 			std::vector<std::pair<int, std::string>> hierarchy;
 		} file;
 		bool followAssets = false;
-		std::string filter, findComponent, dropScript, message;
+		std::string filter, dropScript, message;
 		Clip component, property;
 		std::map<std::string, Navigation> history;
 		std::string selection, scrollPage, renameId, renameText, jumpField, jumpComponent;
 		double highlightEnd = 0;
 		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
-		int cursor = 0;
+		AddMenu addMenu;
 		MaterialEditor materials;
 		PostProcessingEditor effects;
 	};
@@ -91,7 +93,8 @@ namespace Inspector
 		void ExecutePending();
 		void Menu(Section&);
 		void Add(CO_TYPE type, std::string kind, const Clip* copy = nullptr);
-		void AddPopup();
+		AddMenu::Entries Addable();
+		void PasteMenu();
 		void AttachDrop();
 		void Keep(const Section* part = nullptr);
 		std::vector<Section> sections;
@@ -101,7 +104,9 @@ namespace Inspector
 		void Directory();
 		void Results();
 		void Details(Section& part, bool all);
-		void ObjectMenu(const GameConfig& config);
+		void ObjectBar(const GameConfig& config);
+		void PrefabMenu();
+		void AddButton();
 		void ComponentBar(Section& part);
 		void Rename();
 		void SetEnabled(Section& part, bool enabled);

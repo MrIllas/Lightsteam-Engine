@@ -486,6 +486,12 @@
     <ClCompile Include="WindowVault.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="AddMenu.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="NewScript.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="AssetGrid.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -857,6 +863,12 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowVault.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="AddMenu.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="NewScript.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="AssetGrid.h">

@@ -9,45 +9,45 @@
 
 namespace Inspector
 {
+	const char* ComponentIcon(CO_TYPE type)
+	{
+		switch (type)
+		{
+			case TRANSFORM:
+				return "Hierarchy.axis-x";
+			case MESH_RENDERER:
+				return "Hierarchy.cube";
+			case RIGIDBODY:
+				return "Scene.weight";
+			case ANIMATOR:
+			case DIRECTOR:
+				return "Scene.vector-triangle";
+			case PARTICLE_EMITTER:
+				return "Hierarchy.sun";
+			case CHARACTER_CONTROLLER:
+				return "Scene.capsule";
+			case REFLECTION_PROBE:
+			case LIGHT:
+				return "Hierarchy.sun";
+			case CAMERA:
+				return "Hierarchy.camera";
+			case SCRIPT:
+				return "Library.CSharp";
+			case AUDIO_SOURCE:
+			case MUSIC_PLAYER:
+			case AUDIO_LISTENER:
+				return "Vault.Music";
+			case COLLIDERS:
+				return "Scene.3d-cube-sphere";
+			case JOINTS:
+				return "Scene.link";
+			default:
+				return "Hierarchy.square-dashed";
+		}
+	}
+
 	namespace
 	{
-		const char* Icon(CO_TYPE type)
-		{
-			switch (type)
-			{
-				case TRANSFORM:
-					return "Hierarchy.axis-x";
-				case MESH_RENDERER:
-					return "Hierarchy.cube";
-				case RIGIDBODY:
-					return "Scene.weight";
-				case ANIMATOR:
-				case DIRECTOR:
-					return "Scene.vector-triangle";
-				case PARTICLE_EMITTER:
-					return "Hierarchy.sun";
-				case CHARACTER_CONTROLLER:
-					return "Scene.capsule";
-				case REFLECTION_PROBE:
-				case LIGHT:
-					return "Hierarchy.sun";
-				case CAMERA:
-					return "Hierarchy.camera";
-				case SCRIPT:
-					return "Library.CSharp";
-				case AUDIO_SOURCE:
-				case MUSIC_PLAYER:
-				case AUDIO_LISTENER:
-					return "Vault.Music";
-				case COLLIDERS:
-					return "Scene.3d-cube-sphere";
-				case JOINTS:
-					return "Scene.link";
-				default:
-					return "Hierarchy.square-dashed";
-			}
-		}
-
 		// Draw the text separately so a user-supplied name can't change the ImGui ID.
 		bool Tile(const char* id, const std::string& title, const char* icon, float width, bool selected,
 				  int count = -1, const Section* part = nullptr, bool locked = false)
@@ -147,10 +147,11 @@ namespace Inspector
 		panel.jumpPending = false;
 	}
 
-	void Objects::ObjectMenu(const GameConfig& config)
+	void Objects::ObjectBar(const GameConfig& config)
 	{
-		auto* first = nodes.front();
-		const float width = std::clamp(ImGui::GetFontSize() * 23.f, 230.f, 360.f);
+		GameObject* first = nodes.front();
+		const float start = ImGui::GetCursorPosX();
+		const float width = ImGui::GetContentRegionAvail().x;
 		ImGui::BeginDisabled(locked);
 		bool active = first->active;
 		if (Toggle("##Active", active, std::ranges::any_of(nodes, [&](auto* o) { return o->active != active; })))
@@ -158,8 +159,8 @@ namespace Inspector
 				o->active = active;
 		ImGui::SetItemTooltip("Node active");
 		ImGui::SameLine();
-		const auto layerWidth = std::clamp(width * .32f, 68.f, 180.f);
-		const auto nameWidth = (std::max)(45.f, width - layerWidth - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().ItemSpacing.x);
+		const float layerWidth = std::clamp(width * .32f, 68.f, 180.f);
+		const float nameWidth = (std::max)(45.f, width - layerWidth - ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().ItemSpacing.x);
 		if (nodes.size() == 1)
 		{
 			ImGui::SetNextItemWidth(nameWidth);
@@ -169,9 +170,10 @@ namespace Inspector
 		else
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::Text("%zu nodes", nodes.size());
+			ImGui::Text("%zu nodes selected", nodes.size());
 		}
-		ImGui::SameLine(width - layerWidth + ImGui::GetStyle().WindowPadding.x);
+		ImGui::SameLine();
+		ImGui::SetCursorPosX(start + width - layerWidth);
 		ImGui::SetNextItemWidth(layerWidth);
 		const bool mixed = std::ranges::any_of(nodes, [&](auto* o) { return o->layer != first->layer; });
 		if (ImGui::BeginCombo("##Layer", mixed ? "-" : config.layers.at(first->layer).c_str()))
@@ -185,13 +187,32 @@ namespace Inspector
 		}
 		ImGui::SetItemTooltip("Layer");
 		ImGui::EndDisabled();
+	}
 
-		if (!playing && nodes.size() == 1 && first->parent)
-		{
-			ImGui::BeginDisabled(locked);
-			PrefabEditor::Inspector(*first);
-			ImGui::EndDisabled();
-		}
+	void Objects::PrefabMenu()
+	{
+		if (playing || nodes.size() != 1 || !nodes.front()->parent) return;
+		const GameObject* instance = nodes.front();
+		while (instance && instance->prefab.is_null()) instance = instance->parent;
+		if (!instance) return;
+
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (!ImGui::BeginCombo("##Prefab", "Prefab", ImGuiComboFlags_HeightLarge)) return;
+		ImGui::BeginDisabled(locked);
+		PrefabEditor::Inspector(*nodes.front());
+		ImGui::EndDisabled();
+		ImGui::EndCombo();
+	}
+
+	void Objects::AddButton()
+	{
+		ImGui::BeginDisabled(locked);
+		if (panel.addMenu.Button("Add Component", -FLT_MIN)) panel.dropScript.clear();
+		PasteMenu();
+		AttachDrop();
+		panel.addMenu.Draw("Component", [this] { return Addable(); });
+		ImGui::EndDisabled();
+		EditorProperties::Instance()->newScript.DrawStatus(*nodes.front());
 	}
 
 	void Objects::ComponentBar(Section& part)
@@ -256,6 +277,8 @@ namespace Inspector
 		const bool add = !playing && std::ranges::all_of(nodes, [](auto* node) { return node->parent; });
 		if (!root) BuildDirectory();
 		auto current = [&] { return std::ranges::find_if(sections, [&](auto& part) { return part.Id(0) == nav.current; }); };
+		const std::string attached = EditorProperties::Instance()->newScript.TakeAttached();
+		if (!attached.empty() && std::ranges::any_of(sections, [&attached](const Section& part) { return part.Id(0) == attached; })) Navigate(attached);
 		if (!nav.current.empty() && current() == sections.end()) Navigate({});
 		Rename();
 		const auto& pick = EditorProperties::Instance()->referencePick;
@@ -274,30 +297,8 @@ namespace Inspector
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 5});
 		const float width = ImGui::GetContentRegionAvail().x;
-		const float button = ImGui::GetFrameHeight();
-		const float reserve = add ? button + 5 : 0.f;
-		const auto title = nodes.size() > 1 ? std::to_string(nodes.size()) + " nodes selected" : first->name;
-		ImGui::SetNextItemWidth((std::max)(40.f, width - reserve));
-		if (ImGui::BeginCombo("##Object", title.c_str(), ImGuiComboFlags_HeightLarge))
-		{
-			ObjectMenu(config);
-			ImGui::EndCombo();
-		}
-		ImGui::SetItemTooltip("%s\nNode settings", title.c_str());
-		if (add)
-		{
-			ImGui::SameLine();
-			ImGui::BeginDisabled(locked);
-			if (ImGui::Button("+", {button, button}))
-			{
-				panel.dropScript.clear();
-				panel.findComponent.clear();
-				ImGui::OpenPopup("Components");
-			}
-			AttachDrop();
-			AddPopup();
-			ImGui::EndDisabled();
-		}
+		ObjectBar(config);
+		PrefabMenu();
 		if (playing)
 		{
 			ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Play");
@@ -324,22 +325,12 @@ namespace Inspector
 				ImGui::SetKeyboardFocusHere();
 				panel.focusFilter = false;
 			}
-			const ImVec2 padding = ImGui::GetStyle().FramePadding;
-			const float iconSize = ImGui::GetFontSize();
-			const ImVec2 position = ImGui::GetCursorScreenPos();
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {padding.x + iconSize + 4, padding.y});
-			ImGui::InputText("##Find", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
-			ImGui::PopStyleVar();
+			ImGui::SearchField("##Find", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
 			if (ImGui::IsItemEdited()) panel.scrollPage.clear();
 			ImGui::SetItemTooltip("Find (Ctrl+F)");
-			if (const ImTextureID icon = ImGui::GetLabelIcon("Hierarchy.search"))
-			{
-				const float top = position.y + padding.y;
-				ImGui::GetWindowDrawList()->AddImage(icon, {position.x + 4, top}, {position.x + 4 + iconSize, top + iconSize},
-					{0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
-			}
 		}
+		if (add) AddButton();
 		ImGui::PopStyleVar();
 	}
 
@@ -367,7 +358,7 @@ namespace Inspector
 				++scriptOrder;
 				order = scriptOrder;
 			}
-			if (Tile("##Tile", part.title, Icon(type), tileWidth, nav.recent == id, order, &part, locked))
+			if (Tile("##Tile", part.title, ComponentIcon(type), tileWidth, nav.recent == id, order, &part, locked))
 				Navigate(id);
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("Component actions");
 			if (type == SCRIPT && !playing && !locked && nodes.size() == 1)

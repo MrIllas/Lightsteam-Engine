@@ -1,4 +1,5 @@
 #pragma once
+#include "AddMenu.h"
 #include "Window.h"
 #include "RenderTarget.h"
 #include "Animation.h"
@@ -47,6 +48,7 @@ private:
 
 	// Timeline, in WindowTimeline.cpp
 	void Timeline(ComponentDirector& director);
+	AddMenu::Entries Addable(Json& tracks, float start, float end);
 	void TrackList(Json& tracks, float t, float length);
 	void TrackSettings(ComponentDirector& director, Json& row);
 	void TrackKeys(const ComponentDirector& director, Json& row, GameObject* target);
@@ -66,6 +68,7 @@ private:
 	int assetSlot = 1;
 
 	int activeTrack = 0;
+	AddMenu addMenu;
 	Json recorded;
 	RenderTarget monitor;
 };

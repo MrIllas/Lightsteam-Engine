@@ -471,6 +471,7 @@ void ModuleEditor::DrawEditorGui()
 	// Script builds, disk changes and exit prompts also run with Code Editor hidden.
 	history->Begin();
 	eProps->codeEditor->PollProject();
+	eProps->newScript.Update(*app->scene);
 	history->PollEmber();
 	SyncPlayback();
 	Shortcuts();

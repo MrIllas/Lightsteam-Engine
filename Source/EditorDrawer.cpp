@@ -39,7 +39,7 @@ ImRect EditorDrawer::DrawHeader(const char* icon)
 	return room;
 }
 
-bool EditorDrawer::OptionsButton(ImRect& room, const char* tooltip)
+bool EditorDrawer::OptionsButton(ImRect& room)
 {
 	const ImGuiStyle& style = ImGui::GetStyle();
 	const float size = ImGui::GetFrameHeight();
@@ -52,7 +52,7 @@ bool EditorDrawer::OptionsButton(ImRect& room, const char* tooltip)
 	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
 	ImGui::PushStyleColor(ImGuiCol_ButtonActive, hover);
 	ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, style.FramePadding.y);
-	const bool clicked = ImGui::IconButton("Icon.More", tooltip);
+	const bool clicked = ImGui::IconButton("Icon.More");
 	ImGui::PopStyleVar();
 	ImGui::PopStyleColor(3);
 	return clicked;

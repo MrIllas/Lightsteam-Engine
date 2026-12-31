@@ -1088,7 +1088,7 @@ void ProjectHistory::CheckDisk()
 	focused = !io.AppFocusLost;
 	if (imported)
 	{
-		Authoring::GetProject().Refresh();
+		code.RefreshScripts();
 		Capture(true);
 		return;
 	}
@@ -1307,7 +1307,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	{
 		std::erase_if(library.selected, [](const auto& path) { return !fs::exists(Local(path)); });
 	}
-	else library.ClearSelection();
+	else library.ClearSelection(false); // Keep the Inspector on the selected nodes.
 	auto rows = render ? Scripts::Snapshot(app.scene->Authored()) : Json{};
 	if (render)
 	{
@@ -1400,7 +1400,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		}
 		if (scripts)
 		{
-			auto result = Authoring::GetProject().Refresh();
+			const Authoring::Result result = code.RefreshScripts();
 			Check(result.ok, result.Message());
 		}
 	}

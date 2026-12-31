@@ -185,6 +185,10 @@
     <ClCompile Include="WindowInspector.cpp" />
     <ClCompile Include="InspectorPlay.cpp" />
     <ClInclude Include="InspectorPlay.h" />
+    <ClInclude Include="AddMenu.h" />
+    <ClCompile Include="AddMenu.cpp" />
+    <ClInclude Include="NewScript.h" />
+    <ClCompile Include="NewScript.cpp" />
     <ClInclude Include="InspectorGrid.h" />
     <ClCompile Include="InspectorGrid.cpp" />
     <ClInclude Include="InspectorComponents.h" />

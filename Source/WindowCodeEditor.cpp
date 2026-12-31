@@ -104,6 +104,10 @@ namespace ScriptUI
 	{
 		CodeEditor().NewBehaviour(folder);
 	}
+	Result Create(const std::string& path)
+	{
+		return CodeEditor().CreateScript(path);
+	}
 } // namespace ScriptUI
 
 WindowCodeEditor::WindowCodeEditor(Application& application) : app(application)
@@ -153,6 +157,19 @@ bool WindowCodeEditor::Report(const Result& result)
 	return result.ok;
 }
 
+Result WindowCodeEditor::RefreshScripts()
+{
+	Project& project = GetProject();
+	const uint64_t old = project.Version();
+	const Result refreshed = project.Refresh();
+	const bool changed = refreshed.ok && old != project.Version();
+	if (changed && project.autoCompile && !project.awaitingPublication && !DirtyScripts() && !project.Contained())
+	{
+		Report(project.Compile());
+	}
+	return refreshed;
+}
+
 void WindowCodeEditor::PollProject()
 {
 	auto& p = GetProject();
@@ -161,16 +178,8 @@ void WindowCodeEditor::PollProject()
 	if (now >= scan)
 	{
 		scan = now + 1;
-		auto old = p.Version();
-		auto r = p.Refresh();
-		if (!r.ok)
-		{
-			Report(r);
-		}
-		else if (old != p.Version() && p.autoCompile && !p.awaitingPublication && !DirtyScripts() && !p.Contained())
-		{
-			Report(p.Compile());
-		}
+		const Result refreshed = RefreshScripts();
+		if (!refreshed.ok) Report(refreshed);
 	}
 	if (observed != p.Version())
 	{
@@ -1399,9 +1408,17 @@ void WindowCodeEditor::NewBehaviour(const std::string& folder)
 	request = "Create";
 }
 
+Result WindowCodeEditor::CreateScript(const std::string& path)
+{
+	Project& project = GetProject();
+	const Result created = project.Create(path);
+	// Scripts that wait for a review of Ember's edits only compile when the user asks.
+	if (created.ok && !project.awaitingPublication && !project.Contained()) Report(project.Compile());
+	return created;
+}
+
 void WindowCodeEditor::AssetDialog()
 {
-	auto& p = GetProject();
 	ImGui::OpenPopup("Script asset");
 	if (ImGui::BeginPopupModal("Script asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
@@ -1427,7 +1444,7 @@ void WindowCodeEditor::AssetDialog()
 		ImGui::SameLine();
 		if (ImGui::Button(request.c_str()))
 		{
-			auto r = p.Create(destination);
+			const Result r = CreateScript(destination);
 			if (Report(r))
 			{
 				OpenScript(destination);
