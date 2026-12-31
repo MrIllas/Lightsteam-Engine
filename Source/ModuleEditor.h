@@ -10,6 +10,7 @@
 #include "NewScript.h"
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
+#include "EditorStatusBar.h"
 #include "EditorWorkspace.h"
 #include "EditorOverlays.h"
 #include "CommandPalette.h"
@@ -129,7 +130,7 @@ private:
 	void UpdateWindows();
 	// The room that Ember Chat takes on the right and the Library at the bottom.
 	ImVec2 DrawerInset() const;
-	// The space a running Game has, including while its view is closed.
+	// The space between the bars that a running Game has, including while its view is closed.
 	ImVec2 GameRoom() const;
 	struct ViewGroup
 	{
@@ -147,6 +148,10 @@ private:
 	ProjectHistory* history = nullptr;
 
 	void MainMenuBar();
+	// Play controls, or those of the open prefab, and what Ember is doing. Stays below the menu.
+	void Toolbar();
+	void PlaybackControls();
+	bool PlaybackButton(const char* label, const char* shortcut, float side, ImVec4 emberColor);
 	void Shortcuts();
 	// Escape goes to the drawer in focus, or closes the last one that had the focus.
 	void StepBack(bool busy);
@@ -172,12 +177,12 @@ private:
 	CommandPalette palette;
 	EditorWorkspace workspace{windows};
 	EditorOverlays overlays;
+	EditorStatusBar statusBar;
 	WindowScene* sceneView = nullptr;
 	WindowGame* gameView = nullptr;
 	WindowLibrary* drawer = nullptr;
 	Window* lastDrawer = nullptr;
 	WindowConsole* console = nullptr;
-	bool menuVisible = false;
 	bool dismissing = false;
 	bool popupOpen = false;
 	bool inspecting = false;

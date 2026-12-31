@@ -52,6 +52,10 @@
 #include <algorithm>
 #include <utility>
 
+namespace
+{
+	constexpr const char* toolbarName = "##Toolbar";
+}
 
 #pragma region EditorProperties
 EditorProperties* EditorProperties::Instance()
@@ -117,7 +121,7 @@ bool ModuleEditor::Init()
 	style.WindowMenuButtonPosition = ImGuiDir_None;
 	style.WindowRounding = 5.f;
 	style.WindowTitleAlign = {0.f, .5f};
-	for (auto key : {SDL_SCANCODE_F1, SDL_SCANCODE_F3, SDL_SCANCODE_F5, SDL_SCANCODE_F6,
+	for (SDL_Scancode key : {SDL_SCANCODE_F3, SDL_SCANCODE_F5, SDL_SCANCODE_F6,
 		SDL_SCANCODE_F7, SDL_SCANCODE_F8, SDL_SCANCODE_F11})
 	{
 		app->input->reservedKeys[key] = true;
@@ -395,9 +399,8 @@ UpdateStatus ModuleEditor::PreUpdate()
 	// visible window rectangles so a foreground tool cannot also click the game.
 	if (Scripts::gameFocused)
 	{
-		auto& input = *app->input;
-		if (input.GetKey(SDL_SCANCODE_F1) == KEY_DOWN || input.GetKey(SDL_SCANCODE_F3) == KEY_DOWN ||
-			input.GetKey(SDL_SCANCODE_F8) == KEY_DOWN ||
+		ModuleInput& input = *app->input;
+		if (input.GetKey(SDL_SCANCODE_F3) == KEY_DOWN || input.GetKey(SDL_SCANCODE_F8) == KEY_DOWN ||
 			(input.GetKey(SDL_SCANCODE_SPACE) == KEY_DOWN && input.GetGameKey(SDL_SCANCODE_SPACE) == KEY_IDLE))
 		{
 			Scripts::gameFocused = false;
@@ -408,10 +411,10 @@ UpdateStatus ModuleEditor::PreUpdate()
 			if (SDL_GetMouseFocus() != NativeWindowProperties::Instance()->window) Scripts::gameFocused = false;
 			ImVec2 mouse;
 			SDL_GetGlobalMouseState(&mouse.x, &mouse.y);
-			const auto& stack = ImGui::GetCurrentContext()->Windows;
+			const ImVector<ImGuiWindow*>& stack = ImGui::GetCurrentContext()->Windows;
 			for (int i = stack.Size - 1; i >= 0; --i)
 			{
-				auto* window = stack[i];
+				const ImGuiWindow* window = stack[i];
 				if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport() ||
 					(window->Flags & ImGuiWindowFlags_NoMouseInputs) || !window->OuterRectClipped.Contains(mouse)) continue;
 				if (window->RootWindow->ID != ImHashStr("Game")) Scripts::gameFocused = false;
@@ -465,7 +468,7 @@ UpdateStatus ModuleEditor::PostUpdate()
 
 void ModuleEditor::DrawEditorGui()
 {
-	const auto frameTheme = eProps->colorMode;
+	const COLORMODE frameTheme = eProps->colorMode;
 	BeginRender();
 
 	// Script builds, disk changes and exit prompts also run with Code Editor hidden.
@@ -475,7 +478,14 @@ void ModuleEditor::DrawEditorGui()
 	history->PollEmber();
 	SyncPlayback();
 	Shortcuts();
-	if (menuVisible) MainMenuBar();
+	// Checked a frame later, so a panel opened from the menu keeps the focus.
+	if (ImGui::TookFocus("##MainMenuBar")) focusView = true;
+	MainMenuBar();
+	Toolbar();
+	if (statusBar.Draw(drawer->enabled)) TogglePanel(*drawer);
+	else if (statusBar.TookFocus()) focusView = true;
+	// The click that closes the task list does nothing else in the Scene.
+	if (statusBar.DismissTasks()) dismissing = true;
 	palette.Draw(*this);
 	layouts.Dialogs(windows, maximizer);
 	if (!Scripts::gameFocused && !SceneInputBlocked())
@@ -485,16 +495,11 @@ void ModuleEditor::DrawEditorGui()
 	}
 	SyncPlayback();
 	UpdateWindows();
-	const float menuHeight = menuVisible ? ImGui::GetFrameHeightWithSpacing() : 0.f;
-	const float topInset = menuHeight + (sceneView->enabled ? SceneToolbar::Height() : 0.f);
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	const float topInset = viewport->WorkPos.y - viewport->Pos.y + (sceneView->enabled ? SceneToolbar::Height() : 0.f);
 	DrawContext(topInset);
-	if (menuVisible)
-	{
-		if (auto* bar = ImGui::FindWindowByName("##MainMenuBar")) ImGui::BringWindowToDisplayFront(bar);
-	}
 	const float rightInset = ember->VisibleWidth();
 	overlays.Console(*console, topInset, rightInset);
-	if (overlays.EmberWork(*ember, sceneView->toolbarReserve, rightInset)) OpenPanel(*ember);
 	if (overlays.EmberNotice(*ember, topInset, rightInset + (sceneView->enabled ? SceneNavigation::Width() : 0.f)))
 	{
 		OpenPanel(*ember);
@@ -606,10 +611,10 @@ void ModuleEditor::MainMenuBar()
 			}
 			layouts.Menu();
 			ImGui::Separator();
-			for (const auto& group : ViewGroups())
+			for (const ViewGroup& group : ViewGroups())
 			{
 				if (!ImGui::BeginMenu(group.title)) continue;
-				for (auto title : group.panels) item(title);
+				for (const char* title : group.panels) item(title);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();
@@ -640,7 +645,7 @@ void ModuleEditor::MainMenuBar()
 				gameView->DrawSettings();
 				ImGui::EndMenu();
 			}
-			const auto status = Authoring::GetProject().Status();
+			const Scripts::Json status = Authoring::GetProject().Status();
 			ImGui::TextDisabled("C#  %s", status.value("state", "").c_str());
 			ImGui::EndMenu();
 		}
@@ -675,6 +680,104 @@ void ModuleEditor::MainMenuBar()
 	}
 }
 
+void ModuleEditor::Toolbar()
+{
+	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus |
+		ImGuiWindowFlags_NoNav;
+	const float frame = ImGui::GetFrameHeight();
+	const float height = ImTrunc(frame * 4 / 3);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+	const bool visible = ImGui::BeginViewportSideBar(toolbarName, ImGui::GetMainViewport(), ImGuiDir_Up, height, flags);
+	ImGui::PopStyleColor();
+	ImGui::PopStyleVar(2);
+
+	bool chatOpened = false;
+	if (visible)
+	{
+		const ImVec2 size = ImGui::GetWindowSize();
+		const float emberWidth = ember->ToolbarWidth(size.x);
+		if (emberWidth > 0)
+		{
+			ImGui::SetCursorPos({size.x - emberWidth, 0});
+			if (ImGui::BeginChild("##EmberWork", {emberWidth, height}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+			{
+				chatOpened = ember->Toolbar();
+			}
+			ImGui::EndChild();
+		}
+
+		if (app->scene->editingPrefab)
+		{
+			const float margin = 8;
+			ImGui::SetCursorPos({margin, ImTrunc((height - frame) * .5f)});
+			PrefabEditor::Toolbar(emberWidth + margin);
+		}
+		else
+		{
+			PlaybackControls();
+		}
+		const ImVec2 bottom = ImGui::GetWindowPos() + ImVec2(0, height - 1);
+		ImGui::GetWindowDrawList()->AddRectFilled(bottom, bottom + ImVec2(size.x, 1), ImGui::GetColorU32(ImGuiCol_Border));
+	}
+	ImGui::End();
+
+	if (chatOpened) OpenPanel(*ember);
+	else if (ImGui::TookFocus(toolbarName)) focusView = true;
+}
+
+void ModuleEditor::PlaybackControls()
+{
+	const float side = ImTrunc(ImGui::GetFontSize() * 1.85f);
+	const float spacing = ImGui::GetStyle().ItemSpacing.x;
+	const ImVec2 window = ImGui::GetWindowSize();
+	ImGui::SetCursorPos({ImTrunc((window.x - 3 * side - 2 * spacing) * .5f), ImTrunc((window.y - side) * .5f)});
+
+	const bool stopped = GameTime::IsStopped();
+	const bool paused = GameTime::IsPaused();
+	if (stopped)
+	{
+		if (PlaybackButton("Play", "F5", side, EditorTheme::Success)) StartPlay();
+	}
+	else if (PlaybackButton("Stop", "F5", side, EditorTheme::Error))
+	{
+		ScriptUI::SetControl(Authoring::Control::Stop);
+	}
+
+	ImGui::SameLine();
+	ImGui::BeginDisabled(stopped);
+	if (paused)
+	{
+		if (PlaybackButton("Resume", "F6", side, EditorTheme::Success)) ScriptUI::SetControl(Authoring::Control::Resume);
+	}
+	else if (PlaybackButton("Pause", "F6", side, EditorTheme::Warning))
+	{
+		ScriptUI::SetControl(Authoring::Control::Pause);
+	}
+	ImGui::EndDisabled();
+
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!paused);
+	if (PlaybackButton("Step Frame", "F7", side, ImGui::GetStyleColorVec4(ImGuiCol_Text)))
+	{
+		ScriptUI::SetControl(Authoring::Control::Tick);
+	}
+	ImGui::EndDisabled();
+}
+
+bool ModuleEditor::PlaybackButton(const char* label, const char* shortcut, float side, ImVec4 emberColor)
+{
+	const ImVec4 color = eProps->colorMode == COLORMODE::LightsteamEmber ? emberColor : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+	const float padding = ImTrunc(side * .17f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
+	const bool pressed = ImGui::ImageButton(label, Icon(label), ImVec2(side - 2 * padding, side - 2 * padding), {0, 0}, {1, 1}, {}, color);
+	ImGui::PopStyleVar();
+	ImGui::SetItemTooltip("%s (%s)", label, shortcut);
+	return pressed;
+}
+
 void ModuleEditor::StartPlay()
 {
 	eProps->objectPicker.Finish([this]
@@ -702,33 +805,13 @@ void ModuleEditor::ToggleFullscreen()
 
 void ModuleEditor::Shortcuts()
 {
-	const auto& context = *ImGui::GetCurrentContext();
-	const auto& io = context.IO;
+	const ImGuiContext& context = *ImGui::GetCurrentContext();
+	const ImGuiIO& io = context.IO;
 	dismissing = false;
 	if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) ToggleFullscreen();
 
 	const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 	const bool busy = sceneView->Manipulating() || ImGui::GetDragDropPayload() || ImGui::GetTopMostPopupModal();
-	if (!busy && ImGui::IsKeyPressed(ImGuiKey_F1, false))
-	{
-		if (popup) ImGui::ClosePopupToLevel(0, true);
-		menuVisible = !menuVisible;
-		dismissing = !menuVisible;
-	}
-	if (menuVisible)
-	{
-		const auto* hovered = context.HoveredWindow;
-		const bool outside = !hovered || (hovered->ID != ImHashStr("##MainMenuBar") && !(hovered->RootWindow->Flags & ImGuiWindowFlags_Popup));
-		const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-		const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-		if (escape || (outside && clicked && !busy))
-		{
-			menuVisible = false;
-			dismissing = true;
-		}
-		// Closing the menu uses up the key, so the tool behind it stays as it is.
-		if (escape) ImGui::SetKeyOwner(ImGuiKey_Escape, ImHashStr("##MainMenuBar"), ImGuiInputFlags_LockThisFrame);
-	}
 	eProps->objectPicker.HandleEscape();
 	StepBack(busy);
 
@@ -750,7 +833,6 @@ void ModuleEditor::Shortcuts()
 		else if (ImGui::IsKeyPressed(ImGuiKey_F8, false) && app->scene->Playing()) SwitchCamera();
 		else if (ImGui::IsKeyPressed(ImGuiKey_F3, false) && !ImGui::IsMouseDown(ImGuiMouseButton_Right))
 		{
-			menuVisible = false;
 			palette.Open();
 		}
 		else if ((!io.WantTextInput || ember->Focused()) &&
@@ -761,11 +843,11 @@ void ModuleEditor::Shortcuts()
 		}
 	}
 
-	const auto* hovered = context.HoveredWindow;
+	const ImGuiWindow* hovered = context.HoveredWindow;
 	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
-	const bool allow = scene && (!app->scene->Playing() || inspecting) && !menuVisible && !busy && !dismissing;
-	auto* inspector = PanelByTitle("Inspector");
-	const auto tool = overlays.Radial(allow, Find().IsOpen(), inspector->enabled, ember->enabled,
+	const bool allow = scene && (!app->scene->Playing() || inspecting) && !busy;
+	Window* inspector = PanelByTitle("Inspector");
+	const EditorOverlays::Tool tool = overlays.Radial(allow, Find().IsOpen(), inspector->enabled, ember->enabled,
 		drawer->enabled, *ember, imports.Pending() || vaultWindow->Importing());
 	switch (tool)
 	{
@@ -814,7 +896,7 @@ void ModuleEditor::StepBack(bool busy)
 
 bool ModuleEditor::SceneInputBlocked() const
 {
-	return menuVisible || dismissing || overlays.RadialOpen() || ImGui::GetTopMostPopupModal();
+	return dismissing || overlays.RadialOpen() || ImGui::GetTopMostPopupModal();
 }
 
 void ModuleEditor::ToggleTools()
@@ -822,7 +904,6 @@ void ModuleEditor::ToggleTools()
 	workspace.Toggle(maximizer, sceneView->enabled ? &Find() : nullptr);
 	drawer->ResetSlide();
 	ember->ResetSlide();
-	menuVisible = false;
 	focusView = true;
 }
 
@@ -840,9 +921,10 @@ void ModuleEditor::SyncPlayback()
 
 	sceneView->Deactivate();
 	workspace.SetPlaying(playing, maximizer);
+	statusBar.CloseTasks();
 	drawer->ResetSlide();
 	ember->ResetSlide();
-	auto& camera = CameraProperties::Instance()->editorCamera;
+	Camera& camera = CameraProperties::Instance()->editorCamera;
 	if (playing)
 	{
 		editCamera = std::make_unique<Camera>();
@@ -854,7 +936,6 @@ void ModuleEditor::SyncPlayback()
 		editCamera.reset();
 		camera.ResetMotion();
 	}
-	menuVisible = false;
 	focusView = true;
 	wasPlaying = playing;
 	inspecting = false;
@@ -865,7 +946,6 @@ void ModuleEditor::SwitchCamera()
 {
 	if (!app->scene->Playing()) return;
 	inspecting = !inspecting;
-	menuVisible = false;
 	focusView = true;
 	if (!inspecting)
 	{
@@ -875,11 +955,11 @@ void ModuleEditor::SwitchCamera()
 	if (!visitedLive)
 	{
 		visitedLive = true;
-		auto* cameras = CameraProperties::Instance();
+		CameraProperties* cameras = CameraProperties::Instance();
 		gameView->PrepareView(GameRoom(), true);
 		if (cameras->Bound(app->scene->generation))
 		{
-			auto& camera = cameras->editorCamera;
+			Camera& camera = cameras->editorCamera;
 			camera.frustum = cameras->gameView.frustum;
 			camera.position = camera.frustum.pos;
 			camera.reference = camera.frustum.pos + camera.frustum.front * 5.f;
@@ -894,27 +974,15 @@ void ModuleEditor::DrawContext(float topInset)
 	const float width = viewport->Size.x - ember->VisibleWidth();
 	const float center = viewport->Pos.x + width * .5f;
 	float top = viewport->Pos.y + 8 + topInset;
-	if (Find().IsOpen() && (app->scene->editingPrefab || inspecting))
+	if (Find().IsOpen() && inspecting)
 	{
-		const auto* panel = ImGui::FindWindowByName("##SceneFind");
+		const ImGuiWindow* panel = ImGui::FindWindowByName("##SceneFind");
 		if (panel && panel->Active) top = ImMax(top, panel->Rect().Max.y + 6.f);
-	}
-	if (app->scene->editingPrefab)
-	{
-		ImGui::SetNextWindowViewport(viewport->ID);
-		ImGui::SetNextWindowPos({center, top}, ImGuiCond_Always, {.5f, 0.f});
-		ImGui::SetNextWindowSize({ImMin(width, 560.f), 0});
-		if (ImGui::Begin("##PrefabControls", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove))
-		{
-			PrefabEditor::Toolbar(0);
-		}
-		ImGui::End();
 	}
 	if (inspecting)
 	{
-		auto* draw = ImGui::GetForegroundDrawList(viewport);
-		const auto size = ImGui::CalcTextSize("LIVE");
+		ImDrawList* draw = ImGui::GetForegroundDrawList(viewport);
+		const ImVec2 size = ImGui::CalcTextSize("LIVE");
 		const float x = center - size.x * .5f;
 		draw->AddRectFilled({x - 20, top}, {x + size.x + 14, top + size.y + 8}, IM_COL32(23, 23, 25, 218), 5.f);
 		draw->AddCircleFilled({x - 9, top + 4 + size.y * .5f}, 4.f, ImGui::GetColorU32(EditorTheme::Error));
@@ -980,7 +1048,7 @@ ImVec2 ModuleEditor::DrawerInset() const
 
 ImVec2 ModuleEditor::GameRoom() const
 {
-	ImVec2 room = ImGui::GetMainViewport()->Size;
+	ImVec2 room = ImGui::GetMainViewport()->WorkSize;
 	// Play starts with both drawers closed, so camera previews keep the full size until then.
 	if (wasPlaying) room = room - DrawerInset();
 	return room;
@@ -992,9 +1060,10 @@ void ModuleEditor::UpdateWindows()
 	maximizer.BeginPanels();
 	drawer->SlideDrawer();
 	ember->SlideDrawer();
-	sceneView->inset = gameView->inset = DrawerInset();
+	const ImVec2 inset = DrawerInset();
+	sceneView->inset = gameView->inset = inset;
+	sceneView->taskListHeight = statusBar.DrawTaskList(inset);
 	drawer->rightInset = ember->VisibleWidth();
-	sceneView->toolbarReserve = ember->ToolbarWidth(ImGui::GetMainViewport()->Size.x - ember->VisibleWidth());
 
 	Scripts::gameFocused = false;
 	sceneView->enabled = !wasPlaying || inspecting;
@@ -1011,7 +1080,7 @@ void ModuleEditor::UpdateWindows()
 		sceneView->Update();
 	}
 
-	for (auto* panel : windows)
+	for (Window* panel : windows)
 	{
 		if (panel == sceneView || panel == gameView || panel == drawer || panel == ember || !panel->enabled) continue;
 		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(panel))
@@ -1024,6 +1093,7 @@ void ModuleEditor::UpdateWindows()
 		panel->Update();
 	}
 	drawer->DrawDrawer();
+	if (drawer->Sliding()) statusBar.Raise();
 	ember->DrawDrawer();
 	workspace.DrawShadows();
 	eProps->objectPicker.Draw();
@@ -1040,14 +1110,15 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		const auto node = load.child(windows[i]->SettingsKey());
+		const pugi::xml_node node = load.child(windows[i]->SettingsKey());
 		windows[i]->enabled = node.attribute("value").as_bool();
+		windows[i]->tabBarHidden = node.attribute("tabBarHidden").as_bool();
 		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
 		if (windows[i] == ember) ember->LoadSettings(node);
-		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
-		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
-		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->LoadSettings(node);
+		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
+		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
+		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->LoadSettings(node);
 	}
 
 	eProps->objectPicker.LoadSettings(load.child("ObjectPicker"));
@@ -1066,17 +1137,19 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		const auto* key = windows[i]->SettingsKey();
-		auto node = save.child(key);
+		const char* key = windows[i]->SettingsKey();
+		pugi::xml_node node = save.child(key);
 		if (!node) node = save.append_child(key);
 		if (!node.attribute("value")) node.append_attribute("value");
 		node.attribute("value") = workspace.SavedOpen(*windows[i]);
+		if (!node.attribute("tabBarHidden")) node.append_attribute("tabBarHidden");
+		node.attribute("tabBarHidden") = windows[i]->tabBarHidden;
 		if (windows[i] == vaultWindow) vaultWindow->Save(node);
 		if (windows[i] == docs) docs->Save(node);
 		if (windows[i] == ember) ember->SaveSettings(node);
-		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
-		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);
-		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->SaveSettings(node);
+		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
+		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);
+		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->SaveSettings(node);
 		if (windows[i] == eProps->codeEditor)
 		{
 			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");

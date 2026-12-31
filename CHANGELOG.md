@@ -8,6 +8,9 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- The menu stays visible at the top of the editor. A toolbar below it has Play, Pause and Step Frame, and shows what Ember is doing. While you edit a prefab, it shows the controls of the prefab. **F1** has no use in the editor any more, so games can read it.
+- A thin bar along the bottom of the editor opens the Library and shows background tasks, which were in the corner of the Scene.
+- Hide the tab bar of a panel with **Hide** in its window menu. A small triangle stays in the corner. Double-click it to show the tab bar again, drag it to move the panel or right-click it for the window menu, which includes the Inspector lock.
 - **View > Rendering > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
 - Your own effects can run after grading, on the finished picture, for example for a CRT screen.
 - A menu beside **Draw mode** in the Scene toolbar turns effects on or off in the Scene view only.
@@ -39,7 +42,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Ember, the AI assistant, with approvals, window permissions, skills, background gameplay checks and usage tracking.
 - Evolve Ember window, where Ember practises to get better results from a model, as an editor module with its own `Evolve Ember` Library root.
 - Module-owned Library roots and per-folder access flags for the user and AI.
-- Built-in manual with search and F1 help.
+- Built-in manual with search.
 
 ### Changed
 
@@ -53,7 +56,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Decimal fields show up to two decimals without extra zeros, or more for values below 0.01. They keep the full value and show it while you type.
 - Ember Chat no longer shows your plan above the message box. **Manage usage** is in the Ember profile settings.
 - Ember Chat slides in from the right like the Library and no longer docks or floats. The Scene, Game and Library make room for it. Drag its left edge to resize it and press **Escape** to step back and close it.
-- Ember and its workers show their activity at the right end of the Scene toolbar and over the running Game.
+- Ember and its workers show their activity at the right end of the toolbar below the menu, also while you play.
 - **Escape** closes the Library or Ember Chat, whichever has the focus. From the Scene, it closes the one you used last.
 - **Ctrl+Space** hides or restores the editor tools, instead of **Shift+Space**. The Library no longer has its own shortcut.
 - Moved Scene Tools into the Scene viewport. View controls use icons on the left and transform and snapping controls sit on the right. Narrow windows tuck extra controls into **More Scene tools**.

@@ -134,7 +134,7 @@ void WindowScene::RenderSpace()
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 	if (size.x < 1 || size.y < 1) return;
 	bool input = !app.editor || !app.editor->SceneInputBlocked();
-	auto& reference = editorInstance->referencePick;
+	Inspector::ReferencePick& reference = editorInstance->referencePick;
 	const bool picking = reference.Active();
 	if (input && (picking || ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) &&
 		!ImGui::GetIO().WantTextInput && !Manipulating() && !ImGui::IsAnyMouseDown() && !ImGui::GetDragDropPayload() &&
@@ -143,15 +143,10 @@ void WindowScene::RenderSpace()
 	{
 		find.Open();
 	}
-	auto& camera = camInstance->editorCamera;
-	const auto start = ImGui::GetCursorScreenPos();
-	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
-	ImGui::SetCursorScreenPos({start.x, top});
-	bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input, toolbarReserve);
+	Camera& camera = camInstance->editorCamera;
+	const ImVec2 start = ImGui::GetCursorScreenPos();
+	const bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input);
 	if (app.editor && find.Draw(*app.editor, settings, input)) input = false;
-	float reserved = 0;
-	const bool overTasks = DrawTasks(start, size, input, reserved);
-	overTools = overTools || overTasks;
 	const bool rename = input && !picking && !ImGui::IsAnyMouseDown() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2);
 	ImGui::SetCursorScreenPos(start);
 	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools, settings))
@@ -163,7 +158,7 @@ void WindowScene::RenderSpace()
 	}
 	if (!reference.locate.empty())
 	{
-		if (auto* object = Scripts::Find(sceneInstance->root, reference.locate)) EditorHierarchy::FocusObjects({object});
+		if (GameObject* object = Scripts::Find(sceneInstance->root, reference.locate)) EditorHierarchy::FocusObjects({object});
 		reference.locate.clear();
 	}
 	if (input && !picking) selection.Poll(display.picking, app.scene->generation);
@@ -186,15 +181,15 @@ void WindowScene::RenderSpace()
 	camera.renderer->hiddenEffects = settings.hiddenEffects;
 	camera.renderer->overlay = &display;
 	bool hovered = input && !overTools && ImGui::IsItemHovered();
-	auto imageItem = ImGui::GetCurrentContext()->LastItemData;
-	bool overPreview = PreviewCamera(origin, {size.x, size.y - reserved});
+	const ImGuiLastItemData imageItem = ImGui::GetCurrentContext()->LastItemData;
+	bool overPreview = PreviewCamera(origin, {size.x, size.y - taskListHeight});
 	ImGui::GetCurrentContext()->LastItemData = imageItem;
 	hovered = hovered && !overPreview;
-	auto* list = ImGui::GetWindowDrawList();
+	ImDrawList* list = ImGui::GetWindowDrawList();
 	ImDrawListSplitter channels;
 	channels.Split(list, 2);
 	channels.SetCurrentChannel(list, 1);
-	const float toolsBottom = top + SceneToolbar::Height();
+	const float toolsBottom = start.y + SceneToolbar::Height();
 	const ImVec2 navigationSize(windowSize.x, windowSize.y - (toolsBottom - origin.y));
 	const bool overWidget = navigation.Update(camera, {origin.x, toolsBottom}, navigationSize,
 		hovered && !transform.Dragging() && !selection.Pressed(), settings.locked);
@@ -211,9 +206,9 @@ void WindowScene::RenderSpace()
 	}
 
 	const bool inspect = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || overTasks || inspect || picking);
+	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || inspect || picking);
 	Gizmos::Detail::view.snaps = settings.Snapping();
-	auto* icon = gizmos.Draw(app, settings);
+	GameObject* icon = gizmos.Draw(app, settings);
 	if (!picking) transform.Draw(settings, app.scene->generation);
 	SceneSelection::References(gizmos, icon, hovered);
 	UpdateDragPause();

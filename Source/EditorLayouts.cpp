@@ -123,7 +123,7 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 	if (!pending) return;
 	try
 	{
-		const auto layout = pending->empty() ? Layout{} : presets.at(*pending);
+		const Layout layout = pending->empty() ? Layout{} : presets.at(*pending);
 		if (!pending->empty() && !layout.docking.contains("[Docking][Data]"))
 			throw std::runtime_error("Missing docking data.");
 
@@ -133,13 +133,14 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 		// ImGui replaces the dock tree here. Never invalidate a window during its Update.
 		if (pending->empty())
 		{
-			for (auto* panel : windows)
+			for (Window* panel : windows)
 			{
 				ImGui::ClearWindowSettings(panel->name.c_str());
+				panel->tabBarHidden = false;
 			}
 		}
 		else ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
-		for (auto* window : windows)
+		for (Window* window : windows)
 		{
 			window->enabled = window == keepOpen || layout.panels.contains(window->name);
 			window->keepFocus = window->enabled;

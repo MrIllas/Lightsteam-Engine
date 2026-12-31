@@ -75,24 +75,22 @@ void SceneNavigation::Animate(Camera& camera)
 
 bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool hovered, bool& locked)
 {
-	auto& io = ImGui::GetIO();
+	ImGuiIO& io = ImGui::GetIO();
 	if (locked || (hovered && (io.MouseWheel != 0 || io.MouseDown[1] || io.MouseDown[2] || ImGui::IsKeyPressed(ImGuiKey_F))))
 	{
 		elapsed = duration;
 	}
 	Animate(camera);
-	const float top = (std::max)(origin.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
-	const float height = origin.y + size.y - top;
 	float unit = ImGui::GetFontSize();
-	float r = (std::min)({unit * radiusInEm, size.x * .38f, height * .32f});
+	float r = (std::min)({unit * radiusInEm, size.x * .38f, size.y * .32f});
 	if (r < unit * 1.65f) return false;
-	const ImVec2 center(origin.x + size.x - r - rightMargin, top + r + 8);
-	const auto mouse = io.MousePos;
+	const ImVec2 center(origin.x + size.x - r - rightMargin, origin.y + r + 8);
+	const ImVec2 mouse = io.MousePos;
 	const ImVec2 cursor(mouse.x - center.x, mouse.y - center.y);
 	const bool inside = hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) && !io.MouseDown[2] &&
 		fabsf(cursor.x) < r + 5 && cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
-	auto& f = camera.frustum;
-	auto* list = ImGui::GetWindowDrawList();
+	Frustum& f = camera.frustum;
+	ImDrawList* list = ImGui::GetWindowDrawList();
 	const ImU32 white = IM_COL32(245, 245, 245, 255);
 	const ImU32 shadow = IM_COL32(10, 15, 20, 190);
 	struct Arm
@@ -104,27 +102,27 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	std::array<Arm, 6> arms;
 	for (int i = 0; i < 6; ++i)
 	{
-		auto axis = axes[i];
+		const float3 axis = axes[i];
 		const float x = f.WorldRight().Dot(axis);
 		const float y = -f.up.Dot(axis);
 		arms[i] = {i, f.front.Dot(axis), {center.x + x * r * .78f, center.y + y * r * .78f}};
 	}
 	std::ranges::sort(arms, std::greater<>(), &Arm::depth);
 	int hit = -1;
-	for (const auto& arm : arms)
+	for (const Arm& arm : arms)
 	{
 		if (fabsf(arm.depth) > .965f) continue;
 		float dx = mouse.x - arm.point.x;
 		float dy = mouse.y - arm.point.y;
 		if (inside && dx * dx + dy * dy < r * r * .046f) hit = arm.index;
 	}
-	for (const auto& arm : arms)
+	for (const Arm& arm : arms)
 	{
 		if (fabsf(arm.depth) > .965f) continue;
 		const int i = arm.index;
-		auto color = i < 3 ? colors[i] : IM_COL32(175, 181, 190, 230);
+		ImU32 color = i < 3 ? colors[i] : IM_COL32(175, 181, 190, 230);
 		if (hit == i && !locked) color = white;
-		auto p = arm.point;
+		const ImVec2 p = arm.point;
 		const ImVec2 dir((p.x - center.x) * .17f, (p.y - center.y) * .17f);
 		const ImVec2 base(p.x - 3 * dir.x, p.y - 3 * dir.y);
 		list->AddLine(center, base, color, 2.f);
@@ -144,12 +142,12 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	{
 		return ImVec2(center.x + f.WorldRight().Dot(p) * c, center.y - f.up.Dot(p) * c);
 	};
-	for (const auto& arm : arms)
+	for (const Arm& arm : arms)
 	{
 		if (arm.depth >= -.001f) continue;
-		auto n = axes[arm.index];
-		auto u = axes[(arm.index + 1) % 3];
-		auto v = u.Cross(n);
+		const float3 n = axes[arm.index];
+		const float3 u = axes[(arm.index + 1) % 3];
+		const float3 v = u.Cross(n);
 		const ImVec2 corners[] = {project(n - u - v), project(n + u - v), project(n + u + v), project(n - u + v)};
 		list->AddConvexPolyFilled(corners, 4, cube ? white : faces[arm.index % 3]);
 		list->AddPolyline(corners, 4, shadow, 1.f, ImDrawFlags_Closed);
@@ -159,7 +157,7 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	list->AddText({p.x + 1, p.y + 1}, shadow, label);
 	list->AddText(p, white, label);
 	ImVec2 badge(center.x + r - unit, center.y - r);
-	auto icon = ImGui::GetLabelIcon(locked ? "Hierarchy.lock" : "Hierarchy.lock-open");
+	const ImTextureID icon = ImGui::GetLabelIcon(locked ? "Hierarchy.lock" : "Hierarchy.lock-open");
 	if (icon) list->AddImage(icon, badge, {badge.x + unit, badge.y + unit}, {0, 0}, {1, 1}, locked ? colors[0] : white);
 	bool lockHit = inside && mouse.x >= badge.x - 2 && mouse.y <= badge.y + unit + 2;
 	const bool text = inside && cursor.y >= r && fabsf(cursor.x) < r * .65f;
@@ -195,7 +193,7 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 		if (!locked && ImGui::IsMouseDragging(0))
 		{
 			elapsed = duration;
-			auto q = Quat::RotateY(io.MouseDelta.x * .01f) * Quat(f.WorldMatrix()) * Quat::RotateX(-io.MouseDelta.y * .01f);
+			const Quat q = Quat::RotateY(io.MouseDelta.x * .01f) * Quat(f.WorldMatrix()) * Quat::RotateX(-io.MouseDelta.y * .01f);
 			f.front = q.Transform(-float3::unitZ);
 			f.up = q.Transform(float3::unitY);
 			camera.Move(camera.reference - f.front * distance);

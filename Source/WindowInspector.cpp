@@ -161,6 +161,10 @@ void WindowInspector::Start()
 
 void WindowInspector::DrawOptions()
 {
+	if (tabBarHidden && !previewObject && ImGui::MenuItem("Lock", nullptr, frozen, frozen || !target.empty()))
+	{
+		lockRequested = true;
+	}
 	ImGui::SeparatorText("Placement");
 	if (ImGui::RadioButton("Adaptive", adaptive)) SetAdaptive(true);
 	if (ImGui::RadioButton("Manual", !adaptive)) SetAdaptive(false);
@@ -218,9 +222,9 @@ void WindowInspector::SaveSettings(pugi::xml_node settings) const
 bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<GameObject*>& objects, bool maximized)
 {
 	if (maximized && !adaptive) return true;
-	const auto* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
-	auto* window = ImGui::FindWindowByName(name.c_str());
-	auto* node = window ? window->DockNode : nullptr;
+	const ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+	ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
+	ImGuiDockNode* node = window ? window->DockNode : nullptr;
 	// A floating tool has its own dock node for the tab buttons. Never move a split or a shared host.
 	if (node && (!node->IsFloatingNode() || node->Windows.Size > 1))
 	{
@@ -228,7 +232,7 @@ bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<Game
 		return true;
 	}
 
-	const auto origin = viewport->Pos;
+	const ImVec2 origin = viewport->Pos;
 	const bool opening = resetPlacement || !window || !window->WasActive;
 	ImVec2 pos = origin, size{};
 	if (node && node->HostWindow)
@@ -256,16 +260,16 @@ bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<Game
 	else
 	{
 		const float scale = ImGui::GetFontSize() / 13.f;
-		auto area = viewport->GetBuildWorkRect();
+		ImRect area = viewport->GetBuildWorkRect();
 		if (sceneView) area.Min.y += SceneToolbar::Height();
 		if (library && !library->hidden)
 		{
 			const float visible = library->enabled && !library->placementSource ? 1.f : library->drawer.visible;
-			area.Max.y -= std::ceil(library->DrawerHeight(viewport->Size.y) * visible);
+			area.Max.y -= std::ceil(library->DrawerHeight() * visible);
 		}
 		area.Max.x -= rightInset;
 		area.Expand(-std::round(12.f * scale));
-		const auto minimum = ImGui::GetStyle().WindowMinSize;
+		const ImVec2 minimum = ImGui::GetStyle().WindowMinSize;
 		if (area.GetWidth() < minimum.x || area.GetHeight() < minimum.y) return false;
 		if (maximized)
 		{
@@ -274,23 +278,23 @@ bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<Game
 		}
 		else if (opening)
 		{
-			const auto desired = InitialSize(viewport->Size, scale);
+			const ImVec2 desired = InitialSize(viewport->Size, scale);
 			const ImRect selection = sceneView ? sceneView->SelectionBounds(objects) : ImRect(0, 0, -1, -1);
-			const auto start = ImTrunc(InitialPosition(area, desired, selection) - origin);
+			const ImVec2 start = ImTrunc(InitialPosition(area, desired, selection) - origin);
 			preferred = ImRect(start, start + desired);
 		}
 		else
 		{
 			// Keep the user's drag and resize choices separate from temporary constraints such as the Library.
-			const auto extent = size != applied.GetSize() ? size : preferred.GetSize();
+			const ImVec2 extent = size != applied.GetSize() ? size : preferred.GetSize();
 			if (current.Min != applied.Min) preferred.Min = current.Min;
 			preferred.Max = preferred.Min + extent;
 		}
 		if (!maximized)
 		{
 			area.Translate(-origin);
-			const auto extent = ImMin(preferred.GetSize(), area.GetSize());
-			const auto start = ImClamp(preferred.Min, area.Min, area.Max - extent);
+			const ImVec2 extent = ImMin(preferred.GetSize(), area.GetSize());
+			const ImVec2 start = ImClamp(preferred.Min, area.Min, area.Max - extent);
 			destination = ImRect(start, start + extent);
 		}
 	}
@@ -377,8 +381,8 @@ void WindowInspector::Update()
 
 void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer* maximizer)
 {
-	auto& scene = ScriptUI::Scene();
-	auto objects = previewObject ? std::vector<GameObject*>{previewObject} : EditorHierarchy::Selection();
+	ModuleScene& scene = ScriptUI::Scene();
+	std::vector<GameObject*> objects = previewObject ? std::vector<GameObject*>{previewObject} : EditorHierarchy::Selection();
 	const bool selectionChanged = sceneRevision != sceneInstance->selectionRevision;
 	if (library && !previewObject)
 	{
@@ -387,7 +391,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 		if (sceneChanged || scene.Playing() != wasPlaying) panel->message.clear();
 		document = scene.CurrentPath();
 		wasPlaying = scene.Playing();
-		auto latest = library->inspectionRevision;
+		const uint64_t latest = library->inspectionRevision;
 		// Track selection changes even while locked. Unlock follows the most
 		// recent selection, and a drag keeps its original drop target visible.
 		bool dragging = ImGui::GetDragDropPayload() != nullptr;
@@ -403,8 +407,8 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 			if (showingAssets)
 			{
 				assets.clear();
-				auto* fs = FileSystemProperties::Instance();
-				for (const auto& path : library->selected)
+				FileSystemProperties* fs = FileSystemProperties::Instance();
+				for (const std::string& path : library->selected)
 				{
 					if (!fs->CanUserRead(path) || LibraryFiles::FindFolder(path)) continue;
 					assets.push_back(path);
@@ -415,8 +419,8 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 		if ((frozen || (dragging && !pinned.empty())) && !showingAssets)
 		{
 			objects.clear();
-			for (auto& id : pinned)
-				if (auto* node = Scripts::Find(sceneInstance->root, id)) objects.push_back(node);
+			for (const std::string& id : pinned)
+				if (GameObject* node = Scripts::Find(sceneInstance->root, id)) objects.push_back(node);
 			if (objects.empty())
 			{
 				frozen = false;
@@ -428,7 +432,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	if (!frozen)
 	{
 		pinned.clear();
-		for (auto* o : objects)
+		for (GameObject* o : objects)
 			pinned.push_back(o->uuid);
 	}
 	if (!showingAssets) preview.reset();
@@ -446,7 +450,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	}
 	if (!objects.empty())
 	{
-		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
+		const std::vector<GameObject*>::iterator active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
 		if (active != objects.end())
 		{
 			std::rotate(objects.begin(), active, objects.end());
@@ -455,7 +459,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	if (maximizer)
 	{
 		// Keep the panel enabled while waiting. Closing it or hiding the workspace then prevents an automatic return.
-		const auto* window = ImGui::FindWindowByName(name.c_str());
+		const ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
 		if (!explicitOpen && adaptive && !frozen && !showingAssets && target.empty() && window && window->WasActive &&
 			(changed || selectionChanged))
 		{
@@ -485,10 +489,16 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	if (!showingAssets) subject.clear();
 	for (const GameObject* object : objects) subject += object->uuid;
 	const Inspector::ObjectPicker::Subject scope(subject);
-	if (!previewObject && DrawLock(frozen, !target.empty()))
+	if (lockRequested)
+	{
+		frozen = !frozen;
+	}
+	const bool lockClicked = !previewObject && DrawLock(frozen, !target.empty());
+	if (lockRequested || lockClicked)
 	{
 		PinSelection(objects);
 	}
+	lockRequested = false;
 	if (!previewObject && (adaptive || !target.empty() || !maximizer)) KeepReview(scene);
 	if (!panel->message.empty())
 	{
@@ -498,9 +508,9 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	}
 	if (!objects.empty())
 	{
-		auto& tree = EditorProperties::Instance()->hierarchy;
+		EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
 		Inspector::Objects view{*panel, scene, column, objects};
-		view.locked = std::ranges::any_of(objects, [&](auto* o) { return tree.Protected(o); });
+		view.locked = std::ranges::any_of(objects, [&](GameObject* o) { return tree.Protected(o); });
 		ImGui::BeginGroup();
 		view.Header(config);
 		ImGui::EndGroup();
@@ -512,7 +522,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 				if (expandDebug) ImGui::SetNextItemOpen(true);
 				expandDebug = false;
 				if (ImGui::CollapsingHeader("Debug"))
-					for (auto* o : objects)
+					for (GameObject* o : objects)
 						ImGui::TextWrapped("%s  %s", o->name.c_str(), o->uuid.c_str());
 			}
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 2});

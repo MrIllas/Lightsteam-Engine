@@ -6,7 +6,7 @@ Lightsteam is a 3D game engine for Windows. You build scenes in the editor, writ
 - **Looking for a C# member?** Type it in **Search docs**, for example `Input.GetKeyDown`.
 - **Stuck on an error?** Start with [Troubleshooting](Troubleshooting/Diagnostics.md).
 
-Press **F1** in any window to open its page. In the Code Editor, F1 looks up the C# name under the cursor. See [Docs](Editor/Docs.md) for more ways to use this manual.
+See [Docs](Editor/Docs.md) for ways to search this manual and quote it to Ember.
 
 ## Find an editor command
 

@@ -69,6 +69,7 @@ private:
 	void ClearGUI();
 	void LogGUI();
 	void SourceGUI(const char* source, const char* iconLabel, bool& visible);
+	bool HasOptions() const override { return true; }
 	void DrawOptions() override;
 
 private:

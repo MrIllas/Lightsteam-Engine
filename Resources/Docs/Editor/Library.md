@@ -1,6 +1,6 @@
 # Library
 
-**View > Development > Library** shows the Library roots of the project: `Assets`, `Packages` and roots added by modules such as `Evolve Ember`. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
+Click **Library** in the bottom bar or choose **View > Development > Library** to open it. It shows the Library roots of the project: `Assets`, `Packages` and roots added by modules such as `Evolve Ember`. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
 
 Drag files or folders from Assets to [Vault](Vault.md) to keep a shared copy across projects. Drag Vault assets into a writable Library folder to import copies. For a linked asset, **Open License** in the Inspector reads the original document from Vault. The license stays outside the project.
 

@@ -65,7 +65,7 @@ Save it in the `Assets` folder, compile it with **Scripts > Compile Scripts**, a
 
 ### For making games
 
-The manual is part of the editor under **Help > Docs**, or press **F1** in any window. You can also read it here:
+The manual is part of the editor under **Help > Docs**. You can also read it here:
 
 - [Overview](Resources/Docs/Getting-started/Overview.md) and [all topics](Resources/Docs/index.md)
 - [C# behaviours](Resources/Docs/Scripting/Behaviours.md) and the [C# API overview](Resources/Docs/Scripting/API-Overview.md)

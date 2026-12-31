@@ -38,11 +38,41 @@ A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera an
 
 The editor reopens the last saved scene you worked on. If that file is missing, it opens the first enabled scene in Build Settings, then the first `.sc` file in alphabetical order. If there is none, it creates `Assets/Scenes/Main.sc`.
 
+## The menu and the toolbar
+
+The menu at the top of the editor stays visible, also while you play. In fullscreen (**F11**), its right end has buttons to minimize, restore and exit.
+
+The toolbar below it shows:
+
+- **Play**, **Pause** and **Step Frame** in the middle. See [Playback controls](../Editor/Game.md#playback-controls). While you edit a [prefab](../Editor/Prefabs.md#edit-the-source), the controls of the prefab take their place.
+- [Ember](../Editor/Ember-Chat.md) at the right end while it works. Click it to open the chat.
+
+## The bottom bar
+
+A thin bar runs along the bottom of the editor.
+
+- **Library** on the left opens and closes the [Library](../Editor/Library.md), like the **Space** wheel in the Scene.
+- The right end shows background tasks, such as script compilation, game builds and Vault thumbnails, with their progress. A small clock means that nothing is running.
+
+Click the tasks or the clock to open the full list, which also keeps finished and failed tasks. **Clear inactive** removes those. Click anywhere outside the list to close it.
+
 ## Maximizing a panel
 
-Double-click the tab of a panel to fill the workspace. Double-click it again to go back. A floating panel fills its monitor. **Ctrl+Space** hides or restores all the editor tools.
+Double-click the tab of a panel to fill the workspace. Double-click it again to go back. A floating panel fills its monitor. **Ctrl+Space** hides or restores all the editor tools. The menu, the toolbar and the bottom bar stay visible.
 
 Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until you press Stop. The editor always starts with the normal layout.
+
+## Hiding a tab bar
+
+To give a panel more room, open its **⋮** window menu and choose **Hide**. A small triangle in the top left corner takes the place of the tab bar:
+
+- Double-click it to show the tab bar again.
+- Drag it to move the panel.
+- Right-click it for the window menu, which then starts with **Unhide** and ends with **Close**.
+
+The editor remembers this for each panel. Panels that share tabs always show their tab bar, so **Hide** is not available there. If you dock another panel into one without a tab bar, the bar returns and stays. **Restore Default Layout** shows every tab bar again. The Library and Ember Chat always keep their title bar.
+
+To maximize a panel without a tab bar, show the bar first.
 
 ## Saving panel layouts
 

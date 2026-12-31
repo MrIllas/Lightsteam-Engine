@@ -1,7 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorOverlays.h"
 #include "EditorTheme.h"
-#include "SceneToolbar.h"
 #include "WindowAIChat.h"
 #include "WindowConsole.h"
 
@@ -79,10 +78,10 @@ bool EditorOverlays::RadialOpen() const
 EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool inspector, bool emberOpen,
 	bool library, WindowAIChat& chat, bool importing)
 {
-	constexpr auto popup = "##SceneRadial";
-	const auto* viewport = ImGui::GetMainViewport();
-	const auto mouse = ImGui::GetMousePos();
-	const auto& io = ImGui::GetIO();
+	constexpr const char* popup = "##SceneRadial";
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	const ImVec2 mouse = ImGui::GetMousePos();
+	const ImGuiIO& io = ImGui::GetIO();
 	const bool pressed = ImGui::IsKeyChordPressed(ImGuiKey_Space);
 	const bool opening = !ImGui::IsPopupOpen(popup);
 	radialOpen = false;
@@ -103,18 +102,18 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 	ImGui::SetNextWindowViewport(viewport->ID);
 	ImGui::SetNextWindowPos(viewport->Pos);
 	ImGui::SetNextWindowSize(viewport->Size);
-	const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
 		ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav;
 	if (!ImGui::BeginPopup(popup, flags)) return Tool::None;
 
-	const auto edge = ImMin(viewport->Size.x, viewport->Size.y);
+	const float edge = ImMin(viewport->Size.x, viewport->Size.y);
 	const float radius = ImMin(ImGui::GetFontSize() * 9.5f, edge * .47f);
 	const ImVec2 margin(radius + 2, radius + 2);
-	const auto center = ImClamp(anchor, viewport->Pos + margin, viewport->Pos + viewport->Size - margin);
+	const ImVec2 center = ImClamp(anchor, viewport->Pos + margin, viewport->Pos + viewport->Size - margin);
 	const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-	const auto selected = holding && !click ? Direction(mouse - anchor, radius, true) : Direction(mouse - center, radius, false);
+	const Tool selected = holding && !click ? Direction(mouse - anchor, radius, true) : Direction(mouse - center, radius, false);
 	const bool cancel = io.AppFocusLost || !ImGui::IsMousePosValid() || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
-		ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (!opening && pressed) || ImGui::IsKeyPressed(ImGuiKey_F1, false) ||
+		ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (!opening && pressed) ||
 		ImGui::IsKeyPressed(ImGuiKey_F5, false) || ImGui::IsKeyPressed(ImGuiKey_F8, false);
 	const bool released = holding && !ImGui::IsKeyDown(ImGuiKey_Space);
 	if (released) holding = false;
@@ -133,9 +132,9 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 		{Tool::Ember, "Ember", {1, 0}, emberOpen, chat.Working() != 0, chat.PendingRequest() != nullptr},
 		{Tool::Library, "Library", {0, 1}, library, importing}
 	};
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	draw->AddCircleFilled(center + ImVec2(0, 2), radius + 2, IM_COL32(0, 0, 0, 85));
-	for (const auto& sector : sectors) DrawSector(sector, sector.tool == selected, center, radius);
+	for (const Sector& sector : sectors) DrawSector(sector, sector.tool == selected, center, radius);
 	draw->AddCircleFilled(center, radius * .2f, ImGui::GetColorU32(ImGuiCol_TitleBg));
 	draw->AddCircleFilled(center, radius * .035f, ImGui::GetColorU32(ImGuiCol_TextDisabled));
 	ImGui::EndPopup();
@@ -156,29 +155,6 @@ int EditorOverlays::OverlayFlags() const
 	if (radialOpen || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
 		ImGui::GetDragDropPayload()) flags |= ImGuiWindowFlags_NoMouseInputs;
 	return flags;
-}
-
-bool EditorOverlays::EmberWork(WindowAIChat& chat, float width, float rightInset)
-{
-	ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
-	if (width <= 0 || viewport->Size.x < 1 || viewport->Size.y < 1) return false;
-	const ImRect room = viewport->GetBuildWorkRect();
-	const ImRect area = SceneToolbar::Slot({room.Max.x - rightInset, room.Min.y}, width);
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowPos(area.Min);
-	ImGui::SetNextWindowSize(area.GetSize());
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-	const bool visible = ImGui::Begin("##EmberWork", nullptr, OverlayFlags());
-	ImGui::PopStyleVar(2);
-	bool opened = false;
-	if (visible)
-	{
-		SceneToolbar::DrawPill(area);
-		opened = chat.Toolbar();
-	}
-	ImGui::End();
-	return opened;
 }
 
 bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float rightInset)

@@ -33,7 +33,6 @@ public:
 	void PollProject();
 	bool Dirty() const;
 	void Dialogs();
-	std::string HelpSymbol() const;
 
 	void InspectStyle(const std::string& path, bool writable);
 	void OpenDocument(const std::string& path, bool reading = false); // Reading shows only the Markdown preview.

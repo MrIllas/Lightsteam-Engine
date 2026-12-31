@@ -21,8 +21,6 @@ public:
 	bool RadialOpen() const;
 	void Console(WindowConsole& console, float topInset, float rightInset = 0.f);
 	bool EmberNotice(WindowAIChat& chat, float topInset, float rightInset = 0.f);
-	// Ember and its workers at the end of the toolbar row. Returns true when the user opens the chat.
-	bool EmberWork(WindowAIChat& chat, float width, float rightInset);
 
 private:
 	int OverlayFlags() const;

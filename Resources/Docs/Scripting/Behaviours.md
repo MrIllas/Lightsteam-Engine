@@ -105,7 +105,7 @@ Writing the Transform of a body teleports it.
 
 - [GameTime](../API/GameTime.md) advances in real seconds during Play. Read input and handle menus in `Update`.
 - [WorldTime](../API/WorldTime.md) advances with physics. Change `WorldTime.Scale` or call `WorldTime.Pause()` and `WorldTime.Resume()` from `Update`. A paused world skips both world callbacks and fixed steps.
-- Editor **Pause** stops both clocks. **Tick** advances both by 1/60 second, runs one physics step and runs all four frame callbacks once.
+- Editor **Pause** stops both clocks. **Step Frame** advances both by 1/60 second, runs one physics step and runs all four frame callbacks once.
 - To migrate an existing script, replace `Time` with `WorldTime` for simulation and `GameTime` for unscaled behavior. Both `Elapsed` values are doubles. Use `GameTime.IsPaused` for editor pause.
 - If a callback throws an exception, the Console shows it and only that behaviour stops. If an exception occurs while Play starts, Play is cancelled.
 - Call the engine only from callbacks, never from another thread.

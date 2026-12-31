@@ -33,6 +33,7 @@ public:
 
 	void Update() override;
 	void DrawWorkspace(const WindowScene* sceneView, PanelMaximizer* maximizer);
+	bool HasOptions() const override { return true; }
 	void DrawOptions() override;
 	void SetAdaptive(bool value);
 	void LoadSettings(const pugi::xml_node& settings);
@@ -57,6 +58,7 @@ private:
 	std::vector<std::string> pinnedAssets;
 	std::string mesh, document, target;
 	bool frozen = false, showingAssets = false, wasPlaying = false;
+	bool lockRequested = false;
 	uint64_t sceneRevision = 0, assetRevision = 0;
 	bool adaptive = true, waitingForSelection = false, resetPlacement = true, explicitOpen = false;
 	ImRect manual, preferred, applied;

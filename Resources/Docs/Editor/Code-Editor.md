@@ -1,6 +1,6 @@
 # Code Editor
 
-**View > Development > Code Editor** edits C# scripts, shaders, Markdown, text and JSON. Every file has its own tab and undo history. Press **F1** on a C# name to open its page in this manual.
+**View > Development > Code Editor** edits C# scripts, shaders, Markdown, text and JSON. Every file has its own tab and undo history.
 
 ## Authoring
 

@@ -1239,21 +1239,6 @@ void WindowCodeEditor::DrawResults()
 	ImGui::EndChild();
 }
 
-std::string WindowCodeEditor::HelpSymbol() const
-{
-	auto tab = tabs.find(activePath);
-	if (tab == tabs.end() || !tab->second.IsScript()) return {};
-	const auto& editor = tab->second.editor;
-	auto pos = editor.GetMainCursorPosition();
-	auto definition = GetProject().QueryLanguage(Language::Definition, activePath, pos.line, pos.index, {});
-	if (definition.ok && !definition.data.empty())
-	{
-		auto signature = definition.data[0].value("signature", "");
-		if (signature.starts_with("Lightsteam.")) return signature;
-	}
-	return editor.GetWord(pos);
-}
-
 void WindowCodeEditor::DrawApi()
 {
 	auto tab = tabs.find(activePath);

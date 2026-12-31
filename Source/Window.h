@@ -22,7 +22,9 @@ public:
 
 	virtual void Update() {};
 
-	virtual void DrawOptions() { ImGui::EmptyWindowOptions(); }
+	// Windows with their own entries in the options menu override both.
+	virtual bool HasOptions() const { return false; }
+	virtual void DrawOptions() {}
 
 	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding);
 
@@ -38,8 +40,14 @@ public:
 	// Closed temporarily behind a maximized panel. See PanelMaximizer.
 	bool hidden = false;
 
+	// Leaves a small triangle in the corner instead of the tab bar. Windows that share tabs always show it.
+	bool tabBarHidden = false;
+
 	// Reopen without taking the focus.
 	bool keepFocus = false;
 
 	std::string name = "EmptyWindow";
+
+private:
+	void DrawOptionsMenu(bool sharesTabs);
 };

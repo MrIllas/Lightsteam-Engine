@@ -145,41 +145,6 @@ namespace Docs
 		return id + "#" + anchor;
 	}
 
-	std::string Manual::Help(View panel, View symbol) const
-	{
-		if (panel == "Code Editor" && !symbol.empty())
-		{
-			if (symbol.starts_with("Lightsteam.")) symbol.remove_prefix(11);
-			const auto term = Fold(symbol.substr(0, symbol.find_first_of("(<")));
-			for (auto& [id, page] : pages)
-			{
-				if (id.starts_with("API/") && Fold(page.title) == term) return id;
-			}
-			for (auto& [id, page] : pages)
-			{
-				if (id.starts_with("API/"))
-				{
-					for (auto& s : page.sections)
-					{
-						if (Fold(s.heading) == term || Fold(page.title + "." + s.heading) == term)
-						{
-							return id + "#" + s.anchor;
-						}
-					}
-				}
-			}
-			if (auto dot = term.find('.'); dot != term.npos)
-			{
-				return Help(panel, term.substr(0, dot));
-			}
-		}
-		for (auto& [id, page] : pages)
-		{
-			if (id.starts_with("Editor/") && page.title == panel) return id;
-		}
-		return "index.md";
-	}
-
 	static bool Whole(View value, View needle)
 	{
 		for (size_t pos = value.find(needle); pos != View::npos; pos = value.find(needle, pos + 1))

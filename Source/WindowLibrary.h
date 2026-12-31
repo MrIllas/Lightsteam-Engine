@@ -42,6 +42,7 @@ public:
 	void StepBack();
 	void ResetSlide();
 	float VisibleHeight() const;
+	bool Sliding() const { return drawer.visible > 0 && drawer.visible < 1; }
 	void Update() override;
 	void DrawOptions() override;
 	void SearchAllAssets();
@@ -95,8 +96,8 @@ private:
 #pragma region Drawing
 
 	void DrawHeader();
-	float DrawerHeight(float viewportHeight) const;
-	void HandleDrawerInput(const ImGuiViewport& viewport);
+	float DrawerHeight() const;
+	void HandleDrawerInput(const ImGuiViewport& viewport, float bottom);
 	void DrawTreeView(float width);
 	void DrawFolderNode(ProjectFolder& folder);
 	void DrawBoxGrid();

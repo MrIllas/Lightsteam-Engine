@@ -140,9 +140,11 @@ namespace ImGui
 		RenderArrow(GetWindowDrawList(), {pos.x + 3, pos.y + 4}, tint, open ? ImGuiDir_Down : ImGuiDir_Right, .8f);
 	}
 
-	void EmptyWindowOptions()
+	bool TookFocus(const char* window)
 	{
-		MenuItem("No options available", nullptr, false, false);
+		const ImGuiContext& context = *GetCurrentContext();
+		const ImGuiWindow* focused = context.NavWindow;
+		return focused && focused->RootWindow->ID == ImHashStr(window) && context.OpenPopupStack.empty() && !IsAnyMouseDown();
 	}
 
 	bool WindowTabButton(const char* id, const char* icon, const char* fallback, float right)

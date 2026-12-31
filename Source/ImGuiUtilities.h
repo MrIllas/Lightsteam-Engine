@@ -28,7 +28,9 @@ namespace ImGui
 	void DrawHierarchyGuides(ImVec2 pos, int depth);
 	void DrawHierarchyArrow(ImVec2 pos, ImU32 tint, bool open);
 
-	void EmptyWindowOptions();
+	// The user is done clicking in this window or its children, and no menu is open.
+	bool TookFocus(const char* window);
+
 	bool WindowTabButton(const char* id, const char* icon, const char* fallback, float right);
 
 	void AddUnderLine(ImColor col);

@@ -105,6 +105,7 @@
     <ClCompile Include="EditorWorkspace.cpp" />
     <ClCompile Include="EditorDrawer.cpp" />
     <ClCompile Include="EditorOverlays.cpp" />
+    <ClCompile Include="EditorStatusBar.cpp" />
     <ClCompile Include="PanelMaximizer.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberChatGPT.cpp" />
@@ -241,7 +242,6 @@
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="SceneSettings.cpp" />
     <ClCompile Include="SceneToolbar.cpp" />
-    <ClCompile Include="SceneTasks.cpp" />
     <ClCompile Include="SceneFind.cpp" />
     <ClCompile Include="SceneNavigation.cpp" />
     <ClCompile Include="ScenePlacement.cpp" />
@@ -269,6 +269,7 @@
     <ClInclude Include="EditorWorkspace.h" />
     <ClInclude Include="EditorDrawer.h" />
     <ClInclude Include="EditorOverlays.h" />
+    <ClInclude Include="EditorStatusBar.h" />
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberChatGPT.h" />

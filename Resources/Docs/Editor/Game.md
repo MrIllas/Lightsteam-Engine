@@ -101,14 +101,16 @@ A [texture generator](../API/RenderTexture.md#generator) takes exclusive ownersh
 
 ## Playback controls
 
-| Control | Effect |
-| --- | --- |
-| **Play** | Checks the scripts and runs a copy of the scene |
-| **Pause**, **Resume** | Freezes and continues the game |
-| **Tick** | Advances one step of 1/60 second while paused |
-| **Stop** | Restores the original scene and applies any checked Inspector values |
+The controls are in the middle of the toolbar below the menu, and in the **Play** menu.
 
-To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Tick** advances both clocks and physics once, even at zero world speed.
+| Control | Key | Effect |
+| --- | --- | --- |
+| **Play** | F5 | Checks the scripts and runs a copy of the scene |
+| **Pause**, **Resume** | F6 | Freezes and continues the game |
+| **Step Frame** | F7 | Advances one step of 1/60 second while paused |
+| **Stop** | F5 | Restores the original scene and applies any checked Inspector values |
+
+To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Step Frame** advances both clocks and physics once, even at zero world speed.
 
 Click inside Game to give it the keyboard and mouse. Keys pressed in another panel do not reach the game. Press **Escape** to release a [locked cursor](../API/Cursor.md). Pause and switching to another window also release it.
 

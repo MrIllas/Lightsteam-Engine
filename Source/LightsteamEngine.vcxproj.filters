@@ -567,7 +567,7 @@
     <ClCompile Include="SceneToolbar.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
-    <ClCompile Include="SceneTasks.cpp">
+    <ClCompile Include="EditorStatusBar.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="SceneFind.cpp">
@@ -815,6 +815,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorOverlays.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EditorStatusBar.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PanelMaximizer.h">

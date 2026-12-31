@@ -31,6 +31,15 @@
 
 namespace fs = std::filesystem;
 
+namespace
+{
+	float DrawerBottom()
+	{
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		return viewport->WorkPos.y + viewport->WorkSize.y;
+	}
+}
+
 #pragma region Window lifecycle
 
 WindowLibrary::WindowLibrary(LibraryThumbnails& thumbnails, bool enabled) : Window(enabled), thumbnails(thumbnails)
@@ -60,15 +69,16 @@ void WindowLibrary::SaveZoom(pugi::xml_node settings) const
 	settings.attribute("drawerHeight") = drawerHeight;
 }
 
-void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
+void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport, float bottom)
 {
-	const auto& io = ImGui::GetIO();
-	const auto* payload = ImGui::GetDragDropPayload();
+	const ImGuiIO& io = ImGui::GetIO();
+	const ImGuiPayload* payload = ImGui::GetDragDropPayload();
 	if (!enabled && payload && (payload->IsDataType("Nodes") || payload->IsDataType("VaultAssets")) &&
 		!ScriptUI::Scene().Playing())
 	{
-		const float bottom = viewport.Pos.y + viewport.Size.y;
-		const ImRect edge(viewport.Pos.x, bottom - ImGui::GetFontSize(), viewport.Pos.x + viewport.Size.x - rightInset, bottom);
+		// Dragging onto the status bar opens the Library too.
+		const ImRect edge(viewport.Pos.x, bottom - ImGui::GetFontSize(), viewport.Pos.x + viewport.Size.x - rightInset,
+			viewport.Pos.y + viewport.Size.y);
 		if (edge.Contains(io.MousePos))
 		{
 			enabled = true;
@@ -76,17 +86,17 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 		}
 	}
 
-	const auto* hovered = ImGui::GetCurrentContext()->HoveredWindow;
+	const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
 	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
 	if (payload && ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
 		if (scene && !placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") &&
 			!ScriptUI::Scene().Playing())
 		{
-			const auto* asset = resInstance->Find<Resource>(static_cast<const char*>(payload->Data));
+			const Resource* asset = resInstance->Find<Resource>(static_cast<const char*>(payload->Data));
 			if (asset)
 			{
-				const auto type = asset->GetType();
+				const RESOURCE_TYPE type = asset->GetType();
 				if (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::PREFAB || type == RESOURCE_TYPE::AUDIO_CLIP)
 				{
 					placementSource = payload->SourceId;
@@ -112,44 +122,46 @@ void WindowLibrary::ResetSlide()
 	placementSource = 0;
 }
 
-float WindowLibrary::DrawerHeight(float viewportHeight) const
+float WindowLibrary::DrawerHeight() const
 {
+	const float height = ImGui::GetMainViewport()->WorkSize.y;
 	const float header = EditorDrawer::HeaderHeight();
-	const float maximum = std::max(header, viewportHeight - header);
+	const float maximum = std::max(header, height - header);
 	const float minimum = std::min(maximum, header + 5.f * ImGui::GetFrameHeightWithSpacing());
-	return std::clamp(std::round(viewportHeight * drawerHeight), minimum, maximum);
+	return std::clamp(std::round(height * drawerHeight), minimum, maximum);
 }
 
 float WindowLibrary::VisibleHeight() const
 {
-	return std::ceil(drawer.visible * DrawerHeight(ImGui::GetMainViewport()->Size.y));
+	return std::ceil(drawer.visible * DrawerHeight());
 }
 
 void WindowLibrary::SlideDrawer()
 {
-	const auto& viewport = *ImGui::GetMainViewport();
+	const ImGuiViewport& viewport = *ImGui::GetMainViewport();
 	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1)
 	{
 		ResetSlide();
 		return;
 	}
 	float target = enabled ? 1.f : 0.f;
-	if (enabled && placementSource) target = EditorDrawer::HeaderHeight() / DrawerHeight(viewport.Size.y);
+	if (enabled && placementSource) target = EditorDrawer::HeaderHeight() / DrawerHeight();
 	drawer.Slide(target);
 }
 
 void WindowLibrary::DrawDrawer()
 {
-	const auto& viewport = *ImGui::GetMainViewport();
+	const ImGuiViewport& viewport = *ImGui::GetMainViewport();
 	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1) return;
-	HandleDrawerInput(viewport);
+	const float bottom = DrawerBottom();
+	HandleDrawerInput(viewport, bottom);
 	const float visible = VisibleHeight();
 	if (visible <= 0) return;
 
 	// Slide the full-sized browser under the bottom edge so scrolling and layout stay stable.
 	ImGui::SetNextWindowViewport(viewport.ID);
-	ImGui::SetNextWindowPos({viewport.Pos.x, viewport.Pos.y + viewport.Size.y - visible});
-	ImGui::SetNextWindowSize({viewport.Size.x - rightInset, DrawerHeight(viewport.Size.y)});
+	ImGui::SetNextWindowPos({viewport.Pos.x, bottom - visible});
+	ImGui::SetNextWindowSize({viewport.Size.x - rightInset, DrawerHeight()});
 	if (drawer.opening && !keepFocus) ImGui::SetNextWindowFocus();
 	Update();
 }
@@ -166,9 +178,8 @@ void WindowLibrary::DrawHeader()
 	ImRect room = EditorDrawer::DrawHeader("Library");
 	if (drawer.visible == 1 && enabled && EditorDrawer::DragEdge(ImGuiDir_Up))
 	{
-		const ImGuiViewport& viewport = *ImGui::GetMainViewport();
-		const float bottom = viewport.Pos.y + viewport.Size.y;
-		drawerHeight = std::clamp((bottom - ImGui::GetMousePos().y) / viewport.Size.y, .1f, .95f);
+		const float bottom = DrawerBottom();
+		drawerHeight = std::clamp((bottom - ImGui::GetMousePos().y) / ImGui::GetMainViewport()->WorkSize.y, .1f, .95f);
 	}
 
 	const ImVec2 pos = ImGui::GetWindowPos();

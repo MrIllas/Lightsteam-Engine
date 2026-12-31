@@ -34,8 +34,8 @@ public:
 	ImVec2 gameResolution{960, 540};
 	// Room taken by Ember Chat on the right and the Library at the bottom.
 	ImVec2 inset;
-	// Room for Ember's mascots at the end of the toolbar.
-	float toolbarReserve = 0;
+	// Height of the open task list over the bottom right corner.
+	float taskListHeight = 0;
 
 private:
 	struct CameraPreview
@@ -50,8 +50,6 @@ private:
 	void SelectionActions(bool input, bool shortcuts);
 	ComponentCamera* PreviewTarget(CameraPreview& state);
 	bool PreviewCamera(ImVec2 origin, ImVec2 size);
-	bool DrawTasks(ImVec2 origin, ImVec2 size, bool input, float& reserved);
-	bool tasksOpen = false;
 	RenderTarget preview;
 	CameraPreview editPreview, livePreview;
 

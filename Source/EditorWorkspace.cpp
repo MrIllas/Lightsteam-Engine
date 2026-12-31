@@ -135,8 +135,8 @@ bool EditorWorkspace::SavedOpen(const Window& panel) const
 
 void EditorWorkspace::Place(const Window& panel)
 {
-	const auto* viewport = ImGui::GetMainViewport();
-	const auto room = viewport->Size;
+	const ImRect area = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport())->GetBuildWorkRect();
+	const ImVec2 room = area.GetSize();
 	const float margin = ImMin(16.f, room.y * .03f);
 	const ImVec2 limit = ImMax(room - ImVec2(margin, margin) * 2, ImVec2(1, 1));
 	// Leave room on both sides for the Inspector and Ember Chat even in a smaller editor window.
@@ -147,7 +147,7 @@ void EditorWorkspace::Place(const Window& panel)
 	ImVec2 offset(margin, margin);
 	if (panel.name == "Hierarchy")
 	{
-		const auto* scene = ImGui::FindWindowByName("Scene");
+		const ImGuiWindow* scene = ImGui::FindWindowByName("Scene");
 		if (scene && scene->Active) offset.y += SceneToolbar::Height();
 		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
 		pivot.y = 0;
@@ -158,15 +158,15 @@ void EditorWorkspace::Place(const Window& panel)
 	}
 
 	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowPos(viewport->Pos + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);
+	ImGui::SetNextWindowPos(area.Min + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);
 }
 
 void EditorWorkspace::AlignWindows() const
 {
-	const auto& context = *ImGui::GetCurrentContext();
-	auto* moving = context.MovingWindow;
+	const ImGuiContext& context = *ImGui::GetCurrentContext();
+	ImGuiWindow* moving = context.MovingWindow;
 	if (!moving || context.IO.KeyAlt || !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
-	auto* root = moving->RootWindowDockTree;
+	ImGuiWindow* root = moving->RootWindowDockTree;
 	if (root->Flags & ImGuiWindowFlags_NoMove) return;
 	if (!std::ranges::any_of(windows, [root](const Window* panel) { return FloatingRoot(*panel) == root; })) return;
 
@@ -188,13 +188,13 @@ void EditorWorkspace::AlignWindows() const
 			}
 		}
 	};
-	const auto* main = ImGui::GetMainViewport();
-	edges({main->Pos, main->Pos + main->Size}, false);
-	for (const auto& monitor : ImGui::GetPlatformIO().Monitors)
+	const ImGuiViewport* main = ImGui::GetMainViewport();
+	edges({main->WorkPos, main->WorkPos + main->WorkSize}, false);
+	for (const ImGuiPlatformMonitor& monitor : ImGui::GetPlatformIO().Monitors)
 		edges({monitor.WorkPos, monitor.WorkPos + monitor.WorkSize}, false);
-	for (const auto* panel : windows)
+	for (const Window* panel : windows)
 	{
-		auto* other = FloatingRoot(*panel);
+		ImGuiWindow* other = FloatingRoot(*panel);
 		if (other && other != root) edges(other->Rect(), true);
 	}
 	if (delta.x == threshold) delta.x = 0;
