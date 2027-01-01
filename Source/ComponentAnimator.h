@@ -21,6 +21,13 @@ public:
 	// Clips stay in their own file. Characters only keep the ID, so all of them follow its changes.
 	void LinkClip(const std::string& id);
 	void UnlinkClip(const std::string& id);
+	struct LinkedClip
+	{
+		std::string asset;
+		std::shared_ptr<const Animation::Rig> take;
+	};
+	std::vector<LinkedClip> LinkedClips() const;
+	std::string CurrentClipAsset() const;
 	Json ExportAsset(const std::string& extension, size_t slot = 0) const;
 	void ApplyAsset(const std::string& extension, const Json& asset, size_t slot = 0);
 
@@ -103,8 +110,7 @@ private:
 	// Layers keep their own clock while the base clip loops or changes.
 	double layerTime = 0;
 	void Load();
-	void AddClips();
-	std::vector<std::shared_ptr<const Animation::Rig>> LinkedClips() const;
+	void AddClips(const std::vector<LinkedClip>& clips);
 	uint64_t LinkStamp() const;
 	void SetTime(float seconds);
 	void Sample();

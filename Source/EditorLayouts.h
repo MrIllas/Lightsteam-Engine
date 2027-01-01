@@ -26,7 +26,7 @@ public:
 	// An empty name requests the factory layout. Apply only between frames.
 	void Request(const std::string& name);
 	bool Pending() const;
-	void Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer, const Window* keepOpen = nullptr);
+	void Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer);
 
 private:
 	struct Layout

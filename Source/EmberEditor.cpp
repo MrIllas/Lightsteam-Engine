@@ -616,10 +616,12 @@ namespace
 		if (op == "scene_post_processing")
 		{
 			Require(!tree.Locked(root), "The scene root is locked.");
-			if (a.contains("asset")) root->postProcessing = AssetReference(a.at("asset"), {RESOURCE_TYPE::RENDER_PROFILE});
-			CameraAsset* asset = PostProfile::Find(*root);
-			Json result = {{"projectDefault", root->postProcessing.empty()}, {"asset", asset ? asset->GetAssetsFile() : ""}};
+			const std::string profile = a.contains("asset") ? AssetReference(a.at("asset"), {RESOURCE_TYPE::RENDER_PROFILE}) : root->postProcessing;
+			CameraAsset* asset = PostProfile::Find(profile);
+			Require(!asset || Accessible(asset->GetAssetsFile()), "This post-processing asset is not available to Ember.");
+			Json result = {{"projectDefault", profile.empty()}, {"asset", asset ? asset->GetAssetsFile() : ""}};
 			if (asset) result["settings"] = asset->Settings();
+			if (a.contains("asset")) root->postProcessing = profile;
 			return result;
 		}
 		if (op == "material" && a.contains("path")) return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
@@ -2048,7 +2050,8 @@ struct EmberEditor
 		else if (op == "create_render_profile")
 		{
 			Require(file.extension() == ".renderprofile", "Use a .renderprofile filename.");
-			auto data = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, cameraProperties());
+			const CameraAsset::Json data = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, cameraProperties());
+			CameraAsset::CheckProfile(data);
 			GameFiles::Write(file, data.dump(4));
 		}
 		else if (op == "create_skybox" || op == "create_render_texture")

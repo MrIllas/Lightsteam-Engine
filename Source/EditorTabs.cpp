@@ -30,15 +30,33 @@ void EditorTabs::Show(PanelEditor* editor)
 	select = true;
 }
 
-PanelEditor* EditorTabs::Focused() const
+void EditorTabs::UpdateFocus(bool playing)
 {
-	const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
-	if (!focused) return Front();
+	const ImGuiWindow* window = ImGui::GetCurrentContext()->NavWindow;
+	if (playing || !window)
+	{
+		focused = playing ? nullptr : Front();
+		return;
+	}
+	const ImGuiWindow* root = window->RootWindow;
+	if ((root->Flags & ImGuiWindowFlags_Popup) || root->ID == ImHashStr("##MainMenuBar")) return;
+
+	focused = nullptr;
 	for (PanelEditor* editor : editors)
 	{
-		if (editor->enabled && editor->Owns(focused)) return editor;
+		if (editor->enabled && editor->Owns(window))
+		{
+			focused = editor;
+			break;
+		}
 	}
-	return nullptr;
+}
+
+PanelEditor* EditorTabs::Focused() const
+{
+	if (!focused || !focused->enabled) return nullptr;
+	if (focused->Docked() && focused != Front()) return nullptr;
+	return focused;
 }
 
 bool EditorTabs::TookFocus() const

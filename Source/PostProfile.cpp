@@ -15,10 +15,10 @@ static Json ValidateEffect(const PostEffect& effect, const Json& values)
 {
 	if (!values.is_object()) throw std::runtime_error(std::format("{} needs its settings", effect.name));
 	Json result = PostProfile::Start(effect);
-	for (const auto& [key, value] : values.items())
+	for (Json::const_iterator field = values.begin(); field != values.end(); ++field)
 	{
-		if (!result.contains(key)) throw std::runtime_error(std::format("{} has no setting {}", effect.name, key));
-		result[key] = value;
+		if (!result.contains(field.key())) throw std::runtime_error(std::format("{} has no setting {}", effect.name, field.key()));
+		result[field.key()] = *field;
 	}
 	if (!result.at("enabled").is_boolean()) throw std::runtime_error(std::format("{} must be on or off", effect.name));
 	PostSettings checked;
@@ -41,11 +41,11 @@ static Json ValidateMaterials(const Json& values)
 	{
 		if (!entry.is_object()) throw std::runtime_error("Expected a full-screen material and its settings");
 		Json material = {{"material", ""}, {"enabled", true}, {"afterGrading", false}};
-		for (const auto& [key, value] : entry.items())
+		for (Json::const_iterator field = entry.begin(); field != entry.end(); ++field)
 		{
-			if (!material.contains(key) || material.at(key).type() != value.type())
-				throw std::runtime_error("Invalid setting of a full-screen material: " + key);
-			material[key] = value;
+			if (!material.contains(field.key()) || material.at(field.key()).type() != field->type())
+				throw std::runtime_error("Invalid setting of a full-screen material: " + field.key());
+			material[field.key()] = *field;
 		}
 		const std::string id = material.at("material").get<std::string>();
 		if (id.empty()) throw std::runtime_error("Choose a full-screen material");
@@ -61,8 +61,10 @@ Json PostProfile::Validate(const Json& values)
 {
 	if (!values.is_object()) throw std::runtime_error("Expected post-processing settings");
 	Json result = {{"version", 2}, {"effects", Json::object()}, {"materials", Json::array()}};
-	for (const auto& [key, value] : values.items())
+	for (Json::const_iterator field = values.begin(); field != values.end(); ++field)
 	{
+		const std::string& key = field.key();
+		const Json& value = *field;
 		if (key == "version")
 		{
 			if (value != result.at("version")) throw std::runtime_error("Unsupported post-processing version. Create the asset again.");
@@ -71,8 +73,10 @@ Json PostProfile::Validate(const Json& values)
 		else if (key == "effects")
 		{
 			if (!value.is_object()) throw std::runtime_error("Expected the effects by name");
-			for (const auto& [name, effect] : value.items())
-				if (!PostEffects::Find(name)) throw std::runtime_error("Unknown post-processing effect " + name);
+			for (Json::const_iterator entry = value.begin(); entry != value.end(); ++entry)
+			{
+				if (!PostEffects::Find(entry.key())) throw std::runtime_error("Unknown post-processing effect " + entry.key());
+			}
 			// Keep the drawing order in the file.
 			for (const PostEffect& effect : PostEffects::All())
 				if (value.contains(effect.name)) result[key][effect.name] = ValidateEffect(effect, value.at(effect.name));
@@ -100,17 +104,20 @@ Json PostProfile::List(const Json& values)
 		if (entry.at("afterGrading").get<bool>()) last.push_back(entry.at("material"));
 		else result.push_back(entry.at("material"));
 	}
-	for (const auto& [name, fields] : values.at("effects").items()) result.push_back(name);
+	const Json& effects = values.at("effects");
+	for (Json::const_iterator entry = effects.begin(); entry != effects.end(); ++entry) result.push_back(entry.key());
 	result.insert(result.end(), last.begin(), last.end());
 	return result;
 }
 
 PostProfile::PostProfile(const Json& values)
 {
-	for (const auto& [name, fields] : values.at("effects").items())
+	const Json& effects = values.at("effects");
+	for (Json::const_iterator entry = effects.begin(); entry != effects.end(); ++entry)
 	{
+		const Json& fields = *entry;
 		if (!fields.at("enabled").get<bool>()) continue;
-		const PostEffect* effect = PostEffects::Find(name);
+		const PostEffect* effect = PostEffects::Find(entry.key());
 		for (const PostField& field : effect->fields) field.Load(authored, fields.at(field.key));
 		enabled.push_back(effect);
 	}
@@ -155,8 +162,12 @@ std::string PostProfile::CreateAsset(const std::filesystem::path& project, const
 
 CameraAsset* PostProfile::Find(const GameObject& root)
 {
-	const std::string& id = root.postProcessing.empty() ?
-		PlayerAPI::GetSettings().graphics.Active().postProcessing : root.postProcessing;
+	return Find(root.postProcessing);
+}
+
+CameraAsset* PostProfile::Find(const std::string& sceneProfile)
+{
+	const std::string& id = sceneProfile.empty() ? PlayerAPI::GetSettings().graphics.Active().postProcessing : sceneProfile;
 	return id.empty() ? nullptr : CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
 }
 

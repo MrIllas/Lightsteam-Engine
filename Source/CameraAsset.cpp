@@ -230,9 +230,25 @@ bool CameraAsset::IsEffect(const std::string& id)
 {
 	ResourceMaterial* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
 	const std::shared_ptr<Material> material = asset ? asset->Get() : nullptr;
-	Shader* shader = material ? material->GetShader() : nullptr;
-	if (!shader || shader->Program().usesObject) return false;
+	return material && IsEffect(material->GetShader());
+}
+
+bool CameraAsset::IsEffect(const Shader* shader)
+{
+	if (!shader || shader->IsGenerator() || shader->Program().usesObject) return false;
 	return std::ranges::find(shader->Program().textures, "source", &Graphics::TextureField::name) != shader->Program().textures.end();
+}
+
+void CameraAsset::CheckProfile(const Json& next, const Json* previous)
+{
+	// An older missing reference must still be removable.
+	for (const Json& entry : next.at("materials"))
+	{
+		const std::string id = entry.at("material").get<std::string>();
+		if (previous && FindEffect(*previous, id)) continue;
+		if (!IsEffect(id)) throw std::runtime_error("Choose a material with a full-screen shader that reads the source texture.");
+	}
+	if (!previous || LookupTexture(next) != LookupTexture(*previous)) CheckTexture(next);
 }
 
 CameraAsset::Json CameraAsset::Check(const Json& values)
@@ -241,18 +257,7 @@ CameraAsset::Json CameraAsset::Check(const Json& values)
 	if (!files->IsAssetPath(assetsFile) || !files->CanUserWrite(assetsFile)) throw std::runtime_error("Read-only camera asset");
 	Json next = Validate(type, values);
 	if (type == RESOURCE_TYPE::RENDER_TEXTURE) ValidateGenerator(next.at("generator").get<std::string>());
-	if (type == RESOURCE_TYPE::RENDER_PROFILE)
-	{
-		// Check new assignments before writing. A missing older reference can still be removed or repaired.
-		const Json& previous = Settings();
-		for (const Json& entry : next.at("materials"))
-		{
-			const std::string id = entry.at("material").get<std::string>();
-			if (FindEffect(previous, id)) continue;
-			if (!IsEffect(id)) throw std::runtime_error("Choose a material with a full-screen shader that reads the source texture.");
-		}
-		if (LookupTexture(next) != LookupTexture(previous)) CheckTexture(next);
-	}
+	if (type == RESOURCE_TYPE::RENDER_PROFILE) CheckProfile(next, &Settings());
 	return next;
 }
 

@@ -2,6 +2,7 @@
 #include "GameConfig.h"
 #include "Material.h"
 #include "ModuleFileSystem.h"
+#include "ShaderManager.h"
 
 #include <stdexcept>
 
@@ -16,20 +17,22 @@ ResourceMaterial::~ResourceMaterial()
 void ResourceMaterial::ImportToProject()
 {
 	NotifyEdited();
+	importedShader.clear();
 	SetName(ProjectManager::GetFilename(assetsFile));
 	try
 	{
-		const auto path = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
-		const auto source = GameFiles::Read(assetsFile);
+		const std::string path = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
+		const std::string source = GameFiles::Read(assetsFile);
 		Material staged(name, Material::InitialShader());
 		// An empty file becomes a default material.
 		if (!source.empty()) staged.Load(nlohmann::ordered_json::parse(source));
 		staged.uuid = uuid;
 		staged.name = name;
-		const auto text = staged.Save().dump(4);
+		const std::string text = staged.Save().dump(4);
 		GameFiles::Write(path, text);
 		if (source.empty()) GameFiles::Replace(assetsFile, text);
 		SetProjectFile(path);
+		importedShader = staged.ShaderId();
 		problem.clear();
 	}
 	catch (const std::exception& e)
@@ -49,21 +52,34 @@ void ResourceMaterial::Read(Material& target) const
 
 std::shared_ptr<Material> ResourceMaterial::Get()
 {
-	if (auto loaded = material.lock()) return loaded;
+	if (std::shared_ptr<Material> loaded = material.lock()) return loaded;
 	try
 	{
-		auto next = std::make_shared<Material>();
+		std::shared_ptr<Material> next = std::make_shared<Material>();
 		Read(*next);
+		importedShader = next->ShaderId();
 		material = next;
 		problem.clear();
 		return next;
 	}
 	catch (const std::exception& e)
 	{
+		importedShader.clear();
 		problem = e.what();
 		LOG(LOG_TYPE::ERRO, "Could not load material '%s': %s", name.c_str(), e.what());
 		return nullptr;
 	}
+}
+
+Shader* ResourceMaterial::GetShader()
+{
+	if (std::shared_ptr<Material> loaded = Loaded()) return loaded->GetShader();
+	if (importedShader.empty())
+	{
+		const std::shared_ptr<Material> loaded = Get();
+		return loaded ? loaded->GetShader() : nullptr;
+	}
+	return ShaderManager::IsPrivatePass(importedShader) ? nullptr : ShaderManager::Find(importedShader);
 }
 
 bool ResourceMaterial::Editable() const
@@ -74,15 +90,16 @@ bool ResourceMaterial::Editable() const
 
 void ResourceMaterial::Store()
 {
-	auto loaded = material.lock();
+	const std::shared_ptr<Material> loaded = material.lock();
 	if (!loaded) return;
 	if (!Editable())
 	{
 		throw std::runtime_error("Materials in Packages are read-only. Create a material in a project asset folder.");
 	}
-	const auto text = loaded->Save().dump(4);
+	const std::string text = loaded->Save().dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);
+	importedShader = loaded->ShaderId();
 	NotifyEdited();
 }
 
@@ -98,11 +115,13 @@ bool ResourceMaterial::Stored() const
 void ResourceMaterial::Reload()
 {
 	NotifyEdited();
-	auto loaded = material.lock();
+	importedShader.clear();
+	const std::shared_ptr<Material> loaded = material.lock();
 	if (!loaded) return;
 	try
 	{
 		Read(*loaded);
+		importedShader = loaded->ShaderId();
 	}
 	catch (const std::exception& e)
 	{

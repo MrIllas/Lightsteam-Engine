@@ -15,6 +15,7 @@
 #include "SceneFormat.h"
 #include "Prefabs.h"
 #include "Resource.h"
+#include "ResourceAnimation.h"
 #include "Component.h"
 #include "Shader.h"
 #include "ShaderCompiler.h"
@@ -502,7 +503,7 @@ namespace
 					case Type::ANIMATION_DATA:
 						path = "Animations/" + id + PathText(Projects::FromUtf8(asset.source).extension());
 						if (!Json::accept(bytes)) throw std::runtime_error("Invalid animation asset.");
-						if (path.ends_with(".lsanim"))
+						if (ResourceAnimation::IsClipFile(path))
 						{
 							const Animation::Rig take = Animation::ReadTake(Json::parse(bytes));
 							IncludeEvents(take.clips.front().events);

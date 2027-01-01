@@ -43,6 +43,7 @@ namespace Projects
 	bool MatchesEngineVersion(const std::string& version);
 	std::string Utf8(const std::filesystem::path& path);
 	std::filesystem::path FromUtf8(const std::string& value);
+	std::filesystem::path ImportedModel(const std::filesystem::path& root, const std::string& path);
 	std::filesystem::path DefaultDirectory();
 	std::filesystem::path VaultDirectory();
 	bool InAssetVault(const std::filesystem::path& path);

@@ -34,6 +34,7 @@ public:
 	void Undo();
 	void Redo();
 	void Shortcuts();
+	bool CanUndo(bool redo) const;
 	void HistoryMenu();
 
 protected:
@@ -52,7 +53,7 @@ protected:
 	// Call it for a newly opened asset. Clears the history.
 	void SetDocument(Json opened);
 	// Call it after changing the document. The history gets one step when the user lets go.
-	void Edited() { edited = true; }
+	void Edited();
 
 	// Everything that Save writes and Undo restores.
 	Json document;

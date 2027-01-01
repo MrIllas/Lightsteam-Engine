@@ -10,6 +10,7 @@ class ResourceAnimation : public Resource
 public:
 	ResourceAnimation(std::string uuid);
 
+	static bool IsClipFile(const std::string& path);
 	bool IsClip() const;
 	// The skeleton and its clip, or null when the file is not a readable clip.
 	std::shared_ptr<const Animation::Rig> Take();

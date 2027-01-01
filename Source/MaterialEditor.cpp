@@ -315,7 +315,7 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 {
 	if (targets.empty()) return false;
 	ImGui::PushID("Material values");
-	auto& first = *targets.front();
+	Material& first = *targets.front();
 	bool changed = false;
 	if (Inspector::Match("Material Shader", filter))
 	{
@@ -323,13 +323,17 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 		if (view && part) row.Navigate(*view, *part, "Material/Shader");
 		Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 		// Another shader can drop values, so cancelling brings back the whole material.
-		Inspector::Json before = Inspector::Json::array();
-		for (const std::shared_ptr<Material>& material : targets) before.push_back(material->Save());
 		picker.Watch();
-		if (DrawShader(first))
+		const bool edited = DrawShader(first);
+		Inspector::Json before;
+		if (picker.Opened())
+		{
+			for (const std::shared_ptr<Material>& material : targets) before.push_back(material->Save());
+		}
+		if (edited)
 		{
 			changed = true;
-			for (auto& material : targets)
+			for (const std::shared_ptr<Material>& material : targets)
 			{
 				if (material.get() != &first) material->SetShader(first.ShaderId());
 			}
@@ -339,19 +343,19 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 			for (size_t i = 0; i < targets.size(); ++i) targets[i]->Load(before.at(i));
 		}
 	}
-	if (const auto problem = first.Problem(); !problem.empty()) ShowProblem(problem);
-	if (auto* shader = first.GetShader())
+	if (const std::string problem = first.Problem(); !problem.empty()) ShowProblem(problem);
+	if (Shader* shader = first.GetShader())
 	{
-		bool same = std::ranges::all_of(targets, [&](auto& m) { return m->ShaderId() == first.ShaderId(); });
+		const bool same = std::ranges::all_of(targets, [&](const std::shared_ptr<Material>& m) { return m->ShaderId() == first.ShaderId(); });
 		if (same)
 		{
 			auto drawProperty = [&](const ShaderProperty& property)
 			{
 				if (!Matches(property, filter)) return;
-				auto before = first.Get(property.name).value_or(property.initial);
-				auto value = ShaderValues::Write(before);
+				const ShaderValue before = first.Get(property.name).value_or(property.initial);
+				const Inspector::Json value = ShaderValues::Write(before);
 				bool mixed = std::ranges::any_of(
-					targets, [&](auto& m) { return ShaderValues::Write(m->Get(property.name).value_or(property.initial)) != value; });
+					targets, [&](const std::shared_ptr<Material>& m) { return ShaderValues::Write(m->Get(property.name).value_or(property.initial)) != value; });
 				const bool texture = property.type == PropertyType::Texture;
 				const bool numbers = view && targets.size() > 1 && (property.type == PropertyType::Float ||
 					property.type == PropertyType::Int || property.type == PropertyType::Range || property.type == PropertyType::Vector);
@@ -360,7 +364,7 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 				Inspector::Row row(property.label + (mixed && !numbers ? " (-)" : ""), column, false, numbers, wide, !filter.empty());
 				if (view && part)
 				{
-					const auto prefix = texture ? "Material/Textures/" : "Material/Values/";
+					const char* prefix = texture ? "Material/Textures/" : "Material/Values/";
 					row.Navigate(*view, *part, prefix + property.name);
 				}
 				if (numbers)
@@ -369,14 +373,17 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 					return;
 				}
 				Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
-				Inspector::Json saved = Inspector::Json::array();
-				for (const std::shared_ptr<Material>& m : targets)
-				{
-					const bool stored = m->Values().contains(property.name);
-					saved.push_back(stored ? ShaderValues::Write(*m->Get(property.name)) : Inspector::Json());
-				}
 				picker.Watch();
 				const bool edited = DrawProperty(first, property);
+				Inspector::Json saved;
+				if (picker.Opened())
+				{
+					for (const std::shared_ptr<Material>& material : targets)
+					{
+						const bool stored = material->Values().contains(property.name);
+						saved.push_back(stored ? ShaderValues::Write(*material->Get(property.name)) : Inspector::Json());
+					}
+				}
 				if (picker.Restore(saved))
 				{
 					changed = true;
@@ -389,14 +396,14 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 				}
 				if (!edited) return;
 				changed = true;
-				for (auto& m : targets)
+				for (const std::shared_ptr<Material>& m : targets)
 				{
 					if (m.get() == &first) continue;
 					if (!first.Values().contains(property.name))
 						m->Reset(property.name);
 					else
 					{
-						auto target = ShaderValues::Write(m->Get(property.name).value_or(property.initial));
+						Inspector::Json target = ShaderValues::Write(m->Get(property.name).value_or(property.initial));
 						Inspector::Merge(target, value, ShaderValues::Write(*first.Get(property.name)));
 						m->Set(property.name, ShaderValues::Read(target));
 					}

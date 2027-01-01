@@ -85,12 +85,6 @@ void PostField::Copy(const PostSettings& source, PostSettings& target) const
 	}
 }
 
-const PostField* PostEffect::Find(std::string_view key) const
-{
-	const std::vector<PostField>::const_iterator field = std::ranges::find(fields, key, &PostField::key);
-	return field == fields.end() ? nullptr : &*field;
-}
-
 bool PostEffect::Polyx() const
 {
 	return fields.empty() || std::ranges::any_of(fields, &PostField::polyx);

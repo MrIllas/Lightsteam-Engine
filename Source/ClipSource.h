@@ -46,6 +46,7 @@ private:
 
 namespace ClipAssets
 {
+	void Saved(const std::string& asset);
 	// The unedited bones and clip of a file. Throws when it cannot be read.
 	Animation::Rig ReadFile(const ClipSource& clip);
 	// The clip files in the folder that fit the model.

@@ -415,7 +415,7 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 {
 	// Scene navigation and picking always use the editor lens. Borrow only the
 	// presentation from the main camera, never its transform, viewport or mask.
-	auto* main = CameraProperties::Instance()->Main();
+	ComponentCamera* main = CameraProperties::Instance()->Main();
 	if (!scene.lighting && !scene.effects && !main && sceneLighting)
 	{
 		Draw(lens, dimensions, scene, indices);
@@ -423,9 +423,9 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 	}
 	if (!preview) preview = std::make_unique<Camera>();
 	Camera capture;
-	auto& view = clean ? capture : *preview;
+	Camera& view = clean ? capture : *preview;
 	view.CopyView(lens);
-	auto& settings = view.options;
+	CameraOptions& settings = view.options;
 	view.sceneView = true;
 	settings.overrideEnvironment = false;
 	// The Scene toolbar decides which effects show here, not the checkbox of a camera.
@@ -434,17 +434,18 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 	view.showFog = sceneFog;
 	if (!sceneLighting && view.drawMode == DrawMode::Shaded) view.drawMode = DrawMode::Unlit;
 	const bool shaded = view.drawMode == DrawMode::Shaded;
-	view.effects.reset();
-	if (scenePost && shaded && scene.effects)
+	view.effects = scenePost && shaded ? scene.effects : nullptr;
+	const bool polyx = ProjectGraphicsPipeline() == GraphicsPipeline::Polyx;
+	if (view.effects && (!hiddenEffects.empty() || polyx))
 	{
-		PostProfile shown = scene.effects->Without(hiddenEffects);
+		PostProfile shown = hiddenEffects.empty() ? *scene.effects : scene.effects->Without(hiddenEffects);
 		// The Scene view of a Polyx project draws with Rasterized. Show what the game will show.
-		if (ProjectGraphicsPipeline() == GraphicsPipeline::Polyx) PostEffects::KeepPolyx(shown.settings);
+		if (polyx) PostEffects::KeepPolyx(shown.settings);
 		view.effects = std::make_shared<PostProfile>(std::move(shown));
 	}
 	if (main)
 	{
-		const auto& options = main->camera.options;
+		const CameraOptions& options = main->camera.options;
 		settings.skybox = options.skybox;
 		settings.daylight = options.daylight;
 		settings.background = options.background;

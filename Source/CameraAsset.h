@@ -5,6 +5,7 @@
 #include <memory>
 
 class Material;
+class Shader;
 
 class CameraAsset : public Resource
 {
@@ -18,6 +19,9 @@ public:
 	static Json Validate(RESOURCE_TYPE kind, const Json& values);
 	// Whether the material can run as a full-screen effect.
 	static bool IsEffect(const std::string& id);
+	static bool IsEffect(const Shader* shader);
+	// Checks references on creation and on changes to an existing profile.
+	static void CheckProfile(const Json& settings, const Json* previous = nullptr);
 	static void ValidateGenerator(const std::string& id);
 	Json RuntimeSetting(const std::string& key, const Json& value);
 	// Reads or changes one value in Play. The name is a built-in effect or the ID of a full-screen material.

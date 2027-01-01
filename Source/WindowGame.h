@@ -14,6 +14,7 @@ public:
 
 	void Start() override;
 
+	bool Backdrop() const override { return true; }
 	void Update() override;
 	void DrawSettings();
 	void OpenSettings() { openSettings = true; }

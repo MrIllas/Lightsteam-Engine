@@ -48,7 +48,7 @@ namespace
 		if (data.is_string()) visit(data.template get_ref<std::string&>());
 		else if (data.is_structured())
 		{
-			for (auto& value : data) References(value, visit);
+			for (Document& value : data) References(value, visit);
 		}
 	}
 
@@ -154,16 +154,20 @@ namespace
 		return Json::parse(remapped) == Json::parse(GameFiles::Read(dest), nullptr, false);
 	}
 
+	void ModelReferences(Json& settings, const std::function<void(std::string&)>& visit)
+	{
+		if (settings.contains("modelMaterials")) References(settings.at("modelMaterials"), visit);
+		if (settings.contains("clipEdits")) ClipReferences(settings.at("clipEdits"), visit);
+	}
+
 	Json MappedSettings(const Json& settings, const IdMap& ids)
 	{
-		auto result = settings;
-		if (result.contains("modelMaterials"))
+		Json result = settings;
+		ModelReferences(result, [&](std::string& value)
 		{
-			References(result.at("modelMaterials"), [&](auto& value)
-			{
-				if (ids.contains(value)) value = ids.at(value);
-			});
-		}
+			const IdMap::const_iterator mapped = ids.find(value);
+			if (mapped != ids.end()) value = mapped->second;
+		});
 		return result;
 	}
 
@@ -487,34 +491,30 @@ void WindowVault::Dependencies()
 		}
 		else
 		{
-			const auto file = Native(source);
+			const fs::path file = Native(source);
 			copies[i].sidecarVersion = SidecarVersion(file);
-			auto meta = ReadSidecar(file);
+			const Json meta = ReadSidecar(file);
 			copies[i].ids = ResourceIds(meta);
 			copies[i].settings = ProjectSettings(source, meta);
 			if (!file.is_absolute()) ProjectReferences(source, dependencies);
 			else if (Serialized(source) && !external.empty())
 			{
-				auto data = Json::parse(GameFiles::Read(file), nullptr, false);
-				References(data, [&](auto& value)
+				Json data = Json::parse(GameFiles::Read(file), nullptr, false);
+				References(data, [&](std::string& value)
 				{
 					if (external.contains(value)) dependencies.insert(external.at(value));
 				});
 			}
-			auto& settings = copies[i].settings;
-			if (settings.contains("modelMaterials"))
+			ModelReferences(copies[i].settings, [&](std::string& value)
 			{
-				References(settings.at("modelMaterials"), [&](auto& value)
+				if (file.is_absolute())
 				{
-					if (file.is_absolute())
-					{
-						if (external.contains(value)) dependencies.insert(external.at(value));
-						return;
-					}
-					auto asset = library->resolve(value);
-					if (asset.starts_with("Assets/")) dependencies.insert(asset);
-				});
-			}
+					if (external.contains(value)) dependencies.insert(external.at(value));
+					return;
+				}
+				const std::string asset = library->resolve(value);
+				if (asset.starts_with("Assets/")) dependencies.insert(asset);
+			});
 		}
 		if (ModelFile(source) && !IsGltf(source)) ModelTextures(source, names, dependencies);
 		for (auto& path : dependencies)

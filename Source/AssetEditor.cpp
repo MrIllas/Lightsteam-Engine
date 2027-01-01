@@ -32,6 +32,12 @@ void AssetEditor::SetDocument(Json opened)
 	edited = unsaved = false;
 }
 
+void AssetEditor::Edited()
+{
+	edited = true;
+	unsaved = document != saved;
+}
+
 void AssetEditor::Record()
 {
 	if (!edited || Changing() || ImGui::IsAnyItemActive() || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
@@ -41,7 +47,6 @@ void AssetEditor::Record()
 	if (done.size() > historyLimit) done.erase(done.begin());
 	undone.clear();
 	recorded = document;
-	unsaved = document != saved;
 }
 
 void AssetEditor::Restore(std::vector<Json>& from, std::vector<Json>& to)
@@ -65,10 +70,15 @@ void AssetEditor::Redo()
 	Restore(undone, done);
 }
 
+bool AssetEditor::CanUndo(bool redo) const
+{
+	return !edited && !(redo ? undone : done).empty();
+}
+
 void AssetEditor::HistoryMenu()
 {
-	if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !done.empty())) Undo();
-	if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !undone.empty())) Redo();
+	if (ImGui::MenuItem("Undo", "Ctrl+Z", false, CanUndo(false))) Undo();
+	if (ImGui::MenuItem("Redo", "Ctrl+Y", false, CanUndo(true))) Redo();
 }
 
 void AssetEditor::Shortcuts()

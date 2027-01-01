@@ -63,48 +63,59 @@ bool NewScript::Create(const std::vector<GameObject*>& objects)
 		failure = result.Message();
 		return false;
 	}
-	path = destination;
 	scenePath = ScriptUI::Scene().CurrentPath();
 	attached.clear();
-	nodes.clear();
-	for (const GameObject* object : objects) nodes.push_back(object->uuid);
+	Request& request = pending.emplace_back();
+	request.path = destination;
+	for (const GameObject* object : objects) request.nodes.push_back(object->uuid);
 	return true;
 }
 
 void NewScript::DrawStatus(const GameObject& object)
 {
-	if (path.empty() || std::ranges::find(nodes, object.uuid) == nodes.end()) return;
 	const Authoring::Project& project = Authoring::GetProject();
-	const std::string script = std::filesystem::path(path).stem().string();
-	if (project.Busy()) ImGui::TextWrapped("Adding %s...", script.c_str());
-	else if (project.Status().at("state") == "Failed") ImGui::TextWrapped("%s not added: scripts have compile errors.", script.c_str());
-	else ImGui::TextWrapped("%s is added when scripts compile.", script.c_str());
-	if (ImGui::SmallButton("Don't add")) path.clear();
-	ImGui::SetItemTooltip("Keep the script file, but don't attach it to the node.");
+	std::erase_if(pending, [&](const Request& request)
+	{
+		if (!std::ranges::contains(request.nodes, object.uuid)) return false;
+		const std::string script = std::filesystem::path(request.path).stem().string();
+		if (project.Busy()) ImGui::TextWrapped("Adding %s...", script.c_str());
+		else if (project.Status().at("state") == "Failed") ImGui::TextWrapped("%s not added: scripts have compile errors.", script.c_str());
+		else ImGui::TextWrapped("%s is added when scripts compile.", script.c_str());
+		ImGui::PushID(request.path.c_str());
+		const bool cancel = ImGui::SmallButton("Don't add");
+		ImGui::SetItemTooltip("Keep the script file, but don't attach it to the node.");
+		ImGui::PopID();
+		return cancel;
+	});
 }
 
 void NewScript::Update(ModuleScene& scene)
 {
-	if (path.empty()) return;
+	if (pending.empty()) return;
+	if (scene.Playing() || scene.CurrentPath() != scenePath)
+	{
+		pending.clear();
+		return;
+	}
 	const Authoring::Project& project = Authoring::GetProject();
-	if (scene.Playing() || scene.CurrentPath() != scenePath || !project.Buffers().contains(path))
-	{
-		path.clear();
-		return;
-	}
 	if (project.Busy()) return;
-	for (const auto& [type, info] : project.Types().items())
+	const Authoring::Json& types = project.Types();
+	std::erase_if(pending, [&](const Request& request)
 	{
-		if (info.at("path") != path) continue;
-		Attach(scene, type);
-		return;
-	}
+		if (!project.Buffers().contains(request.path)) return true;
+		for (Authoring::Json::const_iterator type = types.begin(); type != types.end(); ++type)
+		{
+			if (type->at("path") != request.path) continue;
+			Attach(scene, request, type.key());
+			return true;
+		}
+		return false;
+	});
 }
 
-void NewScript::Attach(ModuleScene& scene, const std::string& type)
+void NewScript::Attach(ModuleScene& scene, const Request& request, const std::string& type)
 {
-	path.clear();
-	for (const std::string& node : nodes)
+	for (const std::string& node : request.nodes)
 	{
 		// A node can be deleted while its script compiles.
 		if (!Scripts::Find(scene.Authored(), node)) continue;

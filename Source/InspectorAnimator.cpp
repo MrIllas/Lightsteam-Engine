@@ -14,26 +14,10 @@ using Animation::Json;
 
 namespace
 {
-	// The clip file that a character plays, or null for a clip of its model.
-	ResourceAnimation* FindLink(const ComponentAnimator& animator, const std::string& clip)
-	{
-		if (!animator.settings.contains("clips")) return nullptr;
-		for (const Json& link : animator.settings.at("clips"))
-		{
-			const std::string id = link;
-			ResourceAnimation* asset = ResourceProperties::Instance()->Find<ResourceAnimation>(id.c_str());
-			const std::shared_ptr<const Animation::Rig> take = asset ? asset->Take() : nullptr;
-			if (take && take->clips.front().name == clip) return asset;
-		}
-		return nullptr;
-	}
-
 	void EditClip(ComponentAnimator& animator)
 	{
-		const ResourceAnimation* link = FindLink(animator, animator.current);
-		const std::string asset = link ? link->GetUUID() : animator.settings.value("model", "");
 		EditorProperties* editor = EditorProperties::Instance();
-		if (editor->openClip) editor->openClip(asset, animator.current, animator.owner);
+		if (editor->openClip) editor->openClip(animator.CurrentClipAsset(), animator.current, animator.owner);
 	}
 
 	void ExposeBone(ComponentAnimator& animator, const std::string& bone)

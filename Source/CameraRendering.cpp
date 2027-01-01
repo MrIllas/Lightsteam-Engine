@@ -279,6 +279,8 @@ namespace
 			}
 			// The picture below is ready for display. Expose this camera while it draws.
 			view.clean = i == finished;
+			// A final material has already sampled the filtered picture. Do not filter it twice.
+			if (!base.finalMaterials.empty()) view.fxaa = false;
 			view.preExposure = std::exp2(view.post.exposure);
 			view.post = {};
 		}
@@ -1017,11 +1019,11 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			bool metered = false;
 			if (resolve)
 			{
-				const auto& base = views[layerBase];
-				auto& owner = *base.camera;
-				const auto& grid = base.mapping;
-				const auto& rect = grid.content;
-				auto post = base.post;
+				const View& base = views[layerBase];
+				Camera& owner = *base.camera;
+				const CameraMapping& grid = base.mapping;
+				const CameraRect& rect = grid.content;
+				PostSettings post = base.post;
 				base.pipeline->PreparePost(owner, grid, base.frameSeconds, independent, post, finish);
 				post.smoothScale = !reopen && !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
@@ -1057,8 +1059,9 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 					const float2 resolution = reopen ? float2(float(grid.width), float(grid.height)) : float2(float(rect.width), float(rect.height));
 					shown = DescribeView(presented, resolution, visual);
 				}
+				const bool fxaa = base.fxaa && (!reopen || !base.finalMaterials.empty());
 				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, grid.crop.ptr(), opaque,
-					base.fxaa && !reopen, post, base.materials, &inputs, post.autoExposure ? &owner.metering : nullptr, &finish, finalEffects);
+					fxaa, post, base.materials, &inputs, post.autoExposure ? &owner.metering : nullptr, &finish, finalEffects);
 				if (owner.motion) owner.motion->finish = finish;
 				metered = post.autoExposure && owner.metering.active;
 				for (size_t j = layerBase; j < i; ++j)

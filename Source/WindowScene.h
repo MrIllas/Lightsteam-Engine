@@ -25,6 +25,7 @@ public:
 	explicit WindowScene(Application& application, bool enabled = false);
 	~WindowScene();
 
+	bool Backdrop() const override { return true; }
 	void Update() override;
 	void Start() override;
 	void Deactivate();

@@ -21,9 +21,13 @@ public:
 private:
 	static std::string Problem(const std::string& name);
 	bool Create(const std::vector<GameObject*>& objects);
-	void Attach(ModuleScene& scene, const std::string& type);
+	struct Request
+	{
+		std::string path;
+		std::vector<std::string> nodes;
+	};
+	void Attach(ModuleScene& scene, const Request& request, const std::string& type);
 
-	std::string name, failure;
-	std::string path, scenePath, attached;
-	std::vector<std::string> nodes;
+	std::string name, failure, scenePath, attached;
+	std::vector<Request> pending;
 };

@@ -6,6 +6,7 @@
 #include "GameConfig.h"
 #include "ModuleFileSystem.h"
 #include "ModuleScene.h"
+#include "ProjectCatalog.h"
 #include "ComponentAnimator.h"
 #include "GameObject.h"
 #include <algorithm>
@@ -332,29 +333,28 @@ namespace Animation
 
 void Animation::ReimportClips(ResourceModel& model)
 {
-	auto path = model.GetAssetsFile();
-	auto* files = FileSystemProperties::Instance();
+	const std::string& path = model.GetAssetsFile();
+	const FileSystemProperties* files = FileSystemProperties::Instance();
 	if (!files->IsAssetPath(path) || !files->CanUserRead(path)) throw std::runtime_error("Choose a model in your Library.");
-	auto cache = std::filesystem::weakly_canonical(model.GetProjectFile());
-	auto directory = std::filesystem::weakly_canonical(std::filesystem::path(PROJECT_MODELS));
-	if (cache.parent_path() != directory || cache.extension() != ".mdl") throw std::runtime_error("Missing imported model.");
-	auto data = Json::parse(GameFiles::Read(cache));
-	auto rig = Rig::Read(data.at("Animation"));
+	const std::filesystem::path cache = Projects::ImportedModel(std::filesystem::current_path(), model.GetProjectFile());
+	if (cache.empty()) throw std::runtime_error("Missing imported model.");
+	Json data = Json::parse(GameFiles::Read(cache));
+	Rig rig = Rig::Read(data.at("Animation"));
 	Rig fresh;
-	auto ext = std::filesystem::path(path).extension().string();
+	const std::string ext = std::filesystem::path(path).extension().string();
 	if (_stricmp(ext.c_str(), ".glb") == 0 || _stricmp(ext.c_str(), ".gltf") == 0)
 		fresh = ReadGltf(path).rig;
 	else
 	{
-		auto imported = AssimpUtilities::Import(path);
+		AssimpUtilities::Scene imported = AssimpUtilities::Import(path);
 		fresh = ImportRig(*imported, path);
 	}
 	if (fresh.clips.empty()) throw std::runtime_error("The source file has no animation clips.");
-	for (auto& clip : fresh.clips)
+	for (Clip& clip : fresh.clips)
 	{
-		for (auto& track : clip.tracks)
+		for (Track& track : clip.tracks)
 		{
-			const auto& bone = fresh.bones.at(track.bone);
+			const Bone& bone = fresh.bones.at(track.bone);
 			int index = rig.Index(bone.name);
 			if (index < 0) throw std::runtime_error("New bone " + bone.name + " requires a new model import.");
 			int parent = rig.bones.at(index).parent;
@@ -365,7 +365,7 @@ void Animation::ReimportClips(ResourceModel& model)
 	}
 	rig.clips = std::move(fresh.clips);
 	rig.Compress();
-	auto result = rig.Write();
+	Json result = rig.Write();
 	Rig::Read(result);
 	data["Animation"] = std::move(result);
 	GameFiles::Replace(cache, data.dump());

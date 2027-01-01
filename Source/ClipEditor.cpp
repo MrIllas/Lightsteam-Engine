@@ -249,6 +249,13 @@ Json ClipEditor::Read(const ClipKey& key) const
 	return nullptr;
 }
 
+void ClipEditor::RestoreSourceEvents(bool wasUnedited)
+{
+	if (!edit.contains("events") || edit.at("events") != SourceRows(Kind::Event, "")) return;
+	edit.erase("events");
+	if (wasUnedited && edit == Animation::NewEdit(Clip())) edit = nullptr;
+}
+
 Json* ClipEditor::Find(const ClipKey& key)
 {
 	Json& rows = Rows(key.kind, key.track);

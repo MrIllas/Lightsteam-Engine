@@ -7,6 +7,7 @@
 #include "LSUUID.h"
 #include "ModuleEvolveEmber.h"
 #include "ProjectCreation.h"
+#include "ProjectManager.h"
 #include "Primitives.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -199,9 +200,9 @@ namespace
 		metadata += ".meta";
 		if (!fs::exists(metadata)) return;
 		const Json data = Json::parse(GameFiles::Read(metadata), nullptr, false);
-		if (!data.is_object()) return;
-		const std::string imported = data.value("Project Filepath", "");
-		if (imported.starts_with("Project/Models/")) fs::remove(root / imported);
+		if (!data.contains("Project Filepath") || !data.at("Project Filepath").is_string()) return;
+		const fs::path imported = Projects::ImportedModel(root, data.at("Project Filepath"));
+		if (!imported.empty()) fs::remove(imported);
 	}
 
 	bool Inside(const fs::path& folder, const fs::path& target)
@@ -478,6 +479,16 @@ std::string Projects::Utf8(const fs::path& path)
 fs::path Projects::FromUtf8(const std::string& value)
 {
 	return fs::path(std::u8string(value.begin(), value.end()));
+}
+
+fs::path Projects::ImportedModel(const fs::path& root, const std::string& path)
+{
+	const fs::path relative = FromUtf8(path);
+	if (relative.parent_path() != PROJECT_MODELS || relative.extension() != ".mdl") return {};
+	const fs::path file = fs::canonical(root) / relative;
+	std::error_code error;
+	if (fs::canonical(file, error) != file || !fs::is_regular_file(file, error)) return {};
+	return file;
 }
 
 static fs::path LightsteamDirectory()

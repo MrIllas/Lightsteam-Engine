@@ -504,7 +504,6 @@ struct EmberCapture
 					if (ImGui::Begin("Code Editor")) code->DrawDocuments();
 					ImGui::End();
 				});
-				break;
 			}
 			case Access::Library:
 			{

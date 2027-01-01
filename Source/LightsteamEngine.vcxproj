@@ -36,7 +36,6 @@
     <ClInclude Include="GridSelection.h" />
     <ClInclude Include="LibraryTile.h" />
     <ClInclude Include="ObjectPicker.h" />
-    <ClInclude Include="NumberField.h" />
     <ClInclude Include="TileHover.h" />
     <ClInclude Include="PreviewFraming.h" />
     <ClInclude Include="MotionPreview.h" />

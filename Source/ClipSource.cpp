@@ -8,6 +8,7 @@
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "MotionPreview.h"
+#include "ProjectCatalog.h"
 #include "ProjectHistory.h"
 #include "ResourceAnimation.h"
 #include "ResourceModel.h"
@@ -70,18 +71,29 @@ void ClipSource::WriteEdit(const Json& edit) const
 		// Never store a clip that the game could not load again.
 		Animation::ReadTake(data);
 		GameFiles::Replace(resource.GetAssetsFile(), data.dump());
-		resource.ReleaseTake();
 	}
 	else
 	{
 		ResourceModel& model = Need<ResourceModel>(asset);
-		Json edits = model.ClipEdits();
+		const std::filesystem::path path = Projects::FromUtf8(model.GetAssetsFile() + ".meta");
+		Json metadata = Json::parse(GameFiles::Read(path));
+		if (metadata.at("UUID") != asset) throw std::runtime_error("The model was replaced. Reopen it before saving.");
+		Json edits = metadata.value("Clip Edits", Json::object());
 		if (edit.is_null()) edits.erase(name);
 		else edits[name] = edit;
+		if (edits.empty()) metadata.erase("Clip Edits");
+		else metadata["Clip Edits"] = edits;
+		GameFiles::Replace(path, metadata.dump(4));
 		model.SetClipEdits(std::move(edits));
-		model.Save();
 	}
-	ComponentAnimator::Refresh(SceneProperties::Instance()->root, asset);
+	ClipAssets::Saved(asset);
+}
+
+void ClipAssets::Saved(const std::string& asset)
+{
+	ResourceAnimation* clip = ResourceProperties::Instance()->Find<ResourceAnimation>(asset.c_str());
+	if (clip) clip->ReleaseTake();
+	if (GameObject* root = SceneProperties::Instance()->root) ComponentAnimator::Refresh(root, asset);
 	Resource::NotifyChanged();
 	if (ProjectHistory::current) ProjectHistory::current->Imported();
 }

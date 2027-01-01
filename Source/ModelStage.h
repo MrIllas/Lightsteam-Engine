@@ -58,7 +58,6 @@ struct ModelData
 	std::vector<std::string> clips;
 	std::map<std::string, Rig> rigs;
 	std::string match; // The model that shows a take without a mesh.
-	bool unmatched = false;
 	ModelJoints joints;
 };
 
@@ -82,7 +81,8 @@ public:
 	float Length(const std::string& clip) const;
 	// The caller owns the image. A mesh ID draws only that mesh.
 	Image Draw(const std::string& clip, const std::string& mesh, float seconds, int size);
-	void AddInputs(PreviewInputs& inputs) const;
+	void AddModelInputs(PreviewInputs& inputs) const;
+	void AddSurfaceInputs(PreviewInputs& inputs) const;
 
 private:
 	struct Actor
@@ -92,7 +92,6 @@ private:
 		Animation::MotionAnchor anchor;
 	};
 
-	void FindActors(GameObject* node);
 	static const Animation::Clip* Take(const Actor& actor, const std::string& clip);
 	const Animation::Clip* BoneTake(const std::string& clip) const;
 	void Pose(const std::string& clip, float seconds);
@@ -102,7 +101,6 @@ private:
 	std::unique_ptr<AssetPreview> preview;
 	std::vector<Actor> actors;
 	std::string match;
-	bool unmatched = false;
 
 	// Bones alone are drawn by the Vault's own renderer.
 	AssetVault::VaultModel bones;

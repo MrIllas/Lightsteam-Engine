@@ -756,6 +756,7 @@ namespace Graphics
 			VkSemaphore acquire{};
 			VkFence pending{};
 			uint64_t submitted = 0;
+			bool mainWindow{};
 			bool awaitingTail{};
 			VkCommandBuffer transfers{};
 			std::vector<std::unique_ptr<Resource>> retired;
@@ -813,6 +814,18 @@ namespace Graphics
 		{
 			return SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 &&
 				!(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
+		}
+
+		bool DetachedWindowVisible()
+		{
+			if (!uiReady || playerOutput || !ImGui::GetCurrentContext() ||
+				!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) return false;
+			for (const ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports)
+			{
+				if (viewport != ImGui::GetMainViewport() && viewport->PlatformWindowCreated &&
+					!(viewport->Flags & ImGuiViewportFlags_IsMinimized)) return true;
+			}
+			return false;
 		}
 
 		void DrainSkippedWork();
@@ -958,18 +971,21 @@ namespace Graphics
 			return current;
 		};
 		int w, h;
-		if ((window && !Drawable(w, h)) || (dirty && !Rebuild()))
+		const bool suspended = (window && !Drawable(w, h)) || (dirty && !Rebuild());
+		if (suspended && !DetachedWindowVisible())
 		{
 			return skip("drawable");
 		}
 		// Command pools and acquire semaphores rotate by CPU slot. Only the
 		// framebuffer and the presentation semaphore follow the acquired image.
 		WaitFor(flights[nextSlot]);
-		if (window)
+		// Independent editor windows still need uploads, draw calls and a tail fence while the main window is minimized.
+		flights[nextSlot].mainWindow = window && !suspended;
+		if (flights[nextSlot].mainWindow)
 		{
-			auto acquire = flights[nextSlot].acquire;
+			const VkSemaphore acquire = flights[nextSlot].acquire;
 			trace::Timer timer{trace::counts.acquireNs};
-			auto result = Presentation::Acquire(swap, acquire);
+			const VkResult result = Presentation::Acquire(swap, acquire);
 			if (result == VK_TIMEOUT || result == VK_NOT_READY) return skip("timeout");
 			if (result == VK_ERROR_OUT_OF_DATE_KHR)
 			{
@@ -1032,7 +1048,7 @@ namespace Graphics
 		{
 			BlitGame(gameTarget);
 		}
-		else if (window)
+		else if (flight.mainWindow)
 		{
 			VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
 			pass.renderPass = swap.RenderPass;
@@ -1052,7 +1068,7 @@ namespace Graphics
 		const bool detached = platforms && ImGui::GetPlatformIO().Viewports.Size > 1;
 		VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
 		VkPipelineStageFlags stage = blit ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-		if (window)
+		if (flight.mainWindow)
 		{
 			submit.pWaitDstStageMask = &stage;
 			submit.waitSemaphoreCount = submit.signalSemaphoreCount = 1;
@@ -1088,7 +1104,7 @@ namespace Graphics
 		uploads = commands = nullptr;
 
 		VkResult presentResult = VK_SUCCESS;
-		if (window)
+		if (flight.mainWindow)
 		{
 			VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 			info.waitSemaphoreCount = info.swapchainCount = 1;

@@ -64,7 +64,7 @@ as they are, and the editor remembers your choice.
 ## Cameras
 
 Each camera has a **Post-Processing** checkbox, which starts on. While it is off, the camera skips
-the whole asset, including exposure and tone mapping. Lighting, fog, anti-aliasing and the
+the whole asset, including exposure and tone mapping. Lighting, fog and the
 [physical exposure](../API/Camera.md#physical-exposure) of the camera still apply. The checkbox
 turns off when you switch a camera to **Render Texture**. Turn it on again if the texture needs
 the effects.
@@ -73,3 +73,7 @@ Cameras that draw over each other with **Don't Clear** share one picture. The ef
 after the last camera with the checkbox on. For example, with effects on the world camera and not on a
 weapon camera above it, the world gets the effects and the weapon stays clean. **Depth Only**
 cameras each process their own picture.
+
+FXAA runs once on the shared picture. When a material runs **After grading**, FXAA runs before
+that material. Any cameras that draw on top with **Post-Processing** off then stay unfiltered.
+Otherwise FXAA includes those cameras too.

@@ -124,6 +124,9 @@
     <ClCompile Include="ProjectFolder.cpp">
       <Filter>Source\Data\Projects</Filter>
     </ClCompile>
+    <ClCompile Include="NumberField.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
     <ClCompile Include="ImGuiUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
@@ -493,6 +496,9 @@
     </ClCompile>
     <ClCompile Include="Resource.cpp">
       <Filter>Source\Data\Resources</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimationEdit.cpp">
+      <Filter>Source\Data</Filter>
     </ClCompile>
     <ClCompile Include="ResourceAnimation.cpp">
       <Filter>Source\Data\Resources</Filter>
@@ -1110,6 +1116,9 @@
     <ClInclude Include="FrameBuffer.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="NumberField.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
     <ClInclude Include="ImGuiUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
@@ -1163,6 +1172,9 @@
     </ClInclude>
     <ClInclude Include="ResourceMesh.h">
       <Filter>Header\Data\Resources</Filter>
+    </ClInclude>
+    <ClInclude Include="AnimationEdit.h">
+      <Filter>Header\Data</Filter>
     </ClInclude>
     <ClInclude Include="ResourceAnimation.h">
       <Filter>Header\Data\Resources</Filter>

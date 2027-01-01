@@ -10,6 +10,7 @@
 #include "ProjectCatalog.h"
 #include "ProjectFolder.h"
 #include "ProjectManager.h"
+#include "ResourceAnimation.h"
 #include "ResourceTexture.h"
 
 #include "ImGui/imgui_internal.h"
@@ -522,7 +523,7 @@ void WindowLibrary::SynchronizeScripts()
 
 bool WindowLibrary::Entry::IsClip() const
 {
-	return type == FileType::Clip || (item && item->path.ends_with(".lsanim"));
+	return type == FileType::Clip || (item && ResourceAnimation::IsClipFile(item->path));
 }
 
 void WindowLibrary::OpenEntry(const Entry& entry)

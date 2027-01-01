@@ -21,7 +21,7 @@ The phase numbers below apply to Standard 3D only. Shader Graph remains outside 
 | Area | Available today | What the player still sees |
 | --- | --- | --- |
 | New scenes | [Default camera](../Source/Camera.h), one [directional light](../Source/SceneFormat.cpp) and ambient color | No environment map, shadows, tone mapping or anti-aliasing by default. The [showcase](../Source/ProjectCreation.cpp) explicitly configures more lighting. |
-| Materials | [GGX metallic/roughness PBR](../Source/ShaderLighting.h), normal, occlusion and emission maps, Lit, Cel and custom surfaces | Rough metals and small highlights need better filtering. New materials start on Lit. |
+| Materials | [GGX metallic/roughness PBR](../Resources/Packages/Rendering/ShaderLibrary/Lighting.hlsl), normal, occlusion and emission maps, Lit, Cel and custom surfaces | Rough metals and small highlights need better filtering. New materials start on Lit. |
 | Indirect light | Ambient color or sky irradiance, prefiltered panorama and two imported box-projected reflection maps per skybox | A lit wall cannot bounce its color onto a character. A moving object is missing from static reflections. |
 | Shadows | Three sun cascades, point and spot maps, depth bias and filtering | The original 16-tile atlas could run out of space. A point light needs six tiles. |
 | Image stability | FXAA or MSAA, generated motion shader pass | No complete previous-frame camera, object and bone history for temporal reconstruction. |
@@ -135,13 +135,13 @@ double grading, incorrect alpha, blurred UI and flicker.
 1. **Start with prepared lightmaps and light probes.** Sample lightmaps on static surfaces
    and interpolate probes for moving actors. Validate non-overlapping lightmap UVs
    and chart padding. Both [mesh UV sets](../Source/MeshRenderer.h) can already drive
-   [material textures](../Source/ShaderSurfaces.h). Preserve authored UVs, use separate
+   [material textures](../Resources/Packages/Rendering/ShaderLibrary/Surface.hlsl). Preserve authored UVs, use separate
    bake coordinates where needed and store the atlas, scale and offset per renderer.
 2. **Keep direct light and shadows live.** Bake indirect bounce, emissive contributions
    and sky light weighted by visibility. Store linear diffuse irradiance divided by π,
    before applying the receiving material's albedo. Apply that factor once across baking
    and import. Valid lightmaps or probes replace ambient or sky diffuse in
-   [shared lighting](../Source/ShaderLighting.h). Keep specular reflections separate.
+   [shared lighting](../Resources/Packages/Rendering/ShaderLibrary/Lighting.hlsl). Keep specular reflections separate.
    Fall back to ambient or sky diffuse where bake data is absent.
 3. **Build the editor workflow progressively.** Preview the result, flag invalid UVs, stale
    bakes and missing probe coverage, and package the data with the scene. After the runtime
@@ -228,7 +228,7 @@ a PBR response, cel bands or custom HLSL. Choose each effect in the scene's
 
 [RayLighting.cpp](../Source/Pipelines/RayTracing/RayLighting.cpp) chooses the geometry and lights.
 [GraphicsRays.inl](../Source/Pipelines/RayTracing/GraphicsRays.inl) records acceleration builds,
-barriers and the [compute pass](../Source/Pipelines/RayTracing/RayLighting.hlsl). Each camera owns
+barriers and the [compute pass](../Resources/Packages/Rendering/RayTracing/RayLighting.hlsl). Each camera owns
 its two flight slots. Unsupported devices use raster lighting. See the
 [Khronos build synchronization requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBuildAccelerationStructuresKHR.html)
 and the [Vulkan ray query example](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html).

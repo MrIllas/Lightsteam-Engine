@@ -107,9 +107,9 @@ namespace Animation
 	}
 }
 
-std::vector<std::shared_ptr<const Animation::Rig>> ComponentAnimator::LinkedClips() const
+std::vector<ComponentAnimator::LinkedClip> ComponentAnimator::LinkedClips() const
 {
-	std::vector<std::shared_ptr<const Animation::Rig>> clips;
+	std::vector<LinkedClip> clips;
 	if (!settings.contains("clips")) return clips;
 	for (const Json& link : settings.at("clips"))
 	{
@@ -117,9 +117,20 @@ std::vector<std::shared_ptr<const Animation::Rig>> ComponentAnimator::LinkedClip
 		ResourceAnimation* asset = ResourceProperties::Instance()->Find<ResourceAnimation>(id.c_str());
 		if (!asset) continue;
 		std::shared_ptr<const Animation::Rig> take = asset->Take();
-		if (take) clips.push_back(std::move(take));
+		if (take) clips.push_back({id, std::move(take)});
 	}
 	return clips;
+}
+
+std::string ComponentAnimator::CurrentClipAsset() const
+{
+	// Each successful link in AddClips replaces any earlier clip of the same name.
+	std::string asset = settings.value("model", "");
+	for (const LinkedClip& link : LinkedClips())
+	{
+		if (link.take->clips.front().name == current) asset = link.asset;
+	}
+	return asset;
 }
 
 uint64_t ComponentAnimator::LinkStamp() const
@@ -135,19 +146,18 @@ uint64_t ComponentAnimator::LinkStamp() const
 	return stamp;
 }
 
-void ComponentAnimator::AddClips()
+void ComponentAnimator::AddClips(const std::vector<LinkedClip>& clips)
 {
-	const std::vector<std::shared_ptr<const Animation::Rig>> clips = LinkedClips();
 	if (clips.empty() && !settings.contains("sources")) return;
 	std::shared_ptr<Animation::Rig> extended = std::make_shared<Animation::Rig>(*rig);
 	std::optional<Animation::Rig> reference;
 	if (settings.contains("reference")) reference = Animation::Rig::Read(settings.at("reference"));
-	for (const std::shared_ptr<const Animation::Rig>& take : clips)
+	for (const LinkedClip& link : clips)
 	{
 		// A linked clip replaces the imported clip with the same name.
-		const std::string& name = take->clips.front().name;
+		const std::string& name = link.take->clips.front().name;
 		std::erase_if(extended->clips, [&](const Animation::Clip& clip) { return clip.name == name; });
-		Retarget(*take, *extended, Json::object(), reference ? &*reference : nullptr);
+		Retarget(*link.take, *extended, Json::object(), reference ? &*reference : nullptr);
 		if (extended->Find(name)) continue;
 		LOG(LOG_TYPE::ATTENTION, "The clip %s has no bones in common with %s.", name.c_str(), owner->name.c_str());
 	}

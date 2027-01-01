@@ -347,7 +347,7 @@ namespace Inspector
 			if (MoveSelection()) reveal = true;
 			DrawSearch();
 			const float footer = ImGui::GetFrameHeightWithSpacing();
-			if (ImGui::BeginChild("##Results", {0, -footer}, 0, ImGuiWindowFlags_NoNavInputs)) DrawResults();
+			if (ImGui::BeginChild("##Results", {0, -footer}, 0, ImGuiWindowFlags_NoNavInputs) && DrawResults()) open = false;
 			ImGui::EndChild();
 			DrawFooter();
 		}
@@ -409,12 +409,12 @@ namespace Inspector
 		view.DrawZoomSlider(slider);
 	}
 
-	void ObjectPicker::DrawResults()
+	bool ObjectPicker::DrawResults()
 	{
 		if (results.empty())
 		{
 			ImGui::TextDisabled("No matches");
-			return;
+			return false;
 		}
 		AssetGrid& grid = View();
 		const int selection = SelectedIndex();
@@ -430,10 +430,13 @@ namespace Inspector
 				ImGui::SetScrollY(std::max(0.f, top - (height - grid.tile.y) * .5f));
 			}
 		}
-		grid.DrawTiles(int(results.size()), [this](int index) { DrawTile(index); });
+		// Accepting a choice clears the list. Finish drawing every visible tile first.
+		bool accept = false;
+		grid.DrawTiles(int(results.size()), [&](int index) { accept |= DrawTile(index); });
+		return accept;
 	}
 
-	void ObjectPicker::DrawTile(int index)
+	bool ObjectPicker::DrawTile(int index)
 	{
 		const PickerItem& item = request.items[results[index]];
 		const AssetGrid& grid = View();
@@ -461,8 +464,8 @@ namespace Inspector
 		if (hovered && !item.node.empty()) EditorProperties::Instance()->referencePick.Show(item.node);
 		const bool finish = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 		if (clicked || finish) Choose(item);
-		if (finish) Accept();
 		ImGui::PopID();
+		return finish;
 	}
 
 	void ObjectPicker::DrawPicture(const PickerItem& item, ImVec2 pos, bool hovered) const

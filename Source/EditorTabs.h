@@ -25,7 +25,8 @@ public:
 	PanelEditor* Front() const;
 	// Null shows the Scene.
 	void Show(PanelEditor* editor);
-	// The editor that gets the keyboard, or null when it goes to another window.
+	// Menus and the command palette keep the last content window as their undo target.
+	void UpdateFocus(bool playing);
 	PanelEditor* Focused() const;
 
 private:
@@ -33,6 +34,7 @@ private:
 
 	std::vector<PanelEditor*> editors;
 	PanelEditor* front = nullptr;
+	PanelEditor* focused = nullptr;
 	PanelEditor* dropped = nullptr;
 	// ImGui keeps its own selection, so tell it when the program picks a tab.
 	bool select = false;

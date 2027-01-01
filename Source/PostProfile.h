@@ -26,6 +26,7 @@ public:
 	static std::string CreateAsset(const std::filesystem::path& project, const std::string& scenePath, const Json& values);
 	// The asset of the scene, or the project default while the scene has none.
 	static CameraAsset* Find(const GameObject& root);
+	static CameraAsset* Find(const std::string& sceneProfile);
 	static void Collect(const GameObject& root, RenderScene& scene);
 
 	bool Active() const;

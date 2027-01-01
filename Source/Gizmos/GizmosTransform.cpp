@@ -74,8 +74,8 @@ namespace Gizmos
 			if (view.frozen) io.MousePos = {-FLT_MAX, -FLT_MAX};
 			// Scene and Game cameras are left-handed but project along -Z. ImGuizmo needs both matrices to use the
 			// same handedness to find the near half of each ring. Negating eye Z in both keeps the same image.
-			auto eye = float4x4(view.camera->frustum.ViewMatrix());
-			auto projection = view.camera->frustum.ProjectionMatrix();
+			float4x4 eye(view.camera->frustum.ViewMatrix());
+			float4x4 projection = view.camera->frustum.ProjectionMatrix();
 			eye.SetRow(2, -eye.Row(2));
 			projection.SetCol(2, -projection.Col(2));
 			eye.Transpose();

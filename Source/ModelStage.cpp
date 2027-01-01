@@ -57,12 +57,6 @@ namespace
 		return found;
 	}
 
-	// The stage supplies the rig. An animator that names its model would read the file again.
-	void DetachAnimators(Json& rows)
-	{
-		ForEachComponent(rows, ANIMATOR, [](Json& component) { component.at("Animator")["model"] = ""; });
-	}
-
 	// Shows a take on the nearest model with the same joints. A model that needs retargeting is second best.
 	void FindMatch(const ModelRequest& request, const Animation::Rig& motion, ModelData& data)
 	{
@@ -195,6 +189,8 @@ void ModelRequest::Prepare(Resource& resource)
 
 void ModelRequest::FindCandidates(const Resource& resource)
 {
+	// Record the candidate set before the job starts, including when it is empty.
+	inputs.AddModels();
 	std::vector<Animation::Performer> performers;
 	std::vector<const ResourceModel*> models;
 	for (const ResourceModel* model : ResourceProperties::Instance()->GetResourcePool<ResourceModel>(RESOURCE_TYPE::MODEL))
@@ -254,14 +250,13 @@ ModelData ModelData::Read(const ModelRequest& request)
 	{
 		data.rows = {};
 		if (!rig.clips.empty()) FindMatch(request, rig, data);
-		data.unmatched = !rig.clips.empty() && data.match.empty();
 	}
 	if (!data.rig) data.rig = std::make_shared<Animation::Rig>(std::move(rig));
-	if (!data.rows.empty()) DetachAnimators(data.rows);
+	if (!data.rows.empty()) AssetPreview::DetachAnimators(data.rows);
 	return data;
 }
 
-ModelStage::ModelStage(ModelData data) : match(std::move(data.match)), unmatched(data.unmatched)
+ModelStage::ModelStage(ModelData data) : match(std::move(data.match))
 {
 	if (data.rows.empty())
 	{
@@ -272,27 +267,15 @@ ModelStage::ModelStage(ModelData data) : match(std::move(data.match)), unmatched
 	}
 	const LentRigs lent(data.rigs);
 	preview = std::make_unique<AssetPreview>(std::move(data.rows));
-	FindActors(preview->Root());
-	for (Actor& actor : actors)
+	for (ComponentAnimator* animator : preview->Animators())
 	{
-		actor.animator->Resolve();
-		if (data.rig)
-		{
-			actor.animator->rig = data.rig;
-			actor.entry = data.clip;
-		}
-		else actor.entry = actor.animator->current;
+		animator->Resolve();
+		if (data.rig) animator->rig = data.rig;
+		actors.push_back({animator, data.rig ? data.clip : animator->current});
 	}
 }
 
 ModelStage::~ModelStage() = default;
-
-void ModelStage::FindActors(GameObject* node)
-{
-	ComponentAnimator* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
-	if (animator && animator->active) actors.push_back({animator});
-	for (GameObject* child : node->children) FindActors(child);
-}
 
 bool ModelStage::Current() const
 {
@@ -412,16 +395,16 @@ ModelStage::Image ModelStage::Draw(const std::string& clip, const std::string& m
 	return {target, size, size, true};
 }
 
-void ModelStage::AddInputs(PreviewInputs& inputs) const
+void ModelStage::AddModelInputs(PreviewInputs& inputs) const
 {
-	// A bare skeleton can still find a model that is imported later.
-	if (unmatched) inputs.AddModels();
-	if (!match.empty())
-	{
-		inputs.AddAsset(match);
-		const ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(match.c_str());
-		if (model) inputs.AddFile(model->GetProjectFile());
-	}
+	if (match.empty()) return;
+	inputs.AddAsset(match);
+	const ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(match.c_str());
+	if (model) inputs.AddFile(model->GetProjectFile());
+}
+
+void ModelStage::AddSurfaceInputs(PreviewInputs& inputs) const
+{
 	if (!preview) return;
 	const std::function<void(GameObject*)> visit = [&](GameObject* node)
 	{

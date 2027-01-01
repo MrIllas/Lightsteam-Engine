@@ -352,9 +352,11 @@ namespace Inspector
 		};
 		// A dropped script file lists only its own classes.
 		const bool dropped = !panel.dropScript.empty();
-		for (const auto& [name, info] : Types().items())
+		const Json& types = Types();
+		for (Json::const_iterator type = types.begin(); type != types.end(); ++type)
 		{
-			const std::string path = info.value("path", "");
+			const std::string& name = type.key();
+			const std::string path = type->value("path", "");
 			if (!dropped || path == panel.dropScript) option(SCRIPT, dropped ? "" : "Scripts", name, path, name);
 		}
 		if (dropped) return entries;

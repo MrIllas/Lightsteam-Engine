@@ -20,18 +20,6 @@ namespace
 {
 	constexpr float ghostGap = .1f;
 
-	// The stage supplies the clips. An animator that names its model would read the file again.
-	void DetachAnimators(Json& rows)
-	{
-		for (Json& row : rows)
-		{
-			for (Json& component : row.at("Components"))
-			{
-				if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
-			}
-		}
-	}
-
 	float DistanceToLine(float2 point, float2 from, float2 to)
 	{
 		const float2 line = to - from;
@@ -102,7 +90,6 @@ void ClipPreview::Reload()
 
 void ClipPreview::Clear()
 {
-	animators.clear();
 	stage.reset();
 	shown.reset();
 	model.reset();
@@ -117,13 +104,12 @@ bool ClipPreview::Outdated() const
 
 void ClipPreview::LoadStage()
 {
-	animators.clear();
 	stage.reset();
 	shown.reset();
 	meshSpot = {};
 	if (!model) return;
 	Json rows = model->rows;
-	DetachAnimators(rows);
+	AssetPreview::DetachAnimators(rows);
 	stage = std::make_unique<AssetPreview>(std::move(rows));
 	if (stage->Empty())
 	{
@@ -134,19 +120,11 @@ void ClipPreview::LoadStage()
 	shown->bones = meshSpot.source.bones = model->rig.bones;
 	shown->skins = model->rig.skins;
 	if (!ownClip) Animation::Retarget(spot.source, meshSpot.source, Json::object());
-	FindAnimators(stage->Root());
-	for (ComponentAnimator* animator : animators)
+	for (ComponentAnimator* animator : stage->Animators())
 	{
 		animator->Resolve();
 		animator->rig = shown;
 	}
-}
-
-void ClipPreview::FindAnimators(GameObject* node)
-{
-	ComponentAnimator* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
-	if (animator && animator->active) animators.push_back(animator);
-	for (GameObject* child : node->children) FindAnimators(child);
 }
 
 void ClipPreview::SetClip(const Animation::Clip& clip, float newOffset)
@@ -190,7 +168,7 @@ void ClipPreview::PoseMesh()
 	float4x4 correction = float4x4::identity;
 	if (options.inPlace) correction = (ownClip ? spot : meshSpot).At(cursor + offset);
 	const std::string clip = shown->clips.empty() ? std::string() : shown->clips.front().name;
-	for (ComponentAnimator* animator : animators)
+	for (ComponentAnimator* animator : stage->Animators())
 	{
 		if (!clip.empty() && animator->current != clip) animator->Play(clip, 0, true);
 		animator->Seek(cursor);
@@ -203,8 +181,8 @@ void ClipPreview::PoseMesh()
 
 float4x4 ClipPreview::Space() const
 {
-	if (animators.empty()) return float4x4::identity;
-	return animators.front()->owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix().Transposed();
+	if (!stage || stage->Animators().empty()) return float4x4::identity;
+	return stage->Animators().front()->owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix().Transposed();
 }
 
 #pragma endregion

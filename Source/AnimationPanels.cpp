@@ -274,6 +274,7 @@ void AnimationEditor::DrawTimeline()
 	const ClipTimeline::Result result = timeline.Draw({room.x, std::max(1.f, room.y - footer)}, view);
 	if (const ClipTrack* chosen = result.chosen)
 	{
+		Inspector::ObjectPicker::Instance().Accept();
 		// The names stay valid only until the tracks are read again.
 		const std::string track = chosen->name;
 		if (chosen->kind == Kind::Bone) ChooseBone(track);
@@ -503,6 +504,9 @@ void AnimationEditor::DrawEvent(const ClipKey& key)
 {
 	ImGui::SeparatorText("Event");
 	if (key.event < 0 || key.event >= int(events.size())) return;
+	const Inspector::ObjectPicker::Subject subject(open.Key());
+	ImGui::PushID(character.c_str());
+	ImGui::PushID(key.event);
 	const Json before = events.at(key.event);
 	Json event = before;
 	const float length = take.clips.front().length;
@@ -516,8 +520,18 @@ void AnimationEditor::DrawEvent(const ClipKey& key)
 	if (end <= time) event.erase("end");
 	else if (ended) event["end"] = end;
 	Text(event, "data", "Payload");
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	picker.Watch();
 	Binding(event, "audio", "Audio", "ContentBrowserItem");
 	Binding(event, "prefab", "Spawn prefab", "ContentBrowserItem");
+	// A first preview of an imported event creates an override, even if Escape restores its value.
+	Json sourceEvent;
+	if (picker.Opened())
+	{
+		const Json edit = Edit();
+		if (!edit.contains("events")) sourceEvent = edit.is_null();
+	}
+	const bool restoreSource = picker.Restore(sourceEvent);
 	int burst = event.value("burst", 0);
 	if (ImGui::DragInt("Particles", &burst, 1, 0, 4096, "%d", ImGuiSliderFlags_AlwaysClamp)) event["burst"] = burst;
 	if (event != before)
@@ -525,11 +539,14 @@ void AnimationEditor::DrawEvent(const ClipKey& key)
 		Change([&](ClipEditor& editor)
 		{
 			if (Json* row = editor.Find(key)) *row = event;
+			if (restoreSource) editor.RestoreSourceEvents(sourceEvent.get<bool>());
 		});
 		timeline.selected = {{Kind::Event, "", event.at("time"), key.event}};
 	}
 	if (ImGui::Button("Remove event")) DeleteKeys();
 	ImGui::EndDisabled();
+	ImGui::PopID();
+	ImGui::PopID();
 }
 
 #pragma endregion
@@ -539,8 +556,13 @@ void AnimationEditor::DrawEvent(const ClipKey& key)
 void AnimationEditor::DrawClips()
 {
 	if (!message.empty() && !HasClip()) ImGui::TextWrapped("%s", message.c_str());
+	const Animation::Rig* skeleton = HasClip() ? &source : nullptr;
+	if (!skeleton && model) skeleton = &model->rig;
+	if (skeleton && skeleton->bones.empty()) skeleton = nullptr;
+	ImGui::BeginDisabled(!skeleton);
 	if (ImGui::Button("New clip")) ImGui::OpenPopup("##NewClip");
-	DrawNewClip();
+	ImGui::EndDisabled();
+	DrawNewClip(skeleton);
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	ImGui::SearchField("##ClipFilter", &clipFilter);
@@ -565,14 +587,24 @@ void AnimationEditor::DrawClips()
 			ImGui::PopID();
 		}
 		const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, chosen, &ClipSource::Key);
-		if (!chosen.empty() && found != clips.end()) Select(ClipSource(*found));
+		if (!chosen.empty() && found != clips.end())
+		{
+			Inspector::ObjectPicker::Instance().Accept();
+			Select(ClipSource(*found));
+		}
 	}
 	ImGui::EndChild();
 }
 
-void AnimationEditor::DrawNewClip()
+void AnimationEditor::DrawNewClip(const Animation::Rig* skeleton)
 {
 	if (!ImGui::BeginPopup("##NewClip")) return;
+	if (!skeleton)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	const bool entered = ImGui::InputTextWithHint("##Name", "Clip name", &newName, ImGuiInputTextFlags_EnterReturnsTrue);
 	std::string folder = Folder();
@@ -582,7 +614,7 @@ void AnimationEditor::DrawNewClip()
 	if (ImGui::Button("Create") || (entered && !newName.empty()))
 	{
 		Animation::Rig clip;
-		clip.bones = HasClip() ? source.bones : model->rig.bones;
+		clip.bones = skeleton->bones;
 		clip.clips.push_back({newName, 1.f});
 		clip.clips.front().framesPerSecond = fps;
 		Create(folder, newName, std::move(clip));

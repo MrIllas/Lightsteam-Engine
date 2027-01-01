@@ -96,7 +96,9 @@ static void EditField(const PostField& field, Json& value, float& column)
 	else if (texture)
 	{
 		std::string id = value.get<std::string>();
-		if (Inspector::AssetField("##Texture", id, RESOURCE_TYPE::TEXTURE)) value = id;
+		Inspector::FieldOptions options;
+		options.filter = [](Resource& resource) { return resource.GetType() == RESOURCE_TYPE::TEXTURE; };
+		if (Inspector::AssetField("##Texture", id, RESOURCE_TYPE::TEXTURE, false, options)) value = id;
 	}
 	else if (palette) EditPalette(value);
 	else if (field.swatch)
@@ -135,7 +137,7 @@ void PostProcessingEditor::Draw(CameraAsset& asset, MaterialEditor& materials, f
 	{
 		available.clear();
 		for (ResourceMaterial* material : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
-			if (CameraAsset::IsEffect(material->GetUUID())) available.emplace_back(material->GetUUID(), material->GetName());
+			if (CameraAsset::IsEffect(material->GetShader())) available.emplace_back(material->GetUUID(), material->GetName());
 	}
 	addMenu.Draw([this, &data] { return Addable(data); });
 	if (data.at("effects").empty() && data.at("materials").empty())

@@ -76,28 +76,32 @@ ModelPreviews::Image ModelPreviews::Find(Resource& resource, const std::string& 
 {
 	const std::string key = Key(resource.GetUUID(), clip, mesh);
 	Entry& entry = entries[key];
+	// The Library and picker can request the same image at different sizes.
+	const int size = Resolution(displaySize);
+	entry.size = entry.frame == frame ? std::max(entry.size, size) : size;
 	entry.frame = frame;
 	if (entry.asset.empty())
 	{
 		entry.asset = resource.GetUUID();
 		entry.clip = clip;
 		entry.mesh = mesh;
+		entry.requested = true;
 	}
 	if (!GameTime::IsStopped()) return entry.image;
 
 	const double now = ImGui::GetTime();
-	const int size = Resolution(displaySize);
-	if (entry.size != size)
-	{
-		entry.size = size;
-		entry.requested = true;
-	}
-	else if (now >= entry.nextCheck && checks < checksPerFrame)
+	if (!entry.requested && now >= entry.nextCheck && checks < checksPerFrame)
 	{
 		// The old picture stays until the new one is ready.
 		++checks;
 		entry.nextCheck = now + checkInterval;
-		if (entry.inputs.Changed()) entry.requested = true;
+		if (entry.inputs.Changed())
+		{
+			// Material changes only need a redraw. Changed source data needs a new stage.
+			entry.requested = true;
+			const Stages::iterator stage = stages.find(entry.asset);
+			if (stage != stages.end() && stage->second.inputs.Changed()) stages.erase(stage);
+		}
 	}
 	if (hovered && entry.length > 0)
 	{
@@ -153,7 +157,7 @@ std::vector<std::string> ModelPreviews::Clips(const Resource& model) const
 
 bool ModelPreviews::Wanted(const Entry& entry) const
 {
-	return entry.requested && entry.frame == frame;
+	return entry.frame == frame && (entry.requested || (entry.image.handle && entry.size != entry.image.width));
 }
 
 ModelStage* ModelPreviews::Ready(const std::string& asset)
@@ -204,7 +208,7 @@ void ModelPreviews::FinishLoads()
 	try
 	{
 		ModelData data = load.job.Get();
-		if (load.asset.empty()) return;
+		if (load.asset.empty() || load.inputs.Changed()) return;
 		for (const ModelJoints::value_type& names : data.joints) joints[names.first] = names.second;
 		if (clips[load.asset] != data.clips)
 		{
@@ -212,8 +216,9 @@ void ModelPreviews::FinishLoads()
 			++clipVersion;
 		}
 		Stage stage;
-		stage.inputs = std::move(load.inputs);
 		stage.model = std::make_unique<ModelStage>(std::move(data));
+		stage.model->AddModelInputs(load.inputs);
+		stage.inputs = std::move(load.inputs);
 		stage.lastUse = ImGui::GetTime();
 		stages[load.asset] = std::move(stage);
 	}
@@ -232,7 +237,7 @@ void ModelPreviews::Fail(const std::string& asset, const PreviewInputs& inputs)
 	for (Entries::value_type& item : entries)
 	{
 		Entry& entry = item.second;
-		if (entry.asset != asset || !entry.requested) continue;
+		if (entry.asset != asset || (!entry.requested && !Wanted(entry))) continue;
 		Replace(entry, {});
 		entry.length = 0;
 		entry.inputs = inputs;
@@ -269,7 +274,7 @@ void ModelPreviews::DrawRequested()
 			// An empty model or prefab keeps its icon.
 			entry.length = 0;
 		}
-		stage->AddInputs(inputs);
+		stage->AddSurfaceInputs(inputs);
 		Replace(entry, image);
 		entry.inputs = std::move(inputs);
 	}

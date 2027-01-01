@@ -299,12 +299,13 @@ bool ModuleEditor::Start()
 	eProps->openClip = [this](const std::string& asset, const std::string& clip, GameObject* character)
 	{
 		if (wasPlaying) return;
-		if (animation->Show(asset, clip))
+		const std::string id = character ? character->uuid : std::string();
+		if (animation->Show(asset, clip, id))
 		{
 			OpenPanel(*animation);
 			return;
 		}
-		animation->Settle([this, asset, clip, id = character ? character->uuid : std::string()]
+		animation->Settle([this, asset, clip, id]
 		{
 			if (animation->Open(asset, clip, id)) OpenPanel(*animation);
 		});
@@ -500,6 +501,7 @@ void ModuleEditor::DrawEditorGui()
 	eProps->newScript.Update(*app->scene);
 	history->PollEmber();
 	SyncPlayback();
+	tabs.UpdateFocus(wasPlaying);
 	Shortcuts();
 	// Checked a frame later, so a panel opened from the menu keeps the focus.
 	if (ImGui::TookFocus("##MainMenuBar")) focusView = true;
@@ -517,7 +519,7 @@ void ModuleEditor::DrawEditorGui()
 	if (!Scripts::gameFocused && !SceneInputBlocked())
 	{
 		// A browser has no undo stack. Do not undo a Scene edit from the Vault.
-		PanelEditor* focused = wasPlaying ? nullptr : tabs.Focused();
+		PanelEditor* focused = tabs.Focused();
 		if (!focused) history->Shortcuts();
 		else if (AssetEditor* editor = dynamic_cast<AssetEditor*>(focused)) editor->Shortcuts();
 		projectSettings->Shortcuts();
@@ -558,11 +560,10 @@ void ModuleEditor::BeginRender()
 	workspace.BeforeFrame();
 	if (layouts.Pending())
 	{
-		WindowCodeEditor* code = eProps->codeEditor;
 		tabs.Show(nullptr);
 		workspace.SetCovered(false, maximizer);
 		workspace.ForgetHidden();
-		layouts.Apply(windows, maximizer, code->Dirty() ? code : nullptr);
+		layouts.Apply(windows, maximizer);
 	}
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
@@ -624,7 +625,7 @@ void ModuleEditor::MainMenuBar()
 			ImGui::EndMenu();
 		}
 
-		history->Menu(wasPlaying ? nullptr : tabs.Front());
+		history->Menu(tabs.Focused());
 		auto item = [this](const char* title)
 		{
 			Window* window = PanelByTitle(title);
@@ -1153,7 +1154,7 @@ void ModuleEditor::UpdateWindows()
 
 	for (Window* panel : windows)
 	{
-		if (panel == sceneView || panel == gameView || panel == drawer || panel == ember || !panel->enabled) continue;
+		if (panel == drawer || panel == ember || !panel->enabled) continue;
 		if (panel->Backdrop() || (wasPlaying && dynamic_cast<PanelEditor*>(panel))) continue;
 		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(panel))
 		{

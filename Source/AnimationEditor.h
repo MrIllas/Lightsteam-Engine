@@ -29,7 +29,7 @@ public:
 	// The character is the ID of the scene object that the clip was opened from, or empty.
 	bool Open(const std::string& asset, const std::string& clip, const std::string& character);
 	// Switches to another clip of the open character. Returns false when it does not have the clip.
-	bool Show(const std::string& asset, const std::string& clip);
+	bool Show(const std::string& asset, const std::string& clip, const std::string& character);
 	// Shows a file in the Library.
 	std::function<void(const std::string& path)> revealAsset;
 
@@ -45,7 +45,7 @@ private:
 	void Keys() override;
 	void Write() override;
 	void DocumentChanged() override;
-	bool Changing() const override { return preview.Dragging(); }
+	bool Changing() const override;
 
 	// Assets, in AnimationEditor.cpp. The document holds the edits by clip key. Clips that are not in it
 	// still have the edits that they were opened with.
@@ -103,7 +103,7 @@ private:
 	void DrawKeySettings();
 	void DrawEvent(const ClipKey& key);
 	void DrawClips();
-	void DrawNewClip();
+	void DrawNewClip(const Animation::Rig* skeleton);
 	bool DrawMessage() const;
 
 	ModuleResources& resources;

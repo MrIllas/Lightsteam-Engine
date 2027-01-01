@@ -119,7 +119,7 @@ bool EditorLayouts::Pending() const
 	return pending.has_value();
 }
 
-void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer, const Window* keepOpen)
+void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer)
 {
 	if (!pending) return;
 	try
@@ -146,7 +146,7 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 		for (Window* window : windows)
 		{
 			if (window->Backdrop()) continue;
-			window->enabled = window == keepOpen || window->Unsaved() || layout.panels.contains(window->name);
+			window->enabled = window->Unsaved() || layout.panels.contains(window->name);
 			window->keepFocus = window->enabled;
 		}
 		ImGui::MarkIniSettingsDirty();

@@ -18,11 +18,6 @@ namespace
 		return ImHashStr("Editor/Panels");
 	}
 
-	bool Backdrop(const Window& panel)
-	{
-		return panel.name == "Scene" || panel.name == "Game" || panel.Backdrop();
-	}
-
 	// Library and Ember Chat stay with the user in every view.
 	bool Drawer(const std::string& name)
 	{
@@ -31,7 +26,7 @@ namespace
 
 	ImGuiWindow* FloatingRoot(const Window& panel)
 	{
-		if (!panel.enabled || Backdrop(panel) || Drawer(panel.name) || EditorWorkspace::Docked(panel)) return nullptr;
+		if (!panel.enabled || panel.Backdrop() || Drawer(panel.name) || EditorWorkspace::Docked(panel)) return nullptr;
 		ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str());
 		return window && window->WasActive ? window->RootWindowDockTree : nullptr;
 	}
@@ -51,7 +46,7 @@ EditorWorkspace::Panels EditorWorkspace::Visible() const
 	Panels result;
 	for (const Window* window : windows)
 	{
-		if (!Backdrop(*window) && (window->enabled || window->hidden)) result.insert(window->name);
+		if (!window->Backdrop() && (window->enabled || window->hidden)) result.insert(window->name);
 	}
 	return result;
 }
@@ -60,7 +55,7 @@ void EditorWorkspace::Apply(const Panels& panels)
 {
 	for (Window* window : windows)
 	{
-		if (Backdrop(*window)) continue;
+		if (window->Backdrop()) continue;
 		window->enabled = panels.contains(window->name);
 		window->keepFocus = window->enabled;
 	}
@@ -70,6 +65,8 @@ void EditorWorkspace::ForgetHidden()
 {
 	if (playing) playTools.clear();
 	else hidden.clear();
+	behind.clear();
+	hiddenBehind.clear();
 }
 
 void EditorWorkspace::Start()

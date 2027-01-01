@@ -97,16 +97,19 @@ void AddMenu::Draw(const std::function<Entries()>& collect)
 		resetScroll = true;
 	}
 
-	const Entry* chosen = nullptr;
+	const bool navigate = !form && !appearing;
+	const bool back = navigate && wasEmpty && search.empty() && !page.empty() &&
+		(ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false));
+	if (back) Back();
+
+	const std::string path = page;
+	std::vector<Row> rows;
+	if (!form || !search.empty()) rows = search.empty() ? Rows(entries, page) : Matches(entries);
 	// The key that opened the menu must not also choose its first entry.
-	if (!form && !appearing)
-	{
-		const bool canReturn = wasEmpty && search.empty() && !page.empty();
-		if (canReturn && (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))) Back();
-		else chosen = Navigate(search.empty() ? Rows(entries, page) : Matches(entries));
-	}
+	const Entry* chosen = navigate && !back ? Navigate(rows) : nullptr;
+	if (page != path) rows = Rows(entries, page);
 	bool finished = false;
-	const Entry* clicked = DrawPages(entries, finished);
+	const Entry* clicked = DrawPages(entries, rows, finished);
 	if (clicked) chosen = clicked;
 	if (chosen || finished || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
@@ -216,7 +219,7 @@ void AddMenu::Back()
 	slide = 0;
 }
 
-const AddMenu::Entry* AddMenu::DrawPages(const Entries& entries, bool& finished)
+const AddMenu::Entry* AddMenu::DrawPages(const Entries& entries, const std::vector<Row>& rows, bool& finished)
 {
 	const Entry* chosen = nullptr;
 	constexpr ImGuiWindowFlags fixed = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -252,7 +255,7 @@ const AddMenu::Entry* AddMenu::DrawPages(const Entries& entries, bool& finished)
 			ImGui::Spacing();
 			finished = form->form(query, std::exchange(openingForm, false));
 		}
-		else chosen = DrawRows(searching ? Matches(entries) : Rows(entries, path), true);
+		else chosen = DrawRows(rows, true);
 	}
 	ImGui::EndChild();
 	ImGui::EndChild();

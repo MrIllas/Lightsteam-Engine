@@ -8,6 +8,7 @@
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
+#include "ObjectPicker.h"
 #include "ResourceAnimation.h"
 #include "ResourceModel.h"
 #include "ScriptRuntime.h"
@@ -134,9 +135,9 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 	return true;
 }
 
-bool AnimationEditor::Show(const std::string& asset, const std::string& clip)
+bool AnimationEditor::Show(const std::string& asset, const std::string& clip, const std::string& newCharacter)
 {
-	if (!enabled) return false;
+	if (!enabled || character != newCharacter) return false;
 	const std::vector<ClipSource>::const_iterator found = std::ranges::find_if(clips, [&](const ClipSource& candidate)
 	{
 		return candidate.asset == asset && (clip.empty() || candidate.name == clip);
@@ -294,13 +295,11 @@ void AnimationEditor::ListClips()
 		for (const Animation::Clip& clip : model->rig.clips) add({model->id, clip.name, false});
 	}
 	const ComponentAnimator* animator = Character();
-	if (animator && animator->settings.contains("clips"))
+	if (animator)
 	{
-		for (const Json& link : animator->settings.at("clips"))
+		for (const ComponentAnimator::LinkedClip& link : animator->LinkedClips())
 		{
-			ResourceAnimation* resource = Find<ResourceAnimation>(link);
-			const std::shared_ptr<const Animation::Rig> clipRig = resource ? resource->Take() : nullptr;
-			if (clipRig) add({resource->GetUUID(), clipRig->clips.front().name, true});
+			add({link.asset, link.take->clips.front().name, true});
 		}
 	}
 	if (HasClip() && open.file) add(open);
@@ -422,6 +421,12 @@ void AnimationEditor::Reimport()
 #pragma endregion
 
 #pragma region Document
+
+bool AnimationEditor::Changing() const
+{
+	const bool event = timeline.selected.size() == 1 && timeline.selected.begin()->kind == Kind::Event;
+	return preview.Dragging() || (event && Inspector::ObjectPicker::Instance().Trying());
+}
 
 AssetEditor::Json AnimationEditor::Edit() const
 {
@@ -630,6 +635,7 @@ void AnimationEditor::Key()
 
 void AnimationEditor::AddEvent()
 {
+	Inspector::ObjectPicker::Instance().Accept();
 	const float time = timeline.time;
 	Change([&](ClipEditor& editor) { timeline.selected = {editor.AddEvent(time, "Event")}; });
 }
@@ -637,6 +643,7 @@ void AnimationEditor::AddEvent()
 void AnimationEditor::DeleteKeys()
 {
 	if (timeline.selected.empty()) return;
+	Inspector::ObjectPicker::Instance().Accept();
 	Change([this](ClipEditor& editor) { editor.Remove(timeline.selected); });
 	if (CanEdit()) timeline.selected.clear();
 }
@@ -651,6 +658,7 @@ void AnimationEditor::CopyKeys()
 void AnimationEditor::PasteKeys()
 {
 	if (copied.is_null()) return;
+	Inspector::ObjectPicker::Instance().Accept();
 	const float time = timeline.time;
 	Change([&](ClipEditor& editor) { timeline.selected = editor.Paste(copied, time); });
 }

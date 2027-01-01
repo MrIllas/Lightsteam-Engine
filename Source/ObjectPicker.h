@@ -115,8 +115,8 @@ namespace Inspector
 		void Choose(const PickerItem& item);
 		void DrawSearch();
 		void DrawFooter();
-		void DrawResults();
-		void DrawTile(int index);
+		bool DrawResults();
+		bool DrawTile(int index);
 		void DrawPicture(const PickerItem& item, ImVec2 position, bool hovered) const;
 		int SelectedIndex() const;
 		bool MoveSelection();

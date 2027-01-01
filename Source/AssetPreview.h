@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 
+class ComponentAnimator;
 class GameObject;
 class Resource;
 class Material;
@@ -36,6 +37,8 @@ public:
 	Graphics::Handle Thumbnail(const std::shared_ptr<Material>& material, int resolution);
 
 	GameObject* Root() const { return root.get(); }
+	static void DetachAnimators(nlohmann::ordered_json& rows);
+	const std::vector<ComponentAnimator*>& Animators() const { return animators; }
 	// Reads the objects again after a new pose.
 	void Refresh();
 	// A mesh ID limits both to the first object that draws this mesh.
@@ -46,10 +49,11 @@ public:
 private:
 	void Build(nlohmann::ordered_json rows);
 	void Prepare();
-	void CollectMeshes(GameObject* node);
+	void CollectComponents(GameObject* node);
 	std::vector<size_t> Drawn(const std::string& mesh) const;
 
 	std::unique_ptr<GameObject> root;
+	std::vector<ComponentAnimator*> animators;
 	std::map<ComponentMeshRenderer*, std::pair<std::string, uint64_t>> meshes;
 	ComponentMeshRenderer* materialRenderer = nullptr;
 	Camera camera;

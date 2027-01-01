@@ -88,6 +88,7 @@
     <ClCompile Include="LSUUID.cpp" />
     <ClCompile Include="JsonUtils.cpp" />
     <ClCompile Include="ProjectFolder.cpp" />
+    <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="ImGuiUtilities.cpp" />
     <ClCompile Include="EditorLogo.cpp" />
     <ClCompile Include="NativeWindow\WindowPlacement.cpp" />
@@ -198,7 +199,6 @@
     <ClInclude Include="ComponentAnimator.h" />
     <ClCompile Include="Animation.cpp" />
     <ClCompile Include="AnimatorGraph.cpp" />
-    <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="AnimationAssets.cpp" />
     <ClCompile Include="AnimationEdit.cpp" />
     <ClCompile Include="AnimationValidation.cpp" />
@@ -437,6 +437,7 @@
     <ClInclude Include="External\PugiXml\src\pugiconfig.hpp" />
     <ClInclude Include="External\PugiXml\src\pugixml.hpp" />
     <ClInclude Include="FrameBuffer.h" />
+    <ClInclude Include="NumberField.h" />
     <ClInclude Include="ImGuiUtilities.h" />
     <ClInclude Include="List.h" />
     <ClInclude Include="MemLeaks.h" />

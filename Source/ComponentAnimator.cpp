@@ -107,6 +107,7 @@ void ComponentAnimator::Load()
 	started = true;
 	linkLookup = Resource::Changes();
 	linkStamp = LinkStamp();
+	const std::vector<LinkedClip> clips = LinkedClips();
 	if (model.empty())
 	{
 		if (settings.contains("skeleton"))
@@ -116,24 +117,24 @@ void ComponentAnimator::Load()
 		else
 		{
 			// Without a model or a skeleton, the first clip supplies the bones.
-			const std::vector<std::shared_ptr<const Animation::Rig>> clips = LinkedClips();
 			if (clips.empty()) return;
 			std::shared_ptr<Animation::Rig> skeleton = std::make_shared<Animation::Rig>();
-			skeleton->bones = clips.front()->bones;
+			skeleton->bones = clips.front().take->bones;
 			rig = std::move(skeleton);
 		}
 	}
 	else
 	{
-		auto* resource = ResourceProperties::Instance()->Find<ResourceModel>(model.c_str());
+		ResourceModel* resource = ResourceProperties::Instance()->Find<ResourceModel>(model.c_str());
 		if (!resource) return;
 		rejected = resource->GetProjectFile();
 		rig = resource->AnimationRig();
 	}
 	if (!rig) return;
-	AddClips();
+	AddClips(clips);
 	sampledBones = rig->bones.size();
-	for (auto& [name, value] : settings.at("parameters").items()) SetParameter(name, value);
+	const Json& values = settings.at("parameters");
+	for (Json::const_iterator value = values.begin(); value != values.end(); ++value) SetParameter(value.key(), *value);
 	speed = settings.at("speed");
 	current = EntryClip(settings.at("clip"));
 	loop = settings.at("loop");

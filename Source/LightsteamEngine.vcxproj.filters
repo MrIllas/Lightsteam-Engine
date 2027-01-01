@@ -64,9 +64,6 @@
     <ClInclude Include="ObjectPicker.h">
       <Filter>Header</Filter>
     </ClInclude>
-    <ClInclude Include="NumberField.h">
-      <Filter>Header</Filter>
-    </ClInclude>
     <ClInclude Include="TileHover.h">
       <Filter>Header</Filter>
     </ClInclude>

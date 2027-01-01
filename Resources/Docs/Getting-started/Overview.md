@@ -70,7 +70,7 @@ Panels such as the Inspector, the Hierarchy and Lighting float over the **Scene*
 
 The Scene always stays in the middle and cannot be moved or covered by a docked panel. It resizes to fill the space that is left, and so do the [Game](../Editor/Game.md) and editors such as [Animation](../Editor/Animation.md). Drag the line between two panels to resize them. Drag a tab away to make its panel float again.
 
-To add a panel without dragging, press **+** after the last tab of a tab bar. Search the list or pick a panel, and it opens there as a tab. A panel that is already open moves there. Inside an editor such as [Animation](../Editor/Animation.md), the list only has the panels of that editor.
+To add a panel without dragging, press **+** after the last tab of a tab bar. Search the list or pick a closed panel to open it there as a tab. To move an open panel, drag its tab. Inside an editor such as [Animation](../Editor/Animation.md), the list only has the panels of that editor.
 
 A closed panel keeps its place for the next time you open it. A docked [Inspector](../Editor/Inspector.md) stays open when nothing is selected.
 

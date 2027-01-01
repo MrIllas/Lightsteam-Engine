@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetVault.h"
+#include <functional>
 
 namespace AssetVault
 {
@@ -8,6 +9,7 @@ namespace AssetVault
 
 	Json ReadSidecar(const fs::path& source);
 	Paths ResourceIds(const Json& meta);
+	void ClipReferences(Json& edits, const std::function<void(std::string&)>& visit);
 	Json ProjectSettings(const std::string& path, const Json& meta);
 	Json VaultSettings(const std::string& path, const Json& record);
 	void SaveSettings(Json& record, const Json& settings);

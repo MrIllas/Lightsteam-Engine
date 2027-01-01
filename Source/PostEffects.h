@@ -47,7 +47,6 @@ struct PostEffect
 	// Turns the effect on with a moderate look. A new effect starts with these values.
 	void (*start)(PostSettings& settings);
 
-	const PostField* Find(std::string_view key) const;
 	bool Polyx() const;
 };
 

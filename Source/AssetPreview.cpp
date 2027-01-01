@@ -1,4 +1,5 @@
 #include "AssetPreview.h"
+#include "ComponentAnimator.h"
 #include "ComponentMeshRenderer.h"
 #include "GameConfig.h"
 #include "GameObject.h"
@@ -72,6 +73,18 @@ AssetPreview::AssetPreview(Resource& source)
 	Prepare();
 }
 
+// A preview supplying its own rig must not load it again during instantiation.
+void AssetPreview::DetachAnimators(Json& rows)
+{
+	for (Json& row : rows)
+	{
+		for (Json& component : row.at("Components"))
+		{
+			if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
+		}
+	}
+}
+
 void AssetPreview::Build(Json rows)
 {
 	for (Json& row : rows)
@@ -90,7 +103,7 @@ void AssetPreview::Prepare()
 {
 	camera.frustum.positiveZ = true;
 	if (!root) throw std::runtime_error("No preview geometry");
-	CollectMeshes(root.get());
+	CollectComponents(root.get());
 	Refresh();
 	if (!Empty())
 	{
@@ -118,8 +131,10 @@ void AssetPreview::Refresh()
 	scene.lights.push_back({{0, 0, 0, 0}, {.7f, -.1f, .7f, 0}, {.47f, .54f, .65f, 0}, {}});
 }
 
-void AssetPreview::CollectMeshes(GameObject* node)
+void AssetPreview::CollectComponents(GameObject* node)
 {
+	ComponentAnimator* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
+	if (animator && animator->active) animators.push_back(animator);
 	ComponentMeshRenderer* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 	if (renderer && renderer->Resource())
 	{
@@ -131,7 +146,7 @@ void AssetPreview::CollectMeshes(GameObject* node)
 			faces += resource->meshRenderer->mesh.numFaces;
 		}
 	}
-	for (GameObject* child : node->children) CollectMeshes(child);
+	for (GameObject* child : node->children) CollectComponents(child);
 }
 
 AssetPreview::~AssetPreview()

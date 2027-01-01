@@ -1,5 +1,6 @@
 #include "CommandPalette.h"
 
+#include "AssetEditor.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -54,9 +55,21 @@ void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 
 	std::string blocked = available;
 	if (blocked.empty() && !history->CanEdit()) blocked = "Wait for project history to be ready";
+	PanelEditor* focused = editor.tabs.Focused();
+	AssetEditor* asset = dynamic_cast<AssetEditor*>(focused);
 	for (bool redo : {false, true})
 	{
 		std::string label = redo ? "Redo" : "Undo";
+		if (focused)
+		{
+			if (!asset) break;
+			commands.push_back({label, asset->name, [asset, redo]
+			{
+				if (redo) asset->Redo();
+				else asset->Undo();
+			}, redo ? "Ctrl+Y" : "Ctrl+Z", asset->CanUndo(redo) ? "" : "Nothing to " + label});
+			continue;
+		}
 		const ProjectHistory::Json* group = history->Next(0, redo);
 		std::string reason = blocked;
 		if (group) label += " " + group->value("label", "");
@@ -157,7 +170,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	{
 		ScriptUI::SetControl(paused ? Control::Resume : Control::Pause);
 	}, "F6", stopped ? "Start Play first" : ""});
-	commands.push_back({"Tick", "Play", [] { ScriptUI::SetControl(Control::Tick); },
+	commands.push_back({"Step Frame", "Play", [] { ScriptUI::SetControl(Control::Tick); },
 		"F7", paused ? "" : "Pause Play first", "step frame"});
 
 	commands.push_back({editor.inspecting ? "Return to Game" : "Inspect Scene", "Play", [&editor] { editor.SwitchCamera(); },

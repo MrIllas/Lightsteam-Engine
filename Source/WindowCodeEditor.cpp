@@ -1,6 +1,8 @@
 #include "ModuleUI.h"
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "ClipSource.h"
+#include "ResourceAnimation.h"
 #include "JsonDocument.h"
 #include "ModuleEditor.h"
 #include "LibraryFiles.h"
@@ -154,7 +156,6 @@ WindowCodeEditor::Tab::Tab(Kind kind) : kind(kind)
 
 void WindowCodeEditor::Start()
 {
-	app.canQuit = [] { return CodeEditor().RequestExit(); };
 	Project& p = GetProject();
 	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication && !p.Contained())
 	{
@@ -620,6 +621,12 @@ bool WindowCodeEditor::Save(const std::string& path)
 					throw std::runtime_error(error);
 			}
 			GameFiles::Replace(file, text);
+			if (ResourceAnimation::IsClipFile(path))
+			{
+				ProjectFolder* folder = LibraryFiles::FindFolder(Projects::Utf8(file.parent_path()));
+				const ProjectItem* item = folder ? folder->GetFile(path) : nullptr;
+				if (item) ClipAssets::Saved(item->resUuid);
+			}
 			if (!_wcsicmp(file.extension().c_str(), L".uianim"))
 			{
 				for (const std::pair<const std::string, Resource*>& entry : ResourceProperties::Instance()->resources)

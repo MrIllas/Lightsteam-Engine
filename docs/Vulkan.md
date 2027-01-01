@@ -48,7 +48,7 @@ Keep pipeline-specific draw code, shader sources, and settings under its folder 
 
 Each camera owns its histories. Only Polyx uses the [texel probe and eye capture](../Source/Pipelines/Polyx/GraphicsProbe.inl). The editor preserves Polyx camera and mesh settings across project pipeline changes. Rasterized and Ray-tracing exports omit those fields, the capture passes and the private `Lightsteam/TexelSplat` shader. Material authors can use their regular forward shaders in all three pipelines.
 
-The editor compiles shared material programs. During export, `ShaderCompiler::CompileForPlayer` specializes both built-ins and project shaders for the destination pipeline. Each target has its own cache key. Only Ray-tracing samples the [ray result buffer](../Source/Pipelines/RayTracing/ShaderRays.h) and only Polyx compiles [wall reveal](../Source/Pipelines/Polyx/ShaderReveal.h) into generated surface passes. The view and object buffer layouts stay the same for every pipeline.
+The editor compiles shared material programs. During export, `ShaderCompiler::CompileForPlayer` specializes both built-ins and project shaders for the destination pipeline. Each target has its own cache key. Only Ray-tracing samples the [ray result buffer](../Resources/Packages/Rendering/RayTracing/Rays.hlsl) and only Polyx compiles [wall reveal](../Resources/Packages/Rendering/Polyx/WallReveal.hlsl) into generated surface passes. The view and object buffer layouts stay the same for every pipeline.
 
 A camera that cannot share its depth or destination with a stack can use a native-resolution grid. The view stays in the project pipeline. C# reports the constraint through `Camera.StandardStackFallback`.
 

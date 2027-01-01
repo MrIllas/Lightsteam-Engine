@@ -49,7 +49,7 @@ private:
 	const Entry* Navigate(const std::vector<Row>& rows);
 	const Entry* Activate(const Row& row);
 	void Back();
-	const Entry* DrawPages(const Entries& entries, bool& finished);
+	const Entry* DrawPages(const Entries& entries, const std::vector<Row>& rows, bool& finished);
 	// The name of the open category. A click returns to the page before it.
 	void DrawBackButton(const std::string& name);
 	const Entry* DrawRows(const std::vector<Row>& rows, bool current);

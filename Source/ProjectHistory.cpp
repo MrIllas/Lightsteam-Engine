@@ -1418,12 +1418,12 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 
 void ProjectHistory::SetDraft(const std::string& path, const Json& value)
 {
-	Local(path);
-	auto& project = Authoring::GetProject();
+	const fs::path file = Local(path);
+	Authoring::Project& project = Authoring::GetProject();
 	if (project.Buffers().contains(path))
 	{
-		auto& doc = project.Buffers().at(path);
-		auto result = project.Edit(path, doc.revision, value.is_null() ? doc.disk : value.get<std::string>());
+		const Authoring::Document& doc = project.Buffers().at(path);
+		const Authoring::Result result = project.Edit(path, doc.revision, value.is_null() ? doc.disk : value.get<std::string>());
 		Check(result.ok, result.Message());
 		return;
 	}
@@ -1434,14 +1434,17 @@ void ProjectHistory::SetDraft(const std::string& path, const Json& value)
 	}
 	if (!code.tabs.contains(path))
 	{
-		if (Ember::DocumentFile(path)) code.DocumentTab(path);
-		else
+		const std::string extension = Utf8(file.extension());
+		const RESOURCE_TYPE type = ModuleResources::GetResourceType(extension.empty() ? extension : extension.substr(1));
+		if (type == RESOURCE_TYPE::SHADER)
 		{
-			auto meta = Json::parse(GameFiles::Read(Local(path + ".meta")));
+			const Json meta = Json::parse(GameFiles::Read(Local(path + ".meta")));
 			code.OpenShader(meta.at("UUID"));
+			Check(code.tabs.contains(path), "Cannot reopen the shader draft for " + path);
 		}
+		else code.DocumentTab(path);
 	}
-	auto& tab = code.tabs.at(path);
+	WindowCodeEditor::Tab& tab = code.tabs.at(path);
 	tab.editor.SetText(value.get<std::string>());
 	tab.fileDirty = true;
 }

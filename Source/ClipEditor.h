@@ -52,6 +52,7 @@ public:
 	void KeyPose(const std::string& bone, float time, const Animation::Pose& pose);
 	void KeyShape(const std::string& shape, float time, float value);
 	ClipKey AddEvent(float time, const std::string& name);
+	void RestoreSourceEvents(bool wasUnedited);
 	// The settings of a key. Call it only to change them, because it moves the source keys into the edit.
 	Json* Find(const ClipKey& key);
 	// The settings of a key without changing the clip. Null when the key is gone.

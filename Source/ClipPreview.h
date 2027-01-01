@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-class ComponentAnimator;
 class ModuleCamera3D;
 
 // The 3D view of the Animation window. It shows one clip on a character with its own light, floor and camera.
@@ -65,7 +64,6 @@ private:
 	};
 
 	void LoadStage();
-	void FindAnimators(GameObject* node);
 	void PoseMesh();
 	std::vector<float4x4> BonesAt(float time) const;
 	void Frame();
@@ -91,7 +89,6 @@ private:
 
 	// The clip on the bones of the model.
 	std::unique_ptr<AssetPreview> stage;
-	std::vector<ComponentAnimator*> animators;
 	std::shared_ptr<Animation::Rig> shown;
 	Spot meshSpot;
 

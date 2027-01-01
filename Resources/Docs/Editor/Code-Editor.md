@@ -40,7 +40,7 @@ The panel at the bottom has three tabs. Drag its top edge to resize it, or drag 
 - **Locations** lists search results and references.
 - **API** searches the engine's C# types and members.
 
-When a compile fails, the last working version stays loaded. Play and export need saved scripts without errors. You can edit and compile while the game is paused, but there is no hot reload. The running game keeps its old code: **Changes apply on next Play**.
+When a compile fails, the last working version stays loaded. Play and export need saved scripts without errors. Stop Play to return to the Code Editor. Pausing keeps the game loaded and the editor tab hidden. **Changes apply on next Play**.
 
 ## Markdown and data files
 

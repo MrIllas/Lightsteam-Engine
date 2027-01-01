@@ -13,9 +13,15 @@ std::string ResourceAnimation::File() const
 	return assetsFile.empty() ? projectFile : assetsFile;
 }
 
+bool ResourceAnimation::IsClipFile(const std::string& path)
+{
+	const size_t dot = path.rfind('.');
+	return dot != std::string::npos && _stricmp(path.c_str() + dot, ".lsanim") == 0;
+}
+
 bool ResourceAnimation::IsClip() const
 {
-	return File().ends_with(".lsanim");
+	return IsClipFile(File());
 }
 
 std::shared_ptr<const Animation::Rig> ResourceAnimation::Take()

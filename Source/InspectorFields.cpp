@@ -522,8 +522,9 @@ namespace Inspector
 		void ApplyField(Objects& view, Section& part, const std::string& key, const std::vector<Json>& values, bool reset)
 		{
 			const bool script = part.type == SCRIPT;
-			const auto container = part.Container();
+			const std::string container = part.Container();
 			auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
+			const bool cameraMode = part.type == CAMERA && key == "renderMode";
 			if (values.size() > 1 && script && !reset)
 			{
 				const auto& shape = view.Types().at(part.kind).at("fields").at(key);
@@ -553,7 +554,9 @@ namespace Inspector
 					}
 					else
 					{
-						auto next = part.data[index];
+						Json next = part.data[index];
+						// Let the camera choose the default for this mode, as it does for scripts.
+						if (cameraMode) fields(next).erase("postProcessing");
 						fields(next)[key] = values[index];
 						view.Assign(part, index, std::move(next));
 					}
@@ -589,7 +592,12 @@ namespace Inspector
 			}
 			if (!script)
 			{
-				for (size_t i = 0; i < values.size(); ++i) fields(part.data[i])[key] = values[i];
+				for (size_t i = 0; i < values.size(); ++i)
+				{
+					Json& properties = fields(part.data[i]);
+					properties[key] = values[i];
+					if (cameraMode) properties["postProcessing"] = view.nodes[i]->GetComponent<ComponentCamera>(CAMERA)->camera.options.postProcessing;
+				}
 			}
 		}
 	}
@@ -785,11 +793,11 @@ namespace Inspector
 				}
 			}
 			if (!expanded) continue;
-			auto defaultValue = script ? record.at("default") : fields(initial).at(key);
+			const Json& defaultValue = script ? record.at("default") : fields(initial).at(key);
 			std::vector<Json> values;
-			for (auto& data : part.data)
+			for (Json& data : part.data)
 			{
-				auto& props = fields(data);
+				const Json& props = fields(data);
 				if (!script)
 					values.push_back(props.at(key));
 				else if (props.contains(key) && props.at(key).at("type") == record.at("type"))
@@ -798,7 +806,7 @@ namespace Inspector
 					values.push_back(defaultValue);
 			}
 			std::vector<Json*> cells;
-			for (auto& value : values)
+			for (Json& value : values)
 				cells.push_back(&value);
 			std::vector<std::string> path{nodes.front()->uuid, "Components", std::to_string(part.type)};
 			if (part.Entry())
@@ -825,12 +833,7 @@ namespace Inspector
 				row.Navigate(*this, part, key);
 				bool changed = false, reset = false, cancelled = false;
 				ObjectPicker& picker = ObjectPicker::Instance();
-				Json before = {{"values", values}, {"saved", Json::array()}};
-				for (Json& data : part.data)
-				{
-					Json& saved = fields(data);
-					before["saved"].push_back(script && saved.contains(key) ? saved.at(key) : Json());
-				}
+				Json before;
 				picker.Watch();
 				try
 				{
@@ -859,6 +862,19 @@ namespace Inspector
 				catch (const std::exception& e)
 				{
 					ImGui::TextWrapped("%s", e.what());
+				}
+				if (picker.Opened())
+				{
+					before["values"] = values;
+					if (script && !playing)
+					{
+						Json& overrides = before["saved"];
+						for (Json& data : part.data)
+						{
+							const Json& saved = fields(data);
+							overrides.push_back(saved.contains(key) ? saved.at(key) : Json());
+						}
+					}
 				}
 				if (picker.Restore(before))
 				{
