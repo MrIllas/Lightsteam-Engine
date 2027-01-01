@@ -18,7 +18,7 @@ Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a process
 | **Delete** | Removes the project from the list. The files stay unless you tick the box that moves the folder to the Recycle Bin. |
 | **Remove Missing** | Clears entries whose project file no longer exists. |
 
-Click **Name**, **Version** or **Date** above the list to sort it. A second click reverses the order. The manager remembers your choice.
+Click **Name**, **Version** or **Modified** above the list to sort it. **Modified** is the last time you edited or opened the project. A second click reverses the order. The manager remembers your choice.
 
 Create and Duplicate use the new default for future projects. Existing projects stay where you saved them. [Vault](../Editor/Vault.md) stores your shared local assets separately.
 

@@ -571,6 +571,11 @@ void Projects::UpdateEngineVersion(const fs::path& root)
 	GameFiles::Replace(root / manifestFile, manifest.dump(2));
 }
 
+void Projects::MarkOpened(const fs::path& root)
+{
+	fs::last_write_time(root / manifestFile, fs::file_time_type::clock::now());
+}
+
 fs::path Projects::ImportProject(const fs::path& selection)
 {
 	if (selection.empty() || !selection.is_absolute())

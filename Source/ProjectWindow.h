@@ -32,7 +32,7 @@ private:
 	{
 		Name,
 		Version,
-		Date
+		Modified
 	};
 
 	enum class Action
@@ -80,7 +80,7 @@ private:
 	std::future<std::string> browser;
 	std::string opened;
 	std::string error;
-	SortColumn sortColumn = SortColumn::Date;
+	SortColumn sortColumn = SortColumn::Modified;
 	bool sortAscending = false;
 
 	Action pending = Action::None;

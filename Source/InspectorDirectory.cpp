@@ -48,6 +48,15 @@ namespace Inspector
 
 	namespace
 	{
+		void ApplyLayer(GameObject& node, int layer, bool children)
+		{
+			node.layer = layer;
+			if (!children)
+				return;
+			for (GameObject* child : node.children)
+				ApplyLayer(*child, layer, true);
+		}
+
 		// Draw the text separately so a user-supplied name can't change the ImGui ID.
 		bool Tile(const char* id, const std::string& title, const char* icon, float width, bool selected, int count = -1,
 			const Section* part = nullptr, bool locked = false)
@@ -191,17 +200,73 @@ namespace Inspector
 		{
 			return o->layer != first->layer;
 		});
+		bool layerPrompt = false;
 		if (ImGui::BeginCombo("##Layer", mixed ? "-" : config.layers.at(first->layer).c_str()))
 		{
 			ImGui::SeparatorText("Layer");
 			for (int i = 0; i < config.layers.size(); ++i)
-				if (!config.layers[i].empty() && ImGui::Selectable(config.layers[i].c_str(), !mixed && i == first->layer))
+			{
+				if (config.layers[i].empty() || !ImGui::Selectable(config.layers[i].c_str(), !mixed && i == first->layer))
+					continue;
+				if (std::ranges::any_of(nodes, [](GameObject* o)
+				{
+					return !o->children.empty();
+				}))
+				{
+					panel.pendingLayer = i;
+					layerPrompt = true;
+				}
+				else
+				{
 					for (GameObject* o : nodes)
 						o->layer = i;
+				}
+			}
 			ImGui::EndCombo();
 		}
 		ImGui::SetItemTooltip("Layer");
 		ImGui::EndDisabled();
+
+		constexpr const char* layerPromptTitle = "Set layer on children?";
+		if (layerPrompt)
+			ImGui::OpenPopup(layerPromptTitle);
+		if (panel.pendingLayer >= 0)
+		{
+			if (ImGui::BeginPopupModal(layerPromptTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			{
+				const std::string& layer = config.layers.at(panel.pendingLayer);
+				if (nodes.size() == 1)
+					ImGui::Text("Also set layer \"%s\" on the children of \"%s\"?", layer.c_str(), first->name.c_str());
+				else
+					ImGui::Text("Also set layer \"%s\" on the children of the %zu selected objects?", layer.c_str(), nodes.size());
+				ImGui::Spacing();
+				if (ImGui::Button("Only Selected"))
+				{
+					for (GameObject* o : nodes)
+						ApplyLayer(*o, panel.pendingLayer, false);
+					panel.pendingLayer = -1;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Include Children"))
+				{
+					for (GameObject* o : nodes)
+						ApplyLayer(*o, panel.pendingLayer, true);
+					panel.pendingLayer = -1;
+					ImGui::CloseCurrentPopup();
+				}
+				if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+				{
+					panel.pendingLayer = -1;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+			else if (!layerPrompt)
+			{
+				panel.pendingLayer = -1;
+			}
+		}
 	}
 
 	void Objects::PrefabMenu()

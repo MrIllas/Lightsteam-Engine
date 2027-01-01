@@ -60,6 +60,7 @@ namespace Inspector
 		std::string selection, scrollPage, renameId, renameText, jumpField, jumpComponent;
 		double highlightEnd = 0;
 		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
+		int pendingLayer = -1;
 		AddMenu addMenu;
 		MaterialEditor materials;
 		PostProcessingEditor effects;

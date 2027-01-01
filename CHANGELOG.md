@@ -30,7 +30,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Cameras can be orthographic, share the screen, draw selected layers and keep a fixed aspect ratio.
 - Skyboxes, and Render Textures for camera feeds.
 - Animation curves, bounds, planes, integer vectors and more functions in the C# math library.
-- The Project Manager sorts projects by name, version or date.
+- The Project Manager sorts projects by name, version or modified date.
 - Ember can filter the Hierarchy by name, folder and component and read large results in pages. Scene procedures warn about siblings placed at the same position.
 - The Inspector has a searchable property grid for objects and Library assets. During Play, select **Keep on Stop** on a node or component to retain its final values in the scene.
 - Evolve Ember can practise, suggest changes and score results with ChatGPT and Claude Code profiles. It checks sign-in before practice and shows which requests use API billing.
@@ -58,6 +58,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Fog comes only from the scene's Lighting asset. A camera with **Override Scene Lighting** has no fog.
 - **New > UI** in the Hierarchy sorts its presets into Canvases, Containers, Controls, Graphics and Layout. **Canvas** and **UI Node** stay at the top.
 - Double-click the name in a reference field to show the asset in the Library or frame the node in the Scene.
+- Choosing a layer for an object with children asks whether to apply it to all children too.
 - The Inspector lists scripts and built-in components together.
 - In **Find**, one click selects a node and a double-click enters it.
 - The Inspector has a single search field with the search icon inside it, instead of a separate **Find** button. **Ctrl+F** still jumps to it.
@@ -77,6 +78,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Moved the windows out of the **View** menu into two new menus, **Editors** and **Panels**.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
+- In the Project Manager, the **Date** column is now **Modified** and shows the last time you edited or opened the project.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
 - New theme, icons and logo.
 - New Library, Console, Configuration and Scene windows.

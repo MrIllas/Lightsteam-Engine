@@ -230,7 +230,7 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 			return 0;
 		return Graphics::UiTexture(found->second);
 	});
-	const int column = sorting.attribute("column").as_int(static_cast<int>(SortColumn::Date));
+	const int column = sorting.attribute("column").as_int(static_cast<int>(SortColumn::Modified));
 	if (column == static_cast<int>(SortColumn::Name) || column == static_cast<int>(SortColumn::Version))
 	{
 		sortColumn = static_cast<SortColumn>(column);
@@ -338,6 +338,7 @@ void ProjectWindow::Edit(const fs::path& directory)
 	{
 		const std::string project = Projects::PrepareEditor(directory);
 		Projects::UpdateEngineVersion(directory);
+		Projects::MarkOpened(directory);
 		fs::current_path(directory);
 		opened = project;
 	}
@@ -719,9 +720,9 @@ void ProjectWindow::DrawRow(int index)
 	const float left = pos.x + 86;
 	const float baseline = pos.y + 44;
 	const std::string directory = Projects::Utf8(entry.root);
-	const std::string date = LocalTime(entry.modified);
-	const float dateLeft = right - ImGui::CalcTextSize(date.c_str()).x;
-	const float versionLeft = dateLeft - 24 - ImGui::CalcTextSize(entry.version.c_str()).x;
+	const std::string modified = LocalTime(entry.modified);
+	const float modifiedLeft = right - ImGui::CalcTextSize(modified.c_str()).x;
+	const float versionLeft = modifiedLeft - 24 - ImGui::CalcTextSize(entry.version.c_str()).x;
 	const bool flagged = entry.Available() && entry.versionMismatch;
 	constexpr float warningSize = 16;
 	const float warningLeft = versionLeft - 8 - warningSize;
@@ -748,7 +749,7 @@ void ProjectWindow::DrawRow(int index)
 		}
 	}
 	draw->AddText({versionLeft, baseline}, textColor, entry.version.c_str());
-	draw->AddText({dateLeft, baseline}, detailColor, date.c_str());
+	draw->AddText({modifiedLeft, baseline}, detailColor, modified.c_str());
 
 	if (hovered)
 	{
@@ -773,10 +774,10 @@ void ProjectWindow::DrawHeader()
 	const ImVec2 start = ImGui::GetCursorScreenPos();
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float right = start.x + width - 16;
-	const float dateWidth = ImGui::CalcTextSize("0000-00-00 00:00:00").x;
-	const float dateLeft = right - dateWidth;
+	const float modifiedWidth = ImGui::CalcTextSize("0000-00-00 00:00:00").x;
+	const float modifiedLeft = right - modifiedWidth;
 	const float versionWidth = ImMax(96.f, ImGui::CalcTextSize("Version").x + 30.f);
-	const float versionLeft = dateLeft - 24 - versionWidth;
+	const float versionLeft = modifiedLeft - 24 - versionWidth;
 	const float nameLeft = start.x + 86;
 	const float height = 28;
 	ImFont* font = bold ? bold : ImGui::GetFont();
@@ -790,8 +791,8 @@ void ProjectWindow::DrawHeader()
 		float right;
 	} columns[] = {
 		{SortColumn::Name, "Name", nameLeft, versionLeft - 8},
-		{SortColumn::Version, "Version", versionLeft, dateLeft - 10},
-		{SortColumn::Date, "Date", dateLeft, right},
+		{SortColumn::Version, "Version", versionLeft, modifiedLeft - 10},
+		{SortColumn::Modified, "Modified", modifiedLeft, right},
 	};
 	for (const Column& column : columns)
 	{
@@ -822,7 +823,7 @@ void ProjectWindow::DrawHeader()
 	}
 	const ImU32 separator = IM_COL32(76, 79, 86, 255);
 	draw->AddLine({versionLeft - 6, start.y + 6}, {versionLeft - 6, start.y + height - 6}, separator);
-	draw->AddLine({dateLeft - 6, start.y + 6}, {dateLeft - 6, start.y + height - 6}, separator);
+	draw->AddLine({modifiedLeft - 6, start.y + 6}, {modifiedLeft - 6, start.y + height - 6}, separator);
 	const float dividerY = start.y + height + 2;
 	draw->AddLine({start.x, dividerY}, {start.x + width - 16, dividerY}, separator);
 	ImGui::SetCursorScreenPos({start.x, dividerY + 6});

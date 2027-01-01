@@ -50,6 +50,7 @@ namespace Projects
 	void ValidateName(const std::string& name);
 	void WriteManifest(const std::filesystem::path& root, const std::string& name);
 	void UpdateEngineVersion(const std::filesystem::path& root);
+	void MarkOpened(const std::filesystem::path& root);
 	std::filesystem::path ImportProject(const std::filesystem::path& selection);
 	std::string PrepareEditor(const std::filesystem::path& root);
 }
