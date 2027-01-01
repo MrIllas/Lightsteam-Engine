@@ -19,7 +19,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Hide the tab bar of a panel with **Hide** in its window menu. A small triangle stays in the corner. Double-click it to show the tab bar again, drag it to move the panel or right-click it for the window menu, which includes the Inspector lock.
 - **Panels > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
 - Your own effects can run after grading, on the finished picture, for example for a CRT screen.
-- A menu beside **Draw mode** in the Scene toolbar turns effects on or off in the Scene view only.
+- The sparkles button beside **Draw mode** in the Scene toolbar turns all effects on or off in the Scene view only, and its arrow menu turns single effects on or off.
 - Scripts use `PostProcessing` to switch effects, change their values or replace the whole asset.
 - Scripts in the Inspector show a number with their execution order on the node.
 - Reference fields open a picker with a search, pictures of assets and the nodes of the scene. Choices apply while you browse, **Escape** restores the first value and the whole visit is one undo step. You can still drag assets and nodes onto the fields.

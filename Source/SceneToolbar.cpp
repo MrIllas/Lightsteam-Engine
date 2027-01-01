@@ -274,11 +274,11 @@ void SceneToolbar::Layers(SceneSettings& settings)
 
 void SceneToolbar::Effects(SceneSettings& settings, const GameObject& root)
 {
-	ImGui::Checkbox("All effects", &settings.effects);
-	ImGui::SetItemTooltip("Only the Scene view changes. The Game keeps every effect.");
 	if (settings.mode != DrawMode::Shaded)
+	{
 		ImGui::TextDisabled("Effects appear in the Shaded draw mode.");
-	ImGui::Separator();
+		ImGui::Separator();
+	}
 	CameraAsset* asset = PostProfile::Find(root);
 	bool any = false;
 	const auto toggle = [&settings, &any](const char* label, const std::string& id)
@@ -295,7 +295,6 @@ void SceneToolbar::Effects(SceneSettings& settings, const GameObject& root)
 		}
 		ImGui::PopID();
 	};
-	ImGui::BeginDisabled(!settings.effects);
 	if (asset && asset->problem.empty())
 	{
 		const nlohmann::ordered_json& data = asset->Settings();
@@ -310,7 +309,6 @@ void SceneToolbar::Effects(SceneSettings& settings, const GameObject& root)
 				toggle(material->GetName().c_str(), id);
 		}
 	}
-	ImGui::EndDisabled();
 	if (!any)
 		ImGui::TextDisabled("This scene has no active effects.");
 	ImGui::Separator();
@@ -320,13 +318,13 @@ void SceneToolbar::Effects(SceneSettings& settings, const GameObject& root)
 
 float SceneToolbar::Group::Measure(bool withLabels) const
 {
-	const bool dropdown = section == Section::Handles || section == Section::Mode || section == Section::Effects;
+	const bool dropdown = section == Section::Handles || section == Section::Mode;
 	float width = 2 * inset + buttons - 1;
 	for (int i = 0; i < buttons; ++i)
 	{
 		width += Width(withLabels ? labels[i] : nullptr, dropdown);
 	}
-	if (section == Section::Grid || section == Section::Gizmos || section == Section::Snap)
+	if (section == Section::Grid || section == Section::Effects || section == Section::Gizmos || section == Section::Snap)
 	{
 		width += ArrowWidth() + 1;
 	}
@@ -462,9 +460,10 @@ void SceneToolbar::DrawGroup(
 			}
 			break;
 		case Section::Effects:
-			if (Tool("##Effects", "Scene.sparkles", "Post-processing in the Scene view", settings.effects, label, true))
-				ImGui::OpenPopup("Post-processing");
-			if (Dropdown("Post-processing"))
+			if (Tool("##Effects", "Scene.sparkles", "Show post-processing in the Scene view only", settings.effects, label))
+				settings.effects = !settings.effects;
+			Arrow("Post-processing settings");
+			if (Dropdown("Post-processing settings"))
 			{
 				if (scene.root)
 					Effects(settings, *scene.root);
