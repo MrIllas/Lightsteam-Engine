@@ -66,7 +66,7 @@ A folder keeps the list tidy and has no effect on the game. It does not change p
 - Choose **Create Folder**, or select objects with the same parent and press **Ctrl+G**. Folders can be nested.
 - Selecting a folder selects its contents.
 - **Delete** on a folder removes only the folder. **Delete Folder and Contents** removes everything.
-- **Folder Color** changes the tint of the folder. **Save Color** adds the color to the palette of the project.
+- **Folder Color** changes the tint of the folder and the rows inside it. The color stays visible on hovered and selected rows. **Save Color** adds the color to the palette of the project.
 
 Folders are saved with the scene or prefab and left out of exported games.
 
