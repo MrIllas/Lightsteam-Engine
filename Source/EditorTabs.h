@@ -15,7 +15,7 @@ public:
 
 	// Reserves the room below the toolbar. Draw it before the windows that start under it.
 	// The first tab has the name of the view. Play hides the editors, which return on Stop.
-	void Draw(const char* view, bool playing);
+	void Draw(const char* view, bool playing, bool viewDirty);
 	// The view should take the focus back after a click here.
 	bool TookFocus() const;
 	// An editor in its own window docks when the user drops it on the tabs. Call it after the windows.

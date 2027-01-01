@@ -67,7 +67,7 @@ bool EditorTabs::TookFocus() const
 	return ImGui::TookFocus(stripName);
 }
 
-void EditorTabs::Draw(const char* view, bool playing)
+void EditorTabs::Draw(const char* view, bool playing, bool viewDirty)
 {
 	if (front && !Front())
 		Show(nullptr);
@@ -91,12 +91,17 @@ void EditorTabs::Draw(const char* view, bool playing)
 			if (editor && (playing || !editor->enabled || !editor->Docked()))
 				continue;
 			// ImGui switches the tab on the next frame. Until then, its selection is the old one.
-			const ImGuiTabItemFlags flags = selecting && editor == shown ? ImGuiTabItemFlags_SetSelected : 0;
+			ImGuiTabItemFlags flags = selecting && editor == shown ? ImGuiTabItemFlags_SetSelected : 0;
 			ImGui::PushID(int(i));
 			bool open = true;
-			const std::string label = editor ? editor->TabName() + "###Tab" : std::string(view) + "###Tab";
-			const ImGuiTabItemFlags unsaved = editor && editor->Unsaved() ? ImGuiTabItemFlags_UnsavedDocument : 0;
-			if (ImGui::BeginTabItem(label.c_str(), editor ? &open : nullptr, flags | unsaved))
+			std::string label = editor ? editor->TabName() : view;
+			if (editor ? editor->Unsaved() : viewDirty)
+			{
+				label += " *";
+				flags |= ImGuiTabItemFlags_NoAssumedClosure;
+			}
+			label += "###Tab";
+			if (ImGui::BeginTabItem(label.c_str(), editor ? &open : nullptr, flags))
 			{
 				if (!selecting)
 					front = editor;

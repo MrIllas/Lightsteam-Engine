@@ -119,6 +119,7 @@ namespace PrefabEditor
 				session.edit.undo.erase(session.edit.undo.begin());
 			session.edit.cursor = session.edit.undo.size();
 			session.edit.undo.push_back(std::move(current));
+			session.edit.dirty = Unsaved(scene);
 		}
 
 		void Travel(ModuleScene& scene, int direction)
@@ -132,6 +133,7 @@ namespace PrefabEditor
 				return;
 			Restore(scene, session.edit.undo.at(next), GetSelection());
 			session.edit.cursor = next;
+			session.edit.dirty = Unsaved(scene);
 		}
 
 		void Refresh(ModuleScene& scene)
@@ -303,6 +305,7 @@ namespace PrefabEditor
 			Write(session.edit.path, source, session.edit.original);
 			session.edit.original = GameFiles::Read(Writable(session.edit.path));
 			session.edit.saved = source;
+			session.edit.dirty = false;
 		}
 
 		void Back(ModuleScene& scene)

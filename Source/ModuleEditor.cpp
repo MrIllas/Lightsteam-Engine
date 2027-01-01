@@ -581,7 +581,9 @@ void ModuleEditor::DrawEditorGui()
 	Toolbar();
 	if (tabs.TookFocus())
 		focusView = true;
-	tabs.Draw(wasPlaying && !inspecting ? "Game" : "Scene", wasPlaying);
+	const bool showingGame = wasPlaying && !inspecting;
+	const bool sceneDirty = app->scene->editingPrefab ? eProps->prefabs.edit.dirty : history->Dirty();
+	tabs.Draw(showingGame ? "Game" : "Scene", wasPlaying, !showingGame && sceneDirty);
 	if (statusBar.Draw(drawer->enabled))
 		TogglePanel(*drawer);
 	else if (statusBar.TookFocus())

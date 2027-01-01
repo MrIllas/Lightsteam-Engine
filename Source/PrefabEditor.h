@@ -20,6 +20,7 @@ namespace PrefabEditor
 			size_t cursor = 0;
 			int lastInput = 0; // The frame of the last possible edit.
 			double checked = 0;
+			bool dirty = false;
 		} edit;
 		struct SaveDialog
 		{

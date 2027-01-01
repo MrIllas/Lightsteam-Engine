@@ -1082,8 +1082,11 @@ void WindowCodeEditor::DrawTabs(int index)
 			if (tab.background || tab.pane != index)
 				continue;
 			const bool dirty = tab.Dirty(path);
-			const std::string title = Projects::Utf8(Projects::FromUtf8(path).filename()) + "###" + path;
-			ImGuiTabItemFlags flags = dirty ? ImGuiTabItemFlags_UnsavedDocument : 0;
+			std::string title = Projects::Utf8(Projects::FromUtf8(path).filename());
+			if (dirty)
+				title += " *";
+			title += "###" + path;
+			ImGuiTabItemFlags flags = dirty ? ImGuiTabItemFlags_NoAssumedClosure : 0;
 			if (focus == path)
 				flags |= ImGuiTabItemFlags_SetSelected;
 			bool keep = true;
