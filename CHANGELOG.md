@@ -88,6 +88,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- Hidden tab bars stay hidden between sessions, and showing one again with a double-click stays saved for later sessions.
 - **Move to Recycle Bin** in Vault removes every selected asset instead of only one.
 - **Escape** no longer closes the Library together with its open menu.
 - Material previews show the front of the display model. Existing projects get the corrected model when you open them.

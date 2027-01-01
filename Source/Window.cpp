@@ -72,6 +72,18 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 		return false;
 	}
 
+	// The project settings own the hidden tab bar state. Clear ImGui's own copy so
+	// double-clicks and workspace files do not bring a hidden bar back later.
+	if (ImGuiDockNode* node = ImGui::GetWindowDockNode())
+	{
+		node->WantHiddenTabBarToggle = false;
+		if (node->LocalFlags & ImGuiDockNodeFlags_HiddenTabBar)
+		{
+			node->SetLocalFlags(node->LocalFlags & ~ImGuiDockNodeFlags_HiddenTabBar);
+			ImGui::MarkIniSettingsDirty();
+		}
+	}
+
 	bool openOptions = false;
 	bool openPanels = false;
 	if (HiddenTabBarNode())
