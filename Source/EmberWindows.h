@@ -13,6 +13,8 @@ namespace Ember
 
 	// Settings, chats and layouts from before the window became Ember Chat still use this title.
 	inline constexpr const char* previousChatTitle = "Ember";
+	// Earlier permission files still use the old title of the Scene Editor.
+	inline constexpr const char* previousSceneTitle = "Scene";
 
 	struct Panel
 	{
@@ -20,7 +22,7 @@ namespace Ember
 		Permissions bit;
 		const char* purpose;
 	};
-	inline constexpr Panel panels[] = {{"Scene", Access::Scene, "Scene files and placement"}, {"Game", Access::Game, "Game playback"},
+	inline constexpr Panel panels[] = {{"Scene Editor", Access::Scene, "Scene files and placement"}, {"Game", Access::Game, "Game playback"},
 		{"Hierarchy", Access::Hierarchy, "Scene nodes"}, {"Inspector", Access::Inspector, "Components and properties"},
 		{"Library", Access::Library, "Project assets"}, {"Code Editor", Access::Code, "Scripts and shaders"},
 		{"Console", Access::Console, "Editor logs"}, {"Ember Chat", Access::Chat, "Conversation and archive access"},

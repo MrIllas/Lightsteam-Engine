@@ -24,7 +24,7 @@ to 0 under **Configuration > Ember > Sub-agents**.
 - “Make a blue glass material for the selected mesh.”
 - “Write a script that opens this door when the player comes near, and test it.”
 - “Why does my build fail?”
-- “Take a screenshot of the Scene window.”
+- “Take a screenshot of the Scene Editor window.”
 
 Say what you want to see, name the objects and mention limits. Ember sees the selected object, so “this cube” works.
 

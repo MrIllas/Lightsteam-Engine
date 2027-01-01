@@ -116,9 +116,17 @@ namespace Ember
 			std::string word = tokens[i];
 			if (word == "game" && i + 1 < tokens.size() && tokens[i + 1] == "scene")
 			{
-				word = playing ? "game" : "scene";
+				word = playing ? "game" : "scene editor";
 				clean = true;
 				++i;
+				if (i + 1 < tokens.size() && tokens[i + 1] == "editor")
+					++i;
+			}
+			if (word == "scene")
+			{
+				if (i + 1 < tokens.size() && tokens[i + 1] == "editor")
+					++i;
+				word = "scene editor";
 			}
 			if (word == "viewport" || word == "clean" || word == "viewports")
 			{

@@ -89,7 +89,7 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport, float botto
 	}
 
 	const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
-	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
+	const bool scene = hovered && hovered->ID == ImHashStr("Scene Editor");
 	if (payload && ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
 		if (scene && !placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") && !ScriptUI::Scene().Playing())

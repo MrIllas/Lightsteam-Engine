@@ -30,6 +30,8 @@ public:
 	void Update() override;
 	void Start() override;
 	void Deactivate();
+	// Keep the existing XML key for project settings compatibility.
+	const char* SettingsKey() const override { return "Scene"; }
 	bool Manipulating() const;
 	ImRect SelectionBounds(const std::vector<GameObject*>& objects) const;
 	SceneFind find;

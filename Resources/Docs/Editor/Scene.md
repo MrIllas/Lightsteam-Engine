@@ -1,6 +1,6 @@
-# Scene
+# Scene Editor
 
-The Scene is where you place and move nodes. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
+The Scene Editor is where you place and move nodes. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
 
 ## Scene toolbar
 

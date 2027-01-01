@@ -193,7 +193,7 @@ void EditorWorkspace::Place(const Window& panel)
 	ImVec2 offset(margin, margin);
 	if (panel.name == "Hierarchy")
 	{
-		const ImGuiWindow* scene = ImGui::FindWindowByName("Scene");
+		const ImGuiWindow* scene = ImGui::FindWindowByName("Scene Editor");
 		if (scene && scene->Active)
 			offset.y += SceneToolbar::Height();
 		const float aboveCenter = room.y * .5f - offset.y;

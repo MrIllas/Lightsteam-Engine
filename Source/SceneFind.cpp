@@ -1200,7 +1200,7 @@ bool SceneFind::Draw(ModuleEditor& editor, SceneSettings& settings, bool input)
 	if (close)
 	{
 		Close();
-		ImGui::SetWindowFocus("Scene");
+		ImGui::SetWindowFocus("Scene Editor");
 	}
 	return hovered || focused || menu;
 }

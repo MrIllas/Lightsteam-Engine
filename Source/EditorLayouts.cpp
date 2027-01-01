@@ -67,6 +67,7 @@ void EditorLayouts::Load(std::filesystem::path path)
 				EditorLayouts::Layout& layout = presets[title];
 				item.at("docking").get_to(layout.docking);
 				item.at("panels").get_to(layout.panels);
+				if (layout.panels.erase("Scene")) layout.panels.insert("Scene Editor");
 			}
 		}
 		file = std::move(path);

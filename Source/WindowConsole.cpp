@@ -132,7 +132,7 @@ void WindowConsole::DrawMessages(ImVec2 origin, float width)
 		return;
 
 	// Keep messages over the rendered view and under menus and floating tools.
-	ImGuiWindow* view = ImGui::FindWindowByName("Scene");
+	ImGuiWindow* view = ImGui::FindWindowByName("Scene Editor");
 	if (!view || !view->Active)
 		view = ImGui::FindWindowByName("Game");
 	if (!view || !view->Active)

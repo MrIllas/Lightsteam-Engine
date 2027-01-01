@@ -76,7 +76,7 @@ WindowVault::~WindowVault() = default;
 void WindowVault::LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load)
 {
 	load("Windows/window_documentation.png", {"Docs", "Open License"});
-	load("Windows/winwow_scene.png", {"Scene"});
+	load("Windows/winwow_scene.png", {"Scene Editor", "Scene"});
 	load("dots-vertical.png", {"Icon.More"});
 	load("plus.png", {"+", "Vault.Add", "Add Component"});
 	load("Vault/file-import.png", {"Vault.Import"});

@@ -3,7 +3,7 @@
 Vault keeps reusable assets in `Documents\Lightsteam\Vault` and shares them across projects.
 For files from a conversation, see [Ember's Vault](Ember-Chat.md#embers-vault).
 
-In an open project, choose **Editors > Vault**. Vault opens as a tab beside **Scene**.
+In an open project, choose **Editors > Vault**. Vault opens as a tab beside **Scene Editor**.
 Drag the Vault tab down to give it its own window. Drag the window title back to the tabs
 to dock it again.
 

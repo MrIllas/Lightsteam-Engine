@@ -238,19 +238,19 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	{
 		editor.gameView->OpenSettings();
 	}, "", "", "view settings resolution camera statistics"});
-	commands.push_back({"Fullscreen", "Scene", [&editor]
+	commands.push_back({"Fullscreen", "Scene Editor", [&editor]
 	{
 		editor.ToggleFullscreen();
 	}, "F11", "", "borderless window"});
-	WindowScene* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
-	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]
+	WindowScene* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene Editor"));
+	commands.push_back({"Snap Settings", "Scene Editor > Toolbar", [&editor, view]
 	{
 		editor.OpenPanel(*view);
 		view->toolbar.openSnaps = true;
 	}, "", "", "snapping grid distance angle increment"});
 	auto toggle = [&](const char* title, bool& value)
 	{
-		commands.push_back({title, "Scene > Toolbar", [&editor, view, &value]
+		commands.push_back({title, "Scene Editor > Toolbar", [&editor, view, &value]
 		{
 			value = !value;
 			editor.OpenPanel(*view);
@@ -268,7 +268,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	GameObject* object = scene->GetSelectedGO();
 	ComponentTransform* transform = object ? object->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 	ComponentCamera* camera = object ? object->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-	commands.push_back({"Focus Selection", "Scene", [&editor, view]
+	commands.push_back({"Focus Selection", "Scene Editor", [&editor, view]
 	{
 		editor.OpenPanel(*view);
 		EditorHierarchy::Focus();
@@ -283,7 +283,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	std::string align = blocked;
 	if (align.empty() && !transform)
 		align = "Select an object with a Transform";
-	commands.push_back({"Align Selection to View", "Scene", [transform]
+	commands.push_back({"Align Selection to View", "Scene Editor", [transform]
 	{
 		if (!ModuleCamera3D::AlignToView(*transform, CameraProperties::Instance()->editorCamera.frustum))
 		{
@@ -317,7 +317,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 		reason = "Unlock the parent first";
 	for (const WindowHierarchy::Creation& item : hierarchy->Creations())
 	{
-		std::string location = "Scene > New";
+		std::string location = "Scene Editor > New";
 		if (*item.group)
 			location += std::string(" > ") + item.group;
 		if (*item.category)

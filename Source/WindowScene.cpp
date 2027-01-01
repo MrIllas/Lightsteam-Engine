@@ -33,7 +33,7 @@
 
 WindowScene::WindowScene(Application& application, bool enabled) : Window(enabled), app(application)
 {
-	name = "Scene";
+	name = "Scene Editor";
 	windowSize = {0, 0};
 
 	camInstance = CameraProperties::Instance();

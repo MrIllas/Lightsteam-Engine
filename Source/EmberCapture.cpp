@@ -742,7 +742,7 @@ struct EmberCapture
 				texture = clean;
 			}
 			else
-				throw std::runtime_error("Only Scene and Game support viewport capture.");
+				throw std::runtime_error("Only Scene Editor and Game support viewport capture.");
 			if (viewport)
 				result.rgba = Graphics::CaptureCamera(texture, result.width, result.height);
 			else

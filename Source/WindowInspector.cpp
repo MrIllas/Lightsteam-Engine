@@ -608,7 +608,7 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 			enabled = false;
 			panel->closeRequested = false;
 			if (maximizer)
-				ImGui::SetWindowFocus(sceneView ? "Scene" : "Game");
+				ImGui::SetWindowFocus(sceneView ? "Scene Editor" : "Game");
 		}
 		if (view.pending)
 		{

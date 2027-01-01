@@ -2952,10 +2952,10 @@ struct EmberEditor
 			Window* w = editor.PanelByTitle(GetField(args, "window"));
 			Require(w, "Unknown window.");
 			const bool open = args.at("open").get<bool>();
-			if (w->name == "Scene" || w->name == "Game")
+			if (w->name == "Scene Editor" || w->name == "Game")
 			{
 				Require(open, "The active viewport cannot be closed.");
-				Require(w->name == "Scene" || scene.Playing(), "Start Play to use Game.");
+				Require(w->name == "Scene Editor" || scene.Playing(), "Start Play to use Game.");
 				editor.OpenPanel(*w);
 				return "Focused";
 			}

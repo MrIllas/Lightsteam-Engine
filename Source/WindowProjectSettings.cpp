@@ -946,7 +946,7 @@ void WindowProjectSettings::Shortcuts()
 	if (!focused)
 		return;
 	const std::string_view panel = focused->RootWindow->Name;
-	if (panel == "Scene" || panel == "##SceneFind" || panel == "Hierarchy" || panel == "Inspector")
+	if (panel == "Scene Editor" || panel == "##SceneFind" || panel == "Hierarchy" || panel == "Inspector")
 	{
 		picker.Finish([this]
 		{

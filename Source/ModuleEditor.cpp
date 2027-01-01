@@ -583,7 +583,7 @@ void ModuleEditor::DrawEditorGui()
 		focusView = true;
 	const bool showingGame = wasPlaying && !inspecting;
 	const bool sceneDirty = app->scene->editingPrefab ? eProps->prefabs.edit.dirty : history->Dirty();
-	tabs.Draw(showingGame ? "Game" : "Scene", wasPlaying, !showingGame && sceneDirty);
+	tabs.Draw(showingGame ? "Game" : "Scene Editor", wasPlaying, !showingGame && sceneDirty);
 	if (statusBar.Draw(drawer->enabled))
 		TogglePanel(*drawer);
 	else if (statusBar.TookFocus())
@@ -926,7 +926,7 @@ void ModuleEditor::Shortcuts()
 	}
 
 	const ImGuiWindow* hovered = context.HoveredWindow;
-	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
+	const bool scene = hovered && hovered->ID == ImHashStr("Scene Editor");
 	const bool allow = (!app->scene->Playing() || inspecting) && !busy;
 	Window* inspector = PanelByTitle("Inspector");
 	const EditorOverlays::Tool tool = overlays.Radial(allow, scene, Find().IsOpen(), inspector->enabled, ember->enabled, drawer->enabled,
