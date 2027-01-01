@@ -460,8 +460,10 @@ void WindowHierarchy::DrawRow(int index)
 		return;
 	}
 	ImGui::DrawHierarchyGuides(pos, row.depth);
-	if (group && row.color >= 0)
+	auto drawBackground = [&]
 	{
+		if (row.color < 0)
+			return;
 		float right = pos.x + width;
 		for (int i = index; i >= 0; i = rows[i].parent)
 		{
@@ -473,9 +475,10 @@ void WindowHierarchy::DrawRow(int index)
 			draw->AddRectFilled({left, pos.y}, {left + 2, pos.y + height}, ImGui::GetColorU32(Color(band.color, .8f)));
 			right = left;
 		}
-	}
+	};
 	if (rename == row.key)
 	{
+		drawBackground();
 		ImGui::SetCursorScreenPos({x + indent, pos.y});
 		Rename(row);
 		ImGui::PopID();
@@ -491,6 +494,7 @@ void WindowHierarchy::DrawRow(int index)
 	{
 		draw->AddRectFilled(pos, end, ImGui::GetColorU32(selected ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered));
 	}
+	drawBackground();
 	ImU32 tint = ImGui::GetColorU32(!object->active || hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
 	if (object->prefab.contains("Missing") && !group)
 		tint = ImGui::GetColorU32(ImGuiCol_PlotHistogram);

@@ -89,6 +89,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- Hierarchy folder colors tint every row inside the folder and stay visible on hovered and selected rows.
 - Hidden tab bars stay hidden between sessions, and showing one again with a double-click stays saved for later sessions.
 - **Move to Recycle Bin** in Vault removes every selected asset instead of only one.
 - **Escape** no longer closes the Library together with its open menu.
