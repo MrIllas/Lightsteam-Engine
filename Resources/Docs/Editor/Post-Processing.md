@@ -61,9 +61,9 @@ The game UI is drawn on top of every effect.
 
 ## Choose what the Scene view shows
 
-Open the sparkles menu beside **Draw mode** in the Scene toolbar. Turn off **All effects** or a single
-effect to see the scene without it. This changes only your Scene view. The asset and the game stay
-as they are, and the editor remembers your choice.
+Click the sparkles button beside **Draw mode** in the Scene toolbar to turn all effects on or off in
+the Scene view. Open its arrow menu to turn a single effect on or off. This changes only your Scene
+view. The asset and the game stay as they are, and the editor remembers your choice.
 
 ## Cameras
 
