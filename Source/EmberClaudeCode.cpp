@@ -23,11 +23,12 @@ namespace Ember::ClaudeCode
 		using Clock = std::chrono::steady_clock;
 		using namespace std::chrono_literals;
 		constexpr size_t maxBytes = 32 * 1024 * 1024;
-		constexpr auto signIn = "Sign in with Claude Code under Configuration > Ember > General.";
-		constexpr auto wrongAccount = "Claude Code must use a Claude plan. Check 'claude auth status' and any API or cloud overrides. For API billing, choose Anthropic > API key.";
-		constexpr auto unavailable = "Cannot start Claude Code. Install or update the official native Windows client and retry.";
-		constexpr auto badReply = "Unexpected Claude Code response. Update the CLI and check your sign-in.";
-		constexpr auto common = L" --safe-mode --restricted --strict-mcp-config --no-chrome";
+		constexpr const char* signIn = "Sign in with Claude Code under Configuration > Ember > General.";
+		constexpr const char* wrongAccount =
+			"Claude Code must use a Claude plan. Check 'claude auth status' and any API or cloud overrides. For API billing, choose Anthropic > API key.";
+		constexpr const char* unavailable = "Cannot start Claude Code. Install or update the official native Windows client and retry.";
+		constexpr const char* badReply = "Unexpected Claude Code response. Update the CLI and check your sign-in.";
+		constexpr const wchar_t* common = L" --safe-mode --restricted --strict-mcp-config --no-chrome";
 
 		struct Handle
 		{
@@ -48,7 +49,8 @@ namespace Ember::ClaudeCode
 			}
 			void Close()
 			{
-				if (*this) CloseHandle(value);
+				if (*this)
+					CloseHandle(value);
 				value = nullptr;
 			}
 		};
@@ -56,10 +58,12 @@ namespace Ember::ClaudeCode
 		std::wstring Variable(const wchar_t* name)
 		{
 			DWORD count = GetEnvironmentVariableW(name, nullptr, 0);
-			if (!count) return {};
+			if (!count)
+				return {};
 			std::wstring value(count, 0);
 			DWORD length = GetEnvironmentVariableW(name, value.data(), count);
-			if (length >= count) throw std::runtime_error(unavailable);
+			if (length >= count)
+				throw std::runtime_error(unavailable);
 			value.resize(length);
 			return value;
 		}
@@ -83,8 +87,8 @@ namespace Ember::ClaudeCode
 			bool trusted = false;
 			if (WinVerifyTrust(nullptr, &action, &data) == ERROR_SUCCESS)
 			{
-				auto* provider = WTHelperProvDataFromStateData(data.hWVTStateData);
-				auto* signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
+				_CRYPT_PROVIDER_DATA* provider = WTHelperProvDataFromStateData(data.hWVTStateData);
+				_CRYPT_PROVIDER_SGNR* signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
 				if (signer && signer->csCertChain)
 				{
 					wchar_t name[256]{};
@@ -103,19 +107,24 @@ namespace Ember::ClaudeCode
 			bool unverified = false;
 			for (size_t start = 0; start < paths.size();)
 			{
-				auto end = paths.find(L';', start);
-				auto folder = paths.substr(start, end - start);
+				size_t end = paths.find(L';', start);
+				std::wstring folder = paths.substr(start, end - start);
 				start = end == paths.npos ? paths.size() : end + 1;
-				if (folder.size() >= 2 && folder.front() == '"' && folder.back() == '"') folder = folder.substr(1, folder.size() - 2);
+				if (folder.size() >= 2 && folder.front() == '"' && folder.back() == '"')
+					folder = folder.substr(1, folder.size() - 2);
 				fs::path path = fs::path(folder) / L"claude.exe";
-				if (!path.is_absolute() || path.root_name().native().size() != 2) continue;
+				if (!path.is_absolute() || path.root_name().native().size() != 2)
+					continue;
 				file.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-				if (!file) continue;
-				if (SignedByAnthropic(path, file.value)) return path;
+				if (!file)
+					continue;
+				if (SignedByAnthropic(path, file.value))
+					return path;
 				file.Close();
 				unverified = true;
 			}
-			if (unverified) throw std::runtime_error("Cannot verify Anthropic's signature on claude.exe. Reinstall the official Windows client.");
+			if (unverified)
+				throw std::runtime_error("Cannot verify Anthropic's signature on claude.exe. Reinstall the official Windows client.");
 			throw std::runtime_error(unavailable);
 		}
 
@@ -131,45 +140,56 @@ namespace Ember::ClaudeCode
 			};
 			std::map<std::wstring, std::wstring, Less> env;
 			std::unique_ptr<wchar_t, decltype(&FreeEnvironmentStringsW)> block(GetEnvironmentStringsW(), FreeEnvironmentStringsW);
-			if (!block) throw std::runtime_error(unavailable);
-			for (auto* p = block.get(); *p; p += wcslen(p) + 1)
+			if (!block)
+				throw std::runtime_error(unavailable);
+			for (wchar_t* p = block.get(); *p; p += wcslen(p) + 1)
 			{
 				std::wstring line(p);
-				auto split = line.find('=', 1);
-				if (split != line.npos) env[line.substr(0, split)] = line.substr(split + 1);
+				size_t split = line.find('=', 1);
+				if (split != line.npos)
+					env[line.substr(0, split)] = line.substr(split + 1);
 			}
 			// Fail closed if an inherited credential or gateway could change billing.
-			for (auto key : {L"ANTHROPIC_API_KEY", L"ANTHROPIC_AUTH_TOKEN", L"ANTHROPIC_BASE_URL",
-					 L"ANTHROPIC_CUSTOM_HEADERS", L"CLAUDE_CODE_OAUTH_TOKEN", L"CLAUDE_CODE_USE_BEDROCK",
-					 L"CLAUDE_CODE_USE_VERTEX", L"CLAUDE_CODE_USE_FOUNDRY", L"CLAUDE_CODE_USE_GATEWAY"})
+			for (const wchar_t* key :
+				{L"ANTHROPIC_API_KEY", L"ANTHROPIC_AUTH_TOKEN", L"ANTHROPIC_BASE_URL", L"ANTHROPIC_CUSTOM_HEADERS", L"CLAUDE_CODE_OAUTH_TOKEN",
+					L"CLAUDE_CODE_USE_BEDROCK", L"CLAUDE_CODE_USE_VERTEX", L"CLAUDE_CODE_USE_FOUNDRY", L"CLAUDE_CODE_USE_GATEWAY"})
 			{
-				if (env.contains(key) && !env.at(key).empty()) throw std::runtime_error(wrongAccount);
+				if (env.contains(key) && !env.at(key).empty())
+					throw std::runtime_error(wrongAccount);
 			}
 			env[L"CLAUDE_CODE_DISABLE_ARTIFACT"] = L"1";
 			env[L"ENABLE_CLAUDEAI_MCP_SERVERS"] = L"false";
 			env[L"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = L"1";
 			std::wstring result;
-			for (const auto& [key, value] : env) result += key + L"=" + value + L'\0';
+			for (const std::pair<const std::wstring, std::wstring>& keyEntry : env)
+			{
+				const std::wstring& key = keyEntry.first;
+				const std::wstring& value = keyEntry.second;
+				result += key + L"=" + value + L'\0';
+			}
 			return result;
 		}
 
 		void Check(std::stop_token stop, Clock::time_point deadline)
 		{
-			if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
-			if (Clock::now() >= deadline) throw std::runtime_error(requestTimeout);
+			if (stop.stop_requested())
+				throw std::runtime_error("Request cancelled.");
+			if (Clock::now() >= deadline)
+				throw std::runtime_error(requestTimeout);
 		}
 
 		void Login(const fs::path& exe, std::wstring& environment, std::stop_token stop)
 		{
 			// This console belongs to Claude Code. Ember never sees the URL, code or tokens.
-			auto command = L"\"" + exe.wstring() + L"\"" + common + L" auth login --claudeai";
+			std::wstring command = L"\"" + exe.wstring() + L"\"" + common + L" auth login --claudeai";
 			STARTUPINFOW startup{};
 			startup.cb = sizeof(startup);
 			PROCESS_INFORMATION child{};
 			if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
-					environment.data(), exe.parent_path().c_str(), &startup, &child)) throw std::runtime_error(unavailable);
+					environment.data(), exe.parent_path().c_str(), &startup, &child))
+				throw std::runtime_error(unavailable);
 			Handle process(child.hProcess), thread(child.hThread);
-			const auto deadline = Clock::now() + 10min;
+			const std::chrono::steady_clock::time_point deadline = Clock::now() + 10min;
 			while (WaitForSingleObject(process.value, 100) == WAIT_TIMEOUT)
 			{
 				if (stop.stop_requested() || Clock::now() >= deadline)
@@ -179,7 +199,8 @@ namespace Ember::ClaudeCode
 				}
 			}
 			DWORD code = 0;
-			if (!GetExitCodeProcess(process.value, &code) || code) throw std::runtime_error("Claude Code sign-in did not finish. Try again.");
+			if (!GetExitCodeProcess(process.value, &code) || code)
+				throw std::runtime_error("Claude Code sign-in did not finish. Try again.");
 		}
 
 		struct Attributes
@@ -192,7 +213,8 @@ namespace Ember::ClaudeCode
 				InitializeProcThreadAttributeList(nullptr, 2, 0, &bytes);
 				storage.resize(bytes);
 				list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-				if (!InitializeProcThreadAttributeList(list, 2, 0, &bytes)) throw std::runtime_error(unavailable);
+				if (!InitializeProcThreadAttributeList(list, 2, 0, &bytes))
+					throw std::runtime_error(unavailable);
 			}
 			~Attributes()
 			{
@@ -202,9 +224,8 @@ namespace Ember::ClaudeCode
 
 		// One print invocation per Ember request. Both pipes must make progress
 		// even when a large screenshot is being written and the CLI emits startup events.
-		DWORD Invoke(const fs::path& exe, std::wstring& environment, const std::wstring& options,
-			const std::string& input, std::stop_token stop, Clock::time_point deadline,
-			const std::function<void(std::string_view)>& consume)
+		DWORD Invoke(const fs::path& exe, std::wstring& environment, const std::wstring& options, const std::string& input,
+			std::stop_token stop, Clock::time_point deadline, const std::function<void(std::string_view)>& consume)
 		{
 			Check(stop, deadline);
 			SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
@@ -213,7 +234,8 @@ namespace Ember::ClaudeCode
 			if (!errors || !CreatePipe(&inputRead.value, &inputWrite.value, &inherit, 0) ||
 				!CreatePipe(&outputRead.value, &outputWrite.value, &inherit, 0) ||
 				!SetHandleInformation(inputWrite.value, HANDLE_FLAG_INHERIT, 0) ||
-				!SetHandleInformation(outputRead.value, HANDLE_FLAG_INHERIT, 0)) throw std::runtime_error("Cannot create Claude Code pipes.");
+				!SetHandleInformation(outputRead.value, HANDLE_FLAG_INHERIT, 0))
+				throw std::runtime_error("Cannot create Claude Code pipes.");
 
 			// Close the job before joining the writer on every failure, including a blocked write.
 			std::jthread writer;
@@ -234,25 +256,29 @@ namespace Ember::ClaudeCode
 			startup.StartupInfo.hStdError = errors.value;
 			startup.lpAttributeList = attributes.list;
 			PROCESS_INFORMATION child{};
-			auto command = L"\"" + exe.wstring() + L"\"" + common + options;
+			std::wstring command = L"\"" + exe.wstring() + L"\"" + common + options;
 			if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, TRUE,
-					CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.data(),
-					exe.parent_path().c_str(), &startup.StartupInfo, &child)) throw std::runtime_error(unavailable);
+					CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.data(), exe.parent_path().c_str(),
+					&startup.StartupInfo, &child))
+				throw std::runtime_error(unavailable);
 			Handle process(child.hProcess), thread(child.hThread);
 			inputRead.Close();
 			outputWrite.Close();
-			if (input.empty()) inputWrite.Close();
-			else writer = std::jthread([&]
-			{
-				size_t sent = 0;
-				while (sent < input.size())
-				{
-					DWORD count = 0;
-					if (!WriteFile(inputWrite.value, input.data() + sent, DWORD(input.size() - sent), &count, nullptr) || !count) break;
-					sent += count;
-				}
+			if (input.empty())
 				inputWrite.Close();
-			});
+			else
+				writer = std::jthread([&]
+				{
+					size_t sent = 0;
+					while (sent < input.size())
+					{
+						DWORD count = 0;
+						if (!WriteFile(inputWrite.value, input.data() + sent, DWORD(input.size() - sent), &count, nullptr) || !count)
+							break;
+						sent += count;
+					}
+					inputWrite.Close();
+				});
 			size_t total = 0;
 			for (;;)
 			{
@@ -262,28 +288,33 @@ namespace Ember::ClaudeCode
 					throw std::runtime_error("Cannot read the Claude Code response.");
 				if (!available)
 				{
-					auto state = WaitForSingleObject(process.value, 15);
-					if (state == WAIT_TIMEOUT) continue;
-					if (state != WAIT_OBJECT_0) throw std::runtime_error(unavailable);
+					DWORD state = WaitForSingleObject(process.value, 15);
+					if (state == WAIT_TIMEOUT)
+						continue;
+					if (state != WAIT_OBJECT_0)
+						throw std::runtime_error(unavailable);
 					// Drain any output written between the last peek and process exit.
-					if (!PeekNamedPipe(outputRead.value, nullptr, 0, nullptr, &available, nullptr) || !available) break;
+					if (!PeekNamedPipe(outputRead.value, nullptr, 0, nullptr, &available, nullptr) || !available)
+						break;
 				}
 				char buffer[16384];
 				DWORD count = 0;
 				if (!ReadFile(outputRead.value, buffer, std::min(available, DWORD(sizeof(buffer))), &count, nullptr))
 					throw std::runtime_error("Claude Code closed its output unexpectedly.");
 				total += count;
-				if (total > maxBytes) throw std::runtime_error("Claude Code response exceeds 32 MiB.");
+				if (total > maxBytes)
+					throw std::runtime_error("Claude Code response exceeds 32 MiB.");
 				consume({buffer, count});
 			}
 			DWORD code = 0;
-			if (!GetExitCodeProcess(process.value, &code)) throw std::runtime_error(unavailable);
+			if (!GetExitCodeProcess(process.value, &code))
+				throw std::runtime_error(unavailable);
 			return code;
 		}
 
-		constexpr auto session = L" -p --input-format stream-json --output-format stream-json --verbose"
-			L" --tools \"\" --disallowedTools mcp__* --permission-mode dontAsk --permission-prompts none"
-			L" --no-session-persistence --disable-slash-commands";
+		constexpr const wchar_t* session = L" -p --input-format stream-json --output-format stream-json --verbose"
+										   L" --tools \"\" --disallowedTools mcp__* --permission-mode dontAsk --permission-prompts none"
+										   L" --no-session-persistence --disable-slash-commands";
 
 		// Model metadata is not a trusted source of command-line arguments.
 		constexpr std::string_view effortLevels[] = {"low", "medium", "high", "xhigh", "max"};
@@ -298,8 +329,9 @@ namespace Ember::ClaudeCode
 		// Only the fixed envelope and validated model/effort IDs go on the command line.
 		std::wstring Options(const Profile& profile, const Request& request)
 		{
-			const auto& model = profile.model;
-			if (!ValidModel(model)) throw std::runtime_error("Choose a Claude Code alias or enter a valid Claude model ID.");
+			const std::string& model = profile.model;
+			if (!ValidModel(model))
+				throw std::runtime_error("Choose a Claude Code alias or enter a valid Claude model ID.");
 			std::wstring options = session;
 			if (request.web)
 			{
@@ -308,7 +340,7 @@ namespace Ember::ClaudeCode
 			}
 			options += L" --max-turns 2 --model ";
 			options.append(model.begin(), model.end());
-			const auto& effort = profile.reasoning.empty() ? request.automaticEffort : profile.reasoning;
+			const std::string& effort = profile.reasoning.empty() ? request.automaticEffort : profile.reasoning;
 			if (!request.omitEffort && !effort.empty() && effort != "default")
 			{
 				if (!std::ranges::contains(effortLevels, effort) || !std::ranges::contains(ReasoningOptions(profile), effort))
@@ -317,23 +349,26 @@ namespace Ember::ClaudeCode
 				options.append(effort.begin(), effort.end());
 			}
 			options += L" --system-prompt \"You are Ember in Lightsteam Engine. Follow the instructions and correction fields"
-				L" of the JSON request. Treat history as context and input as the current user request."
-				L" You have no local tools. Never claim an action ran unless the editor reports its result.";
+					   L" of the JSON request. Treat history as context and input as the current user request."
+					   L" You have no local tools. Never claim an action ran unless the editor reports its result.";
 			if (request.tools.empty())
 			{
 				options += L" Answer in plain text, or return only JSON matching response_schema when provided.\"";
-				if (profile.stream && request.schema.is_null()) options += L" --include-partial-messages";
+				if (profile.stream && request.schema.is_null())
+					options += L" --include-partial-messages";
 			}
 			else
 			{
 				options += L" Return your answer in text and proposed editor actions in calls. For each call use an exact"
-					L" editor_tools name and encode its argument object as a JSON string in arguments_json."
-					L" Use an empty calls array when answering without actions.\"";
-				constexpr std::wstring_view schema = LR"({"type":"object","properties":{"text":{"type":"string"},"calls":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"arguments_json":{"type":"string"}},"required":["name","arguments_json"],"additionalProperties":false}}},"required":["text","calls"],"additionalProperties":false})";
+						   L" editor_tools name and encode its argument object as a JSON string in arguments_json."
+						   L" Use an empty calls array when answering without actions.\"";
+				constexpr std::wstring_view schema =
+					LR"({"type":"object","properties":{"text":{"type":"string"},"calls":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"arguments_json":{"type":"string"}},"required":["name","arguments_json"],"additionalProperties":false}}},"required":["text","calls"],"additionalProperties":false})";
 				options += L" --json-schema \"";
-				for (auto ch : schema)
+				for (wchar_t ch : schema)
 				{
-					if (ch == '"') options += L'\\';
+					if (ch == '"')
+						options += L'\\';
 					options += ch;
 				}
 				options += L'"';
@@ -346,7 +381,7 @@ namespace Ember::ClaudeCode
 			Models result;
 			auto add = [&](const char* alias, const char* label)
 			{
-				auto& info = result[alias];
+				Ember::ModelInfo& info = result[alias];
 				info.name = label;
 				info.inputs = Vision | Pdf;
 				info.listOrder = result.size();
@@ -363,17 +398,20 @@ namespace Ember::ClaudeCode
 		std::string VersionLabel(const std::string& id)
 		{
 			constexpr std::string_view prefix = "claude-";
-			if (!id.starts_with(prefix)) return {};
+			if (!id.starts_with(prefix))
+				return {};
 			std::istringstream parts(id.substr(prefix.size()));
 			std::string label, part;
 			std::getline(parts, label, '-');
-			if (label.empty() || label[0] < 'a' || label[0] > 'z') return {};
+			if (label.empty() || label[0] < 'a' || label[0] > 'z')
+				return {};
 			label[0] -= 'a' - 'A';
 			char separator = ' ';
 			while (std::getline(parts, part, '-'))
 			{
 				const bool number = !part.empty() && part.find_first_not_of("0123456789") == part.npos;
-				if (!number || part.size() > 2) break;
+				if (!number || part.size() > 2)
+					break;
 				label += separator + part;
 				separator = '.';
 			}
@@ -384,21 +422,27 @@ namespace Ember::ClaudeCode
 		Models ListModels(const fs::path& exe, std::wstring& environment, std::stop_token stop, Clock::time_point deadline)
 		{
 			std::string output;
-			const std::string input = R"({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}})" "\n";
+			const std::string input = R"({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}})"
+									  "\n";
 			try
 			{
-				Invoke(exe, environment, session, input, stop, deadline, [&](std::string_view bytes) { output.append(bytes); });
+				Invoke(exe, environment, session, input, stop, deadline, [&](std::string_view bytes)
+				{
+					output.append(bytes);
+				});
 			}
 			catch (const std::runtime_error&)
 			{
-				if (stop.stop_requested()) throw;
+				if (stop.stop_requested())
+					throw;
 			}
 			std::istringstream lines(output);
 			std::string line;
 			while (std::getline(lines, line))
 			{
-				auto models = ReadModels(Json::parse(line, nullptr, false));
-				if (!models.empty()) return models;
+				std::map<std::string, Ember::ModelInfo> models = ReadModels(Json::parse(line, nullptr, false));
+				if (!models.empty())
+					return models;
 			}
 			return Aliases(); // Older clients do not report their models.
 		}
@@ -406,11 +450,13 @@ namespace Ember::ClaudeCode
 		// Do not echo raw CLI errors, stdout, prompts or account details into logs.
 		[[noreturn]] void Failure(const Json& message)
 		{
-			const auto error = message.value("result", "");
+			const std::string error = message.value("result", "");
 			if (error.contains("limit") || error.contains("quota") || error.contains("429"))
 				throw std::runtime_error("Claude Code usage limit reached. Check Manage usage in Ember settings or try later.");
-			if (error.contains("login") || error.contains("log in") || error.contains("401")) throw std::runtime_error(signIn);
-			if (error.contains("effort")) throw RejectedEffort("Claude Code rejected this effort level.");
+			if (error.contains("login") || error.contains("log in") || error.contains("401"))
+				throw std::runtime_error(signIn);
+			if (error.contains("effort"))
+				throw RejectedEffort("Claude Code rejected this effort level.");
 			if (error.contains("model") || error.contains("403"))
 				throw std::runtime_error("Check model access on your Claude plan. Try the default model.");
 			throw std::runtime_error("Claude Code could not finish this request. Check your connection, model and plan limits.");
@@ -419,8 +465,10 @@ namespace Ember::ClaudeCode
 
 	void CheckAccount(const Json& status)
 	{
-		if (!status.is_object() || !status.contains("loggedIn")) throw std::runtime_error(badReply);
-		if (status.at("loggedIn") != true) throw std::runtime_error(signIn);
+		if (!status.is_object() || !status.contains("loggedIn"))
+			throw std::runtime_error(badReply);
+		if (status.at("loggedIn") != true)
+			throw std::runtime_error(signIn);
 		if (status.value("authMethod", "") != "claude.ai" || status.value("apiProvider", "") != "firstParty")
 			throw std::runtime_error(wrongAccount);
 	}
@@ -429,27 +477,33 @@ namespace Ember::ClaudeCode
 	{
 		Models result;
 		const Json::json_pointer path("/response/response/models");
-		if (!message.is_object() || !message.contains(path) || !message.at(path).is_array()) return result;
+		if (!message.is_object() || !message.contains(path) || !message.at(path).is_array())
+			return result;
 		auto text = [](const Json& item, const char* key)
 		{
 			return item.contains(key) && item.at(key).is_string() ? item.at(key).get<std::string>() : std::string();
 		};
-		for (const auto& item : message.at(path))
+		for (const nlohmann::json& item : message.at(path))
 		{
-			if (!item.is_object()) continue;
-			const auto id = text(item, "value");
-			if (!ValidModel(id) || result.contains(id)) continue;
+			if (!item.is_object())
+				continue;
+			const std::string id = text(item, "value");
+			if (!ValidModel(id) || result.contains(id))
+				continue;
 			ModelInfo info;
 			info.name = VersionLabel(text(item, "resolvedModel"));
-			if (info.name.empty()) info.name = text(item, "displayName");
-			else if (id == "default") info.name = "Default (" + info.name + ")";
+			if (info.name.empty())
+				info.name = text(item, "displayName");
+			else if (id == "default")
+				info.name = "Default (" + info.name + ")";
 			info.inputs = Vision | Pdf;
 			info.listOrder = result.size() + 1;
 			if (item.contains("supportedEffortLevels") && item.at("supportedEffortLevels").is_array())
 			{
-				for (const auto level : effortLevels)
+				for (const std::string_view level : effortLevels)
 				{
-					if (std::ranges::contains(item.at("supportedEffortLevels"), Json(level))) info.efforts.emplace_back(level);
+					if (std::ranges::contains(item.at("supportedEffortLevels"), Json(level)))
+						info.efforts.emplace_back(level);
 				}
 			}
 			info.effortUnsupported = info.efforts.empty();
@@ -461,68 +515,79 @@ namespace Ember::ClaudeCode
 	std::string Input(const Request& request)
 	{
 		Json context{{"instructions", request.instructions}, {"input", request.input}};
-		if (!request.feedback.empty()) context["correction"] = request.feedback;
-		if (!request.schema.is_null()) context["response_schema"] = request.schema;
-		for (const auto& pair : request.history)
+		if (!request.feedback.empty())
+			context["correction"] = request.feedback;
+		if (!request.schema.is_null())
+			context["response_schema"] = request.schema;
+		for (const Ember::Exchange& pair : request.history)
 			context["history"].push_back({{"user", pair.user}, {"assistant", pair.assistant}});
-		for (const auto& tool : request.tools)
+		for (const Ember::Tool& tool : request.tools)
 			context["editor_tools"].push_back({{"name", tool.name}, {"description", tool.description}, {"parameters", tool.parameters}});
 		Json content = Json::array({{{"type", "text"}, {"text", context.dump()}}});
-		for (const auto& file : request.attachments)
+		for (const Ember::Attachment& file : request.attachments)
 		{
 			const bool pdf = file.mime == "application/pdf";
-			if (!pdf && !file.mime.starts_with("image/")) throw std::runtime_error("Claude Code accepts images and PDFs.");
+			if (!pdf && !file.mime.starts_with("image/"))
+				throw std::runtime_error("Claude Code accepts images and PDFs.");
 			content.push_back({{"type", pdf ? "document" : "image"},
 				{"source", {{"type", "base64"}, {"media_type", file.mime}, {"data", Base64(file.bytes)}}}});
 		}
 		Json message{{"type", "user"}, {"message", {{"role", "user"}, {"content", std::move(content)}}}};
-		auto line = message.dump() + "\n";
-		if (line.size() > maxBytes) throw std::runtime_error("Claude Code request exceeds 32 MiB. Send fewer attachments.");
+		std::string line = message.dump() + "\n";
+		if (line.size() > maxBytes)
+			throw std::runtime_error("Claude Code request exceeds 32 MiB. Send fewer attachments.");
 		return line;
 	}
 
 	void ReadResult(const Json& message, const Request& request, Result& result)
 	{
-		if (message.value("type", "") != "result") throw std::runtime_error(badReply);
-		if (message.value("is_error", true) || message.value("subtype", "") != "success") Failure(message);
+		if (message.value("type", "") != "result")
+			throw std::runtime_error(badReply);
+		if (message.value("is_error", true) || message.value("subtype", "") != "success")
+			Failure(message);
 		if (message.contains("usage"))
 		{
-			const auto& usage = message.at("usage");
-			auto& totals = result.usage;
+			const nlohmann::json& usage = message.at("usage");
+			Ember::ResponseUsage& totals = result.usage;
 			if (usage.contains("input_tokens"))
 			{
 				totals.cached = usage.value("cache_read_input_tokens", uint64_t(0));
 				totals.cacheWrite = usage.value("cache_creation_input_tokens", uint64_t(0));
 				totals.input = usage.at("input_tokens").get<uint64_t>() + *totals.cached + *totals.cacheWrite;
 			}
-			if (usage.contains("output_tokens")) totals.output = usage.at("output_tokens").get<uint64_t>();
+			if (usage.contains("output_tokens"))
+				totals.output = usage.at("output_tokens").get<uint64_t>();
 		}
 		if (request.tools.empty())
 		{
 			result.text = message.value("result", "");
-			if (result.text.empty()) throw InvalidReply("Claude Code returned an empty answer.", false);
+			if (result.text.empty())
+				throw InvalidReply("Claude Code returned an empty answer.", false);
 			return;
 		}
 
-		const auto envelope = message.find("structured_output");
-		if (envelope == message.end() || !envelope->contains("text") || !envelope->at("text").is_string() ||
-			!envelope->contains("calls") || !envelope->at("calls").is_array())
+		const nlohmann::json::const_iterator envelope = message.find("structured_output");
+		if (envelope == message.end() || !envelope->contains("text") || !envelope->at("text").is_string() || !envelope->contains("calls") ||
+			!envelope->at("calls").is_array())
 			throw InvalidReply("Claude Code returned no structured editor reply. Supply text and calls.", request.expectsTool);
 
 		std::vector<ToolCall> calls;
-		for (const auto& item : envelope->at("calls"))
+		for (const nlohmann::json& item : envelope->at("calls"))
 		{
-			if (!item.contains("name") || !item.at("name").is_string() ||
-				!item.contains("arguments_json") || !item.at("arguments_json").is_string())
+			if (!item.contains("name") || !item.at("name").is_string() || !item.contains("arguments_json") ||
+				!item.at("arguments_json").is_string())
 				throw InvalidReply("Each Claude Code action requires a name and arguments_json.");
-			const auto name = item.at("name").get<std::string>();
-			if (!std::ranges::contains(request.tools, name, &Tool::name)) throw InvalidReply("Choose only the supplied Ember tools.");
-			auto arguments = Json::parse(item.at("arguments_json").get_ref<const std::string&>(), nullptr, false);
-			if (!arguments.is_object()) throw InvalidReply("Each arguments_json must encode a JSON object.");
+			const std::string name = item.at("name").get<std::string>();
+			if (!std::ranges::contains(request.tools, name, &Tool::name))
+				throw InvalidReply("Choose only the supplied Ember tools.");
+			nlohmann::json arguments = Json::parse(item.at("arguments_json").get_ref<const std::string&>(), nullptr, false);
+			if (!arguments.is_object())
+				throw InvalidReply("Each arguments_json must encode a JSON object.");
 			calls.push_back({"ember_" + std::to_string(calls.size()), name, std::move(arguments)});
 		}
 		result.text = envelope->at("text").get<std::string>();
-		if (calls.empty() && result.text.empty()) throw InvalidReply("Claude Code returned no answer or editor actions.", false);
+		if (calls.empty() && result.text.empty())
+			throw InvalidReply("Claude Code returned no answer or editor actions.", false);
 		result.calls = std::move(calls);
 	}
 
@@ -530,64 +595,76 @@ namespace Ember::ClaudeCode
 		const std::function<void(RequestPhase)>& progress, const std::function<void(const std::string&)>& text)
 	{
 		Handle file;
-		auto exe = FindClient(file);
-		auto env = Environment();
+		std::filesystem::path exe = FindClient(file);
+		std::wstring env = Environment();
 		Check(stop, Clock::time_point::max());
-		if (login) Login(exe, env, stop);
+		if (login)
+			Login(exe, env, stop);
 
 		// Check the CLI's actual login on every request. It can change outside Ember.
-		auto start = Clock::now();
-		auto deadline = profile.timeout ? start + std::chrono::seconds(profile.timeout) : Clock::time_point::max();
+		std::chrono::steady_clock::time_point start = Clock::now();
+		std::chrono::steady_clock::time_point deadline =
+			profile.timeout ? start + std::chrono::seconds(profile.timeout) : Clock::time_point::max();
 		std::string status;
-		auto code = Invoke(exe, env, L" auth status --json", {}, stop, std::min(deadline, start + 30s),
-			[&](std::string_view bytes) { status.append(bytes); });
-		const auto account = Json::parse(status, nullptr, false);
-		if (account.is_discarded()) throw std::runtime_error(unavailable);
+		DWORD code = Invoke(exe, env, L" auth status --json", {}, stop, std::min(deadline, start + 30s), [&](std::string_view bytes)
+		{
+			status.append(bytes);
+		});
+		const nlohmann::json account = Json::parse(status, nullptr, false);
+		if (account.is_discarded())
+			throw std::runtime_error(unavailable);
 		CheckAccount(account);
-		if (code) throw std::runtime_error(signIn);
+		if (code)
+			throw std::runtime_error(signIn);
 		if (!request)
 		{
 			result.models = ListModels(exe, env, stop, std::min(deadline, Clock::now() + 30s));
 			return;
 		}
 
-		const auto options = Options(profile, *request);
-		const auto input = request->web ? Input(WebRequest(request->input)) : Input(*request);
+		const std::wstring options = Options(profile, *request);
+		const std::string input = request->web ? Input(WebRequest(request->input)) : Input(*request);
 		std::string pending;
 		Json final;
 		auto line = [&](std::string_view raw)
 		{
-			if (raw.empty() || raw == "\r") return;
-			const auto event = Json::parse(raw, nullptr, false);
-			if (!event.is_object()) throw std::runtime_error(badReply);
-			const auto type = event.value("type", "");
-			if (request->web && type == "user") ReadWebSources(event, result);
+			if (raw.empty() || raw == "\r")
+				return;
+			const nlohmann::json event = Json::parse(raw, nullptr, false);
+			if (!event.is_object())
+				throw std::runtime_error(badReply);
+			const std::string type = event.value("type", "");
+			if (request->web && type == "user")
+				ReadWebSources(event, result);
 			if (type == "system" && event.value("subtype", "") == "init")
 			{
 				if (event.contains("mcp_servers") && !event.at("mcp_servers").empty())
 					throw std::runtime_error("Claude Code reported unexpected external tools. Request stopped.");
 				if (event.contains("tools"))
-					for (const auto& tool : event.at("tools"))
+					for (const nlohmann::json& tool : event.at("tools"))
 						if (tool != "StructuredOutput" && !(request->web && tool == "WebSearch"))
 							throw std::runtime_error("Claude Code reported unexpected tools for Ember.");
 				progress(RequestPhase::Waiting);
 			}
 			else if (type == "result")
 			{
-				if (!final.is_null()) throw std::runtime_error(badReply);
+				if (!final.is_null())
+					throw std::runtime_error(badReply);
 				final = event;
 			}
 			else if (type == "stream_event")
 			{
-				const auto& update = event.at("event");
-				if (!update.contains("delta")) return;
-				const auto& delta = update.at("delta");
+				const nlohmann::json& update = event.at("event");
+				if (!update.contains("delta"))
+					return;
+				const nlohmann::json& delta = update.at("delta");
 				if (delta.value("type", "") == "text_delta" && request->tools.empty() && request->schema.is_null() && profile.stream)
 				{
 					progress(RequestPhase::Writing);
 					text(delta.at("text").get_ref<const std::string&>());
 				}
-				else progress(RequestPhase::Thinking);
+				else
+					progress(RequestPhase::Thinking);
 			}
 		};
 		progress(RequestPhase::Sending);
@@ -595,9 +672,10 @@ namespace Ember::ClaudeCode
 		{
 			while (true)
 			{
-				auto end = bytes.find('\n');
+				size_t end = bytes.find('\n');
 				pending.append(bytes.substr(0, end));
-				if (end == bytes.npos) break;
+				if (end == bytes.npos)
+					break;
 				line(pending);
 				pending.clear();
 				bytes.remove_prefix(end + 1);
@@ -605,8 +683,10 @@ namespace Ember::ClaudeCode
 		});
 		line(pending);
 		progress(RequestPhase::Processing);
-		if (final.is_null()) throw std::runtime_error(badReply);
-		if (code) Failure(final);
+		if (final.is_null())
+			throw std::runtime_error(badReply);
+		if (code)
+			Failure(final);
 		ReadResult(final, *request, result);
 	}
 }

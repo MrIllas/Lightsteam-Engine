@@ -31,11 +31,11 @@ public:
 private:
 	struct Message
 	{
-		unsigned index;
+		size_t index;
 		unsigned count;
 		double expires;
 	};
-	unsigned nextMessage = 0;
+	size_t nextMessage = 0;
 	std::vector<Message> messages;
 	void CollectMessages(double now);
 
@@ -69,7 +69,7 @@ private:
 	void ClearGUI();
 	void LogGUI();
 	void SourceGUI(const char* source, const char* iconLabel, bool& visible);
-	bool HasOptions() const override { return true; }
+	bool HasOptions() const override;
 	void DrawOptions() override;
 
 private:
@@ -79,7 +79,6 @@ private:
 	// TODO - Save/Load
 	bool showTime = true;
 	bool collapse = false;
-
 
 	bool logError = true;
 	bool logAttention = true;

@@ -16,8 +16,8 @@ namespace AssetVault
 		VaultModelGPU& operator=(const VaultModelGPU&) = delete;
 		~VaultModelGPU();
 		void Clear();
-		Graphics::Handle Render(const VaultModel& asset, const std::vector<std::vector<Vertex>>& posed,
-			int size, float yaw, float pitch, float3 center, float span, const ViewportCamera* camera = nullptr);
+		Graphics::Handle Render(const VaultModel& asset, const std::vector<std::vector<Vertex>>& posed, int size, float yaw, float pitch,
+			float3 center, float span, const ViewportCamera* camera = nullptr);
 
 	private:
 		struct Texture

@@ -31,7 +31,8 @@ GameObject::GameObject(std::string name, bool spatial)
 	this->uuid = LS_UUID::Generate();
 	selected = false;
 
-	if (spatial) CreateComponent(CO_TYPE::TRANSFORM);
+	if (spatial)
+		CreateComponent(CO_TYPE::TRANSFORM);
 }
 
 GameObject::~GameObject()
@@ -47,7 +48,7 @@ GameObject::~GameObject()
 	children.clear();
 
 	// Delete Component
-	for (auto const& component : components)
+	for (const std::pair<const CO_TYPE, Component*>& component : components)
 	{
 		if (component.second != nullptr)
 		{
@@ -59,9 +60,10 @@ GameObject::~GameObject()
 
 void GameObject::Init()
 {
-	if (components.empty()) return;
+	if (components.empty())
+		return;
 
-	for (auto const& component : components)
+	for (const std::pair<const CO_TYPE, Component*>& component : components)
 	{
 		if (component.second->active)
 		{
@@ -72,9 +74,10 @@ void GameObject::Init()
 
 void GameObject::Update()
 {
-	if (components.empty()) return;
+	if (components.empty())
+		return;
 
-	for (auto const& component : components)
+	for (const std::pair<const CO_TYPE, Component*>& component : components)
 	{
 		if (component.second->active)
 		{
@@ -143,18 +146,21 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			toReturn = new ComponentTexture(this, LS_UUID::Generate());
 			break;
 		default:
-			if (UI::IsType(type)) toReturn = new ComponentUI(this, type, LS_UUID::Generate());
+			if (UI::IsType(type))
+				toReturn = new ComponentUI(this, type, LS_UUID::Generate());
 			break;
 	}
 
-	if (toReturn != nullptr) components[type] = toReturn;
+	if (toReturn != nullptr)
+		components[type] = toReturn;
 
 	return toReturn;
 }
 
 void GameObject::DeleteComponent(CO_TYPE type)
 {
-	if (components.empty()) return;
+	if (components.empty())
+		return;
 
 	Component* component = components[type];
 
@@ -167,40 +173,35 @@ void GameObject::DeleteComponent(CO_TYPE type)
 
 Component* GameObject::GetComponent(CO_TYPE type)
 {
-	if (components.empty()) return nullptr;
-	if (components.count(type)) return components[type];
-	else return nullptr;
+	std::map<CO_TYPE, Component*>::const_iterator found = components.find(type);
+	return found == components.end() ? nullptr : found->second;
 }
 
-/*RETURNS ONLY THE FIRST COMPONENT OF THE FIRST CHILDREN THAT HAS IT*/
-Component* GameObject::GetComponentInChildren(CO_TYPE type)
+GameObject* GameObject::FindById(const std::string& id, bool activeOnly)
 {
-	if (children.empty()) return nullptr;
-	Component* toReturn = nullptr;
-
-	for (int i = 0; i < children.size(); ++i)
+	if (activeOnly && !active)
+		return nullptr;
+	if (uuid == id)
+		return this;
+	for (GameObject* child : children)
 	{
-		toReturn = children[i]->GetComponent(type);
-
-		if (toReturn != nullptr) return toReturn;
+		if (GameObject* found = child->FindById(id, activeOnly))
+			return found;
 	}
 	return nullptr;
-}
-
-std::vector<GameObject*> GameObject::GetChildrens()
-{
-	return children;
 }
 
 void GameObject::AddChildren(GameObject* go)
 {
 	children.emplace_back(go);
-	if (go->parent == nullptr) go->parent = this;
+	if (go->parent == nullptr)
+		go->parent = this;
 }
 
 void GameObject::RemoveChildren(GameObject* go)
 {
-	if (children.empty()) return;
+	if (children.empty())
+		return;
 	for (int i = 0; i < children.size(); ++i)
 	{
 		GameObject* aux = children[i];
@@ -213,10 +214,12 @@ void GameObject::RemoveChildren(GameObject* go)
 
 void GameObject::SetParent(GameObject* go)
 {
-	if (!go || go == this) return;
+	if (!go || go == this)
+		return;
 	if (parent != nullptr)
 	{
-		if (CheckParentsOfParent(go, this)) return;
+		if (CheckParentsOfParent(go, this))
+			return;
 		Prefabs::Detach(this, go);
 		parent->RemoveChildren(this);
 	}
@@ -226,11 +229,14 @@ void GameObject::SetParent(GameObject* go)
 
 bool GameObject::CheckParentsOfParent(GameObject* go, GameObject* checkGO)
 {
-	if (go->parent == nullptr) return false;
+	if (go->parent == nullptr)
+		return false;
 	else
 	{
-		if (go->parent == checkGO) return true;
-		else return CheckParentsOfParent(go->parent, checkGO);
+		if (go->parent == checkGO)
+			return true;
+		else
+			return CheckParentsOfParent(go->parent, checkGO);
 	}
 }
 
@@ -249,37 +255,36 @@ void GameObject::DeleteGameObject()
 	children.clear();
 }
 
-std::string GameObject::GetUUName()
-{
-	std::string toReturn = name;
-	toReturn += "##";
-	toReturn += uuid;
-
-	return toReturn.c_str();
-}
-
 #pragma region Save/Load
 nlohmann::ordered_json GameObject::Save()
 {
 	nlohmann::JsonData data;
 
 	data.SetString("Name", this->name);
-	if (!prefab.is_null()) data.data["Prefab"] = prefab;
-	if (!editorData.empty()) data.data["Editor"] = editorData;
-	if (!active) data.SetBool("Active", false);
-	if (layer != 0) data.SetInt("Layer", layer);
+	if (!prefab.is_null())
+		data.data["Prefab"] = prefab;
+	if (!editorData.empty())
+		data.data["Editor"] = editorData;
+	if (!active)
+		data.SetBool("Active", false);
+	if (layer != 0)
+		data.SetInt("Layer", layer);
 	data.SetString("UUID", this->uuid);
-	if (this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
+	if (this->parent != nullptr)
+		data.SetString("Parent_UUID", this->parent->uuid);
 	else
 	{
 		data.data["Ambient"] = {ambient.x, ambient.y, ambient.z};
-		if (!lighting.empty()) data.data["Lighting"] = lighting;
-		if (!postProcessing.empty()) data.data["PostProcessing"] = postProcessing;
-		if (lightProbes) data.data["LightProbes"] = lightProbes->Save();
+		if (!lighting.empty())
+			data.data["Lighting"] = lighting;
+		if (!postProcessing.empty())
+			data.data["PostProcessing"] = postProcessing;
+		if (lightProbes)
+			data.data["LightProbes"] = lightProbes->Save();
 	}
 
 	std::vector<nlohmann::ordered_json> aux;
-	for (auto const& component : components)
+	for (const std::pair<const CO_TYPE, Component*>& component : components)
 	{
 		aux.push_back(component.second->Save());
 	}
@@ -299,11 +304,13 @@ void GameObject::Load(nlohmann::JsonData data)
 		lightProbes = std::make_unique<LightProbeGrid>(data.data.at("LightProbes"));
 	if (data.data.contains("Ambient"))
 	{
-		auto& color = data.data.at("Ambient");
+		nlohmann::ordered_json& color = data.data.at("Ambient");
 		ambient = float3(color.at(0), color.at(1), color.at(2));
 	}
-	if (data.data.contains("Prefab")) prefab = data.data.at("Prefab");
-	if (data.data.contains("Editor") && data.data.at("Editor").is_object()) editorData = data.data.at("Editor");
+	if (data.data.contains("Prefab"))
+		prefab = data.data.at("Prefab");
+	if (data.data.contains("Editor") && data.data.at("Editor").is_object())
+		editorData = data.data.at("Editor");
 	this->name = data.GetString("Name");
 	this->uuid = data.GetString("UUID");
 
@@ -331,3 +338,16 @@ void GameObject::Load(nlohmann::JsonData data)
 }
 
 #pragma endregion Save& Load
+
+bool GameObject::HasChildren()
+{
+	return (children.size() != 0) ? true : false;
+}
+
+bool GameObject::operator==(const GameObject& other) const
+{
+	if (this == &other)
+		return true; // This is the pointer for
+	else
+		return false;
+}

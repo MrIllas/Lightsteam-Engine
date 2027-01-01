@@ -13,7 +13,8 @@ namespace
 
 	SDL_Window* FloatingWindow(const ImGuiWindow* host)
 	{
-		if (!host || !host->ViewportOwned || !host->Viewport || !host->Viewport->PlatformHandle) return nullptr;
+		if (!host || !host->ViewportOwned || !host->Viewport || !host->Viewport->PlatformHandle)
+			return nullptr;
 		const SDL_WindowID id = SDL_WindowID(reinterpret_cast<uintptr_t>(host->Viewport->PlatformHandle));
 		return SDL_GetWindowFromID(id);
 	}
@@ -35,8 +36,10 @@ void PanelEditor::Update()
 	const bool visible = docked ? BeginEditorBackdrop(name.c_str(), area) : BeginFloating();
 	if (visible)
 	{
-		if (docked) DrawToolbar();
-		else DrawHeader();
+		if (docked)
+			DrawToolbar();
+		else
+			DrawHeader();
 		DrawEditorOptions();
 		DrawDockSpace();
 		DrawPanels();
@@ -60,10 +63,11 @@ bool PanelEditor::BeginFloating()
 	}
 	ImGui::SetNextWindowSize(ImMin(floatingSize, room), moveToMouse ? ImGuiCond_Always : ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSizeConstraints({640, 360}, {FLT_MAX, FLT_MAX});
-	ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
-		ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoResize | barFlags;
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_MenuBar |
+		ImGuiWindowFlags_NoResize | barFlags;
 	// Only the initial tear-off is an ImGui drag. Windows handles the caption and edges.
-	if (!followMouse && !Dragged()) flags |= ImGuiWindowFlags_NoMove;
+	if (!followMouse && !Dragged())
+		flags |= ImGuiWindowFlags_NoMove;
 	SDL_Window* target = FloatingWindow(ImGui::FindWindowByName(name.c_str()));
 	const bool expanded = target && (SDL_GetWindowFlags(target) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN));
 	if (expanded)
@@ -98,7 +102,8 @@ void PanelEditor::DrawHeader()
 	const ImGuiWindow* host = ImGui::GetCurrentWindow();
 	SDL_Window* target = FloatingWindow(host);
 	titleBar.Attach(target);
-	if (!titleBar.Begin()) return;
+	if (!titleBar.Begin())
+		return;
 	if (target && !(SDL_GetWindowFlags(target) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)))
 	{
 		floatingSize = host->SizeFull;
@@ -107,9 +112,12 @@ void PanelEditor::DrawHeader()
 	DrawTools();
 	const std::string title = TabName() + (Unsaved() ? " *" : "");
 	const EditorTitleBar::Action action = titleBar.End(title);
-	if (action == EditorTitleBar::Action::Options) ImGui::OpenPopup("##EditorOptions");
-	else if (action == EditorTitleBar::Action::Close) Close();
-	else if (action == EditorTitleBar::Action::RestoreFullscreen) SDL_SetWindowFullscreen(target, false);
+	if (action == EditorTitleBar::Action::Options)
+		ImGui::OpenPopup("##EditorOptions");
+	else if (action == EditorTitleBar::Action::Close)
+		Close();
+	else if (action == EditorTitleBar::Action::RestoreFullscreen)
+		SDL_SetWindowFullscreen(target, false);
 }
 
 void PanelEditor::DrawToolbar()
@@ -136,21 +144,26 @@ void PanelEditor::DrawToolbar()
 	ImGui::EndChild();
 	ImGui::PopStyleColor();
 	ImGui::SetCursorPos({0, ImGui::GetItemRectMax().y - ImGui::GetWindowPos().y});
-	if (options) ImGui::OpenPopup("##EditorOptions");
+	if (options)
+		ImGui::OpenPopup("##EditorOptions");
 }
 
 void PanelEditor::DrawEditorOptions()
 {
-	if (!ImGui::BeginPopup("##EditorOptions")) return;
+	if (!ImGui::BeginPopup("##EditorOptions"))
+		return;
 	if (HasOptions())
 	{
 		DrawOptions();
-		if (!docked) ImGui::Separator();
+		if (!docked)
+			ImGui::Separator();
 	}
 	if (!docked)
 	{
-		if (ImGui::MenuItem("Move to Main Window")) Dock();
-		if (ImGui::MenuItem("Close")) Close();
+		if (ImGui::MenuItem("Move to Main Window"))
+			Dock();
+		if (ImGui::MenuItem("Close"))
+			Close();
 	}
 	ImGui::EndPopup();
 }
@@ -198,7 +211,8 @@ void PanelEditor::RevealPanel(const char* title)
 {
 	for (Panel& panel : panels)
 	{
-		if (panel.window != PanelName(title)) continue;
+		if (panel.window != PanelName(title))
+			continue;
 		panel.open = true;
 		panel.focus = true;
 		return;
@@ -211,10 +225,12 @@ void PanelEditor::DrawPanels()
 	const bool closable = std::ranges::count_if(panels, &Panel::open) > 1;
 	for (Panel& panel : panels)
 	{
-		if (!panel.open) continue;
+		if (!panel.open)
+			continue;
 		ImGui::SetNextWindowClass(&panelClass);
 		ImGui::SetNextWindowSize({360, 420}, ImGuiCond_FirstUseEver);
-		if (std::exchange(panel.focus, false)) ImGui::SetNextWindowFocus();
+		if (std::exchange(panel.focus, false))
+			ImGui::SetNextWindowFocus();
 		if (panel.dockTo)
 		{
 			ImGui::SetNextWindowDockID(std::exchange(panel.dockTo, 0));
@@ -239,9 +255,14 @@ void PanelEditor::DrawPanelMenu(Panel& panel)
 	}
 	// The panel can have an add menu of its own.
 	ImGui::PushID("Panels");
-	if (pressed) panel.menu.Open();
+	if (pressed)
+		panel.menu.Open();
 	const ImGuiDockNode* node = ImGui::GetWindowDockNode();
-	if (node) panel.menu.Draw([this, node] { return Addable(*node); });
+	if (node)
+		panel.menu.Draw([this, node]
+		{
+			return Addable(*node);
+		});
 	ImGui::PopID();
 }
 
@@ -250,7 +271,8 @@ AddMenu::Entries PanelEditor::Addable(const ImGuiDockNode& node)
 	AddMenu::Entries entries;
 	for (Panel& panel : panels)
 	{
-		if (panel.open) continue;
+		if (panel.open)
+			continue;
 		AddMenu::Entry entry{panel.title, panel.title};
 		entry.add = [&panel, id = node.ID]
 		{
@@ -266,7 +288,8 @@ void PanelEditor::Dock()
 {
 	titleBar.Detach();
 	docked = true;
-	if (selectTab) selectTab();
+	if (selectTab)
+		selectTab();
 }
 
 void PanelEditor::Float(ImVec2 position, bool dragged)
@@ -291,14 +314,17 @@ bool PanelEditor::DroppedOn(const ImRect& strip)
 
 bool PanelEditor::Owns(const ImGuiWindow* window) const
 {
-	if (!window) return false;
+	if (!window)
+		return false;
 	const ImGuiWindow* root = window->RootWindowDockTree;
-	if (root == ImGui::FindWindowByName(name.c_str())) return true;
+	if (root == ImGui::FindWindowByName(name.c_str()))
+		return true;
 	for (const Panel& panel : panels)
 	{
 		// The user can also drag a panel out of the editor.
 		const ImGuiWindow* floating = ImGui::FindWindowByName(panel.window.c_str());
-		if (floating && floating->RootWindowDockTree == root) return true;
+		if (floating && floating->RootWindowDockTree == root)
+			return true;
 	}
 	return false;
 }
@@ -307,19 +333,24 @@ void PanelEditor::LoadSettings(const pugi::xml_node& settings)
 {
 	docked = !settings.attribute("floating").as_bool();
 	const ImVec2 size(settings.attribute("width").as_float(), settings.attribute("height").as_float());
-	if (std::isfinite(size.x) && std::isfinite(size.y) && size.x >= 1 && size.y >= 1) floatingSize = size;
+	if (std::isfinite(size.x) && std::isfinite(size.y) && size.x >= 1 && size.y >= 1)
+		floatingSize = size;
 	const std::string closed = settings.attribute("closed").as_string();
-	for (Panel& panel : panels) panel.open = !closed.contains(std::string(";") + panel.title + ";");
-	if (!panels.empty() && std::ranges::none_of(panels, &Panel::open)) panels.front().open = true;
+	for (Panel& panel : panels)
+		panel.open = !closed.contains(std::string(";") + panel.title + ";");
+	if (!panels.empty() && std::ranges::none_of(panels, &Panel::open))
+		panels.front().open = true;
 	// A tab in the main window waits until the user opens it again.
-	if (docked) enabled = false;
+	if (docked)
+		enabled = false;
 }
 
 void PanelEditor::SaveSettings(pugi::xml_node settings) const
 {
 	for (const char* attribute : {"floating", "width", "height", "closed"})
 	{
-		if (!settings.attribute(attribute)) settings.append_attribute(attribute);
+		if (!settings.attribute(attribute))
+			settings.append_attribute(attribute);
 	}
 	settings.attribute("floating") = !docked;
 	settings.attribute("width") = floatingSize.x;
@@ -327,7 +358,46 @@ void PanelEditor::SaveSettings(pugi::xml_node settings) const
 	std::string closed = ";";
 	for (const Panel& panel : panels)
 	{
-		if (!panel.open) closed += std::string(panel.title) + ";";
+		if (!panel.open)
+			closed += std::string(panel.title) + ";";
 	}
 	settings.attribute("closed") = closed.c_str();
+}
+
+bool PanelEditor::Backdrop() const
+{
+	return docked;
+}
+
+void PanelEditor::ResetLayout()
+{
+	layoutReset = true;
+}
+
+std::string PanelEditor::TabName() const
+{
+	return name;
+}
+
+bool PanelEditor::Reopen()
+{
+	return true;
+}
+
+void PanelEditor::Close()
+{
+	enabled = false;
+}
+
+bool PanelEditor::Docked() const
+{
+	return docked;
+}
+
+void PanelEditor::BeginFrame()
+{
+}
+
+void PanelEditor::DrawDialogs()
+{
 }

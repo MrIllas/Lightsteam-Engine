@@ -19,7 +19,7 @@ namespace Projects
 		bool versionMismatch = false;
 		std::string error;
 
-		bool Available() const { return !missing && error.empty(); }
+		bool Available() const;
 	};
 
 	std::vector<Entry> List();
@@ -34,9 +34,8 @@ namespace Projects
 		Practice
 	};
 
-	std::filesystem::path Duplicate(const std::filesystem::path& source,
-		const std::filesystem::path& destination,
-		const std::string& name, CopyMode mode = CopyMode::Full);
+	std::filesystem::path Duplicate(
+		const std::filesystem::path& source, const std::filesystem::path& destination, const std::string& name, CopyMode mode = CopyMode::Full);
 
 	std::string EngineVersion();
 	int CompareVersions(const std::string& left, const std::string& right);

@@ -20,14 +20,15 @@ namespace Gizmos
 
 		bool Retain(Resource* resource)
 		{
-			auto& assets = retained[Detail::view.game];
-			auto id = resource->GetUUID();
-			auto found = assets.find(id);
+			std::map<std::string, Gizmos::Asset>& assets = retained[Detail::view.game];
+			std::string id = resource->GetUUID();
+			std::map<std::string, Gizmos::Asset>::iterator found = assets.find(id);
 			if (found == assets.end() || found->second.resource != resource)
 			{
-				if (auto texture = dynamic_cast<ResourceTexture*>(resource))
+				if (ResourceTexture* texture = dynamic_cast<ResourceTexture*>(resource))
 				{
-					if (!TextureImporter::ImportFromProject(texture).id) return false;
+					if (!TextureImporter::ImportFromProject(texture).id)
+						return false;
 				}
 				else
 				{
@@ -47,31 +48,33 @@ namespace Gizmos
 
 	void Detail::ReleaseAssets(bool game, bool all)
 	{
-		auto& assets = retained[game];
-		for (auto it = assets.begin(); it != assets.end();)
+		std::map<std::string, Gizmos::Asset>& assets = retained[game];
+		for (std::map<std::string, Gizmos::Asset>::iterator it = assets.begin(); it != assets.end();)
 		{
 			if (!all && it->second.frame == ImGui::GetFrameCount())
 			{
 				++it;
 				continue;
 			}
-			auto resource = ResourceProperties::Instance()->Find<Resource>(it->first.c_str());
-			if (resource && resource == it->second.resource && resource->GetRC()) resource->DecreaseRC();
+			Resource* resource = ResourceProperties::Instance()->Find<Resource>(it->first.c_str());
+			if (resource && resource == it->second.resource && resource->GetRC())
+				resource->DecreaseRC();
 			it = assets.erase(it);
 		}
 	}
 
 	bool Detail::Project(float3 world, float2& pixel)
 	{
-		auto p = view.projection.Mul(float4(world, 1));
-		if (p.w <= 0 || p.z < -p.w || p.z > p.w) return false;
+		float4 p = view.projection.Mul(float4(world, 1));
+		if (p.w <= 0 || p.z < -p.w || p.z > p.w)
+			return false;
 		pixel = view.origin + float2((1 + p.x / p.w) * view.size.x, (1 - p.y / p.w) * view.size.y) * .5f;
 		return true;
 	}
 
 	void DrawText(float2 pixels, const std::string& text)
 	{
-		auto p = Detail::view.origin + pixels;
+		float2 p = Detail::view.origin + pixels;
 		ImGui::GetWindowDrawList()->AddText({p.x, p.y}, Tint(), text.c_str());
 	}
 
@@ -86,23 +89,27 @@ namespace Gizmos
 
 	uint64_t Detail::IconTexture(ResourceTexture* texture)
 	{
-		if (!texture || !Retain(texture) || !texture->texture) return 0;
+		if (!texture || !Retain(texture) || !texture->texture)
+			return 0;
 		return Graphics::UiTexture(texture->texture->texture.id);
 	}
 
 	void DrawIcon(float3 position, ResourceTexture* texture, float pixels)
 	{
 		float2 p;
-		if (!texture || pixels <= 0 || !Detail::Project(matrix.TransformPos(position), p)) return;
-		auto id = Detail::IconTexture(texture);
-		if (!id) return;
+		if (!texture || pixels <= 0 || !Detail::Project(matrix.TransformPos(position), p))
+			return;
+		uint64_t id = Detail::IconTexture(texture);
+		if (!id)
+			return;
 		float h = pixels * .5f;
 		ImGui::GetWindowDrawList()->AddImage((ImTextureID)id, {p.x - h, p.y - h}, {p.x + h, p.y + h}, {0, 1}, {1, 0}, Tint());
 	}
 
 	void DrawMesh(ResourceMesh* resource, float3 position, Quat rotation, float3 scale)
 	{
-		if (!resource || !Retain(resource)) return;
+		if (!resource || !Retain(resource))
+			return;
 		Detail::Mesh(resource->meshRenderer->Geometry(), float4x4::FromTRS(position, rotation, scale));
 	}
 }

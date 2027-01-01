@@ -190,6 +190,7 @@ public sealed class Vignette : PostEffect
 public sealed class OutlineEffect : PostEffect
 {
 	internal OutlineEffect() : base("Outline") { }
+	public int LayerMask { get => (int)Setting("layerMask"); set => Setting("layerMask", value); }
 	public float Opacity { get => Number("opacity"); set => Setting("opacity", value); }
 	[Usage("Draw creases where surface normals differ by 1 to 180 degrees. Zero switches crease lines off.")]
 	public float Crease { get => Number("crease"); set => Setting("crease", value); }

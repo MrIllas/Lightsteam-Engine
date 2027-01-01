@@ -6,7 +6,10 @@
 #include <string>
 
 struct aiMaterial;
-namespace Animation { struct Surface; }
+namespace Animation
+{
+	struct Surface;
+}
 
 namespace AssimpUtilities
 {

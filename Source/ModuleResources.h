@@ -23,33 +23,28 @@ struct ResourceProperties
 
 	// ImGui copies payload bytes. Resolve the UUID at drop time instead of
 	// copying a ProjectItem containing owning strings into the payload.
-	template<class T>
-	T* Find(const char* uuid) const
+	template<class T> T* Find(const char* uuid) const
 	{
-		auto found = resources.find(uuid);
+		const std::map<std::string, Resource*>::const_iterator found = resources.find(uuid);
 		return found == resources.end() ? nullptr : dynamic_cast<T*>(found->second);
 	}
 
 	void LoadFileIntoResource(Resource* resource);
 
-	template<class T>
-	std::vector<T*> GetResourcePool(RESOURCE_TYPE type)
+	template<class T> std::vector<T*> GetResourcePool(RESOURCE_TYPE type)
 	{
 		std::vector<T*> toReturn;
 
-		for (auto const& res : resources)
+		for (const std::pair<const std::string, Resource*>& res : resources)
 		{
 			if (res.second->GetType() == type)
 			{
-				T* aux = (T*)resources.at(res.first);
-
-				toReturn.emplace_back(aux);
+				toReturn.emplace_back(static_cast<T*>(res.second));
 			}
 		}
 
 		return toReturn;
 	}
-
 
 private:
 	static ResourceProperties* instance;
@@ -72,31 +67,17 @@ public:
 	~ModuleResources();
 
 	bool Init() override;
-	bool Start() override;
 
 	bool CleanUp() override;
 
-	UpdateStatus PreUpdate();
-	UpdateStatus Update();
-	UpdateStatus PostUpdate();
-
-	void UnloadResource(Resource* resource);
+	UpdateStatus PreUpdate() override;
 	void RefreshPackage(ProjectFolder* package);
 	void (*importModel)(ResourceModel*) = nullptr;
 	static RESOURCE_TYPE GetResourceType(const std::string& extension);
 
-public:
-	static std::map<std::string, Resource*> resources;
-	std::vector<Resource*> planDeleteLib;
-
-	bool requestFolderFileCheck = false;
-	bool requestFullFolderFileCheck = false;
-
 private:
 	void ImportFile(Resource* resource);
 	void FolderFileCheck(ProjectFolder* folder, bool fullCheck = false);
-
-	void LoadEngineResources();
 
 private:
 	ResourceProperties* resProps = nullptr;

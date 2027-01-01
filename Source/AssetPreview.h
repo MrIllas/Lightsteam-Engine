@@ -27,18 +27,18 @@ public:
 	AssetPreview();
 	~AssetPreview();
 
-	bool Empty() const { return scene.items.empty(); }
-	uint64_t Revision() const { return revision; }
-	size_t Vertices() const { return vertices; }
-	size_t Faces() const { return faces; }
+	bool Empty() const;
+	uint64_t Revision() const;
+	size_t Vertices() const;
+	size_t Faces() const;
 	void Render(Graphics::Handle target, float2 size, const Orbit& orbit);
 	// Draws from any camera. The overlay adds its shapes to the picture.
 	void Render(Graphics::Handle target, float2 size, Camera& view, const std::function<void()>& overlay = {});
 	Graphics::Handle Thumbnail(const std::shared_ptr<Material>& material, int resolution);
 
-	GameObject* Root() const { return root.get(); }
+	GameObject* Root() const;
 	static void DetachAnimators(nlohmann::ordered_json& rows);
-	const std::vector<ComponentAnimator*>& Animators() const { return animators; }
+	const std::vector<ComponentAnimator*>& Animators() const;
 	// Reads the objects again after a new pose.
 	void Refresh();
 	// A mesh ID limits both to the first object that draws this mesh.

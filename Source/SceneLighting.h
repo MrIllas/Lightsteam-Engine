@@ -20,7 +20,12 @@ public:
 	static void Collect(const GameObject& root, RenderScene& scene);
 	// How the built-in sky draws the sun. A fixed sun is part of its image. The shaders draw
 	// a moving disk, and also its glow when there is no atmosphere to scatter the light.
-	enum class SkySun { Fixed, Disk, DiskAndGlow };
+	enum class SkySun
+	{
+		Fixed,
+		Disk,
+		DiskAndGlow
+	};
 	static SkySun DescribeSun(const Camera& camera);
 	static void ApplySun(Graphics::ViewData& view, const Camera& camera);
 	static float3 SunGlow(const Camera& camera, const float3& ray);

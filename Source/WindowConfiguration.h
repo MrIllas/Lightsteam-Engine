@@ -18,7 +18,7 @@ class WindowConfiguration : public WindowSettings
 {
 public:
 	explicit WindowConfiguration(ModuleAI& ai, bool enabled = false);
-	void OpenEmber() { OpenCategory("General"); }
+	void OpenEmber();
 	static void DrawFrameLimit(Time& settings);
 
 private:

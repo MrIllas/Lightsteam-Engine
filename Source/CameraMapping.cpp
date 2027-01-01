@@ -15,14 +15,14 @@ StandardQuality Camera::Quality() const
 		capture.antiAliasing = 0;
 		return capture;
 	}
-	const auto& graphics = PlayerAPI::GetSettings().graphics;
+	const GraphicsSettings& graphics = PlayerAPI::GetSettings().graphics;
 	if (graphics.pipeline == GraphicsPipeline::Polyx)
 	{
 		StandardQuality native;
 		native.antiAliasing = 0;
 		return native;
 	}
-	auto quality = graphics.Active().quality;
+	StandardQuality quality = graphics.Active().quality;
 	if (quality.dynamicResolution)
 		quality.renderScale = (std::min)(quality.renderScale, (std::max)(quality.minRenderScale, dynamicScale));
 	// Shared output depth requires native resolution, but shadow limits and
@@ -39,7 +39,8 @@ StandardQuality Camera::Quality() const
 
 void Camera::AdaptResolution(float milliseconds, uint64_t frame)
 {
-	if (lastScaleFrame == frame && frame) return;
+	if (lastScaleFrame == frame && frame)
+		return;
 	const bool measured = milliseconds > 0 && std::isfinite(milliseconds);
 	if (!measured || lastScaleFrame + 1 != frame)
 	{
@@ -48,12 +49,15 @@ void Camera::AdaptResolution(float milliseconds, uint64_t frame)
 		stableFrames = 0;
 	}
 	lastScaleFrame = frame;
-	if (!measured) return;
-	const auto quality = Quality();
-	if (!quality.dynamicResolution) return;
+	if (!measured)
+		return;
+	const StandardQuality quality = Quality();
+	if (!quality.dynamicResolution)
+		return;
 	smoothedTime = smoothedTime > 0 ? std::lerp(smoothedTime, milliseconds, .15f) : milliseconds;
 	// Hysteresis and quantized steps keep resource reallocations out of ordinary fluctuations.
-	if (++stableFrames < 12) return;
+	if (++stableFrames < 12)
+		return;
 	stableFrames = 0;
 	if (smoothedTime > quality.frameBudget * 1.06f)
 		dynamicScale = (std::max)(quality.minRenderScale, quality.renderScale - .0625f);
@@ -63,15 +67,17 @@ void Camera::AdaptResolution(float milliseconds, uint64_t frame)
 
 GraphicsPipeline Camera::Pipeline() const
 {
-	const auto pipeline = ProjectGraphicsPipeline();
-	if (sceneView && pipeline == GraphicsPipeline::Polyx) return GraphicsPipeline::Rasterized;
+	const GraphicsPipeline pipeline = ProjectGraphicsPipeline();
+	if (sceneView && pipeline == GraphicsPipeline::Polyx)
+		return GraphicsPipeline::Rasterized;
 	return pipeline;
 }
 
 void Camera::SyncGraphicsProfile()
 {
-	const auto& id = PlayerAPI::GetSettings().graphics.Active().id;
-	if (graphicsProfileId == id) return;
+	const std::string& id = PlayerAPI::GetSettings().graphics.Active().id;
+	if (graphicsProfileId == id)
+		return;
 	graphicsProfileId = id;
 	ResetMotion();
 	ResetExposure();
@@ -83,12 +89,16 @@ void Camera::SyncGraphicsProfile()
 
 void Camera::TrackTurn(uint64_t frame)
 {
-	if (lastViewFrame == frame) return;
+	if (lastViewFrame == frame)
+		return;
 	float delta = (std::max)(lastFront.DistanceSq(frustum.front), lastUp.DistanceSq(frustum.up));
 	// A discontinuity (including a stepped turn) reanchors immediately.
-	if (lastViewFrame + 1 != frame || delta > .1f) settleFrames = 0;
-	else if (delta > .00000025f) settleFrames = 2;
-	else if (settleFrames && delta < .00000001f) --settleFrames;
+	if (lastViewFrame + 1 != frame || delta > .1f)
+		settleFrames = 0;
+	else if (delta > .00000025f)
+		settleFrames = 2;
+	else if (settleFrames && delta < .00000001f)
+		--settleFrames;
 	lastFront = frustum.front;
 	lastUp = frustum.up;
 	lastViewFrame = frame;
@@ -101,8 +111,10 @@ bool Camera::Turning() const
 
 void CameraMapping::FitLens(Frustum& lens, float aspect)
 {
-	if (lens.type == OrthographicFrustum) lens.orthographicWidth = lens.orthographicHeight * aspect;
-	else lens.horizontalFov = 2.f * atanf(tanf(lens.verticalFov * .5f) * aspect);
+	if (lens.type == OrthographicFrustum)
+		lens.orthographicWidth = lens.orthographicHeight * aspect;
+	else
+		lens.horizontalFov = 2.f * atanf(tanf(lens.verticalFov * .5f) * aspect);
 }
 
 // Match the point-sampled resolve at the physical output pixel center.
@@ -111,7 +123,8 @@ bool CameraMapping::RasterPixel(float2 point, int& x, int& y) const
 {
 	float px = point.x - content.x;
 	float py = point.y - content.y;
-	if (!(px >= 0 && px < content.width && py >= 0 && py < content.height)) return false;
+	if (!(px >= 0 && px < content.width && py >= 0 && py < content.height))
+		return false;
 	float u = (floorf(px) + .5f) / content.width;
 	float v = 1.f - (floorf(py) + .5f) / content.height;
 	x = std::clamp(int((crop.x + u * crop.z) * width), 0, width - 1);
@@ -128,7 +141,7 @@ CameraMapping Camera::Mapping(int width, int height) const
 	view.draw = frustum;
 	CameraMapping::FitLens(view.draw, float(view.width) / view.height);
 	view.lens = view.draw;
-	const auto pipeline = Pipeline();
+	const GraphicsPipeline pipeline = Pipeline();
 	RenderPipeline::For(pipeline).MapView(*this, view);
 	if (!standardStack && pipeline != GraphicsPipeline::Polyx)
 	{
@@ -141,7 +154,7 @@ CameraMapping Camera::Mapping(int width, int height) const
 
 CameraRect Camera::Presented(Camera& result, int width, int height) const
 {
-	auto mapping = Mapping(width, height);
+	CameraMapping mapping = Mapping(width, height);
 	result.CopyView(*this);
 	result.rasterMapping = mapping;
 	result.frustum = mapping.lens;

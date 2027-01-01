@@ -24,7 +24,8 @@ NativeWindowProperties::NativeWindowProperties()
 
 NativeWindowProperties* NativeWindowProperties::Instance()
 {
-	if (nativeWindowProps == nullptr) nativeWindowProps = new NativeWindowProperties();
+	if (nativeWindowProps == nullptr)
+		nativeWindowProps = new NativeWindowProperties();
 
 	return nativeWindowProps;
 }
@@ -55,7 +56,8 @@ void NativeWindowProperties::ToggleFullscreenDesktop()
 		}
 		fullscreen = false;
 	}
-	if (!SDL_SetWindowFullscreen(window, fullScreenDesktop)) fullScreenDesktop = !fullScreenDesktop;
+	if (!SDL_SetWindowFullscreen(window, fullScreenDesktop))
+		fullScreenDesktop = !fullScreenDesktop;
 }
 
 void NativeWindowProperties::ToggleFullscreen()
@@ -71,7 +73,8 @@ void NativeWindowProperties::ToggleFullscreen()
 		}
 		fullScreenDesktop = false;
 	}
-	if (!SDL_SetWindowFullscreen(window, fullscreen)) fullscreen = !fullscreen;
+	if (!SDL_SetWindowFullscreen(window, fullscreen))
+		fullscreen = !fullscreen;
 }
 
 void NativeWindowProperties::ToggleResizable()

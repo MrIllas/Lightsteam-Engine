@@ -91,23 +91,23 @@ public:
 	// Swap in a new program. A failure keeps the working one.
 	void Replace(CompiledShader next);
 
-	const std::string& Id() const { return id; }
-	const std::string& Name() const { return compiled.name; }
-	const std::vector<ShaderProperty>& Properties() const { return compiled.properties; }
+	const std::string& Id() const;
+	const std::string& Name() const;
+	const std::vector<ShaderProperty>& Properties() const;
 	const ShaderProperty* FindProperty(const std::string& name) const;
 	const ShaderProperty* FindSemantic(std::string_view semantic) const;
-	const ShaderFeatures& Features() const { return compiled.features; }
+	const ShaderFeatures& Features() const;
 	bool Uses(const std::string& name) const;
-	const Graphics::RenderState& State() const { return compiled.state; }
-	float BoundsPadding() const { return compiled.boundsPadding; }
-	const Graphics::Program& Program() const { return compiled.program; }
-	bool IsGenerator() const { return !compiled.program.generator.empty(); }
-	Graphics::Handle Handle() const { return handle; }
+	const Graphics::RenderState& State() const;
+	float BoundsPadding() const;
+	const Graphics::Program& Program() const;
+	bool IsGenerator() const;
+	Graphics::Handle Handle() const;
 	bool HasPass(ShaderPass pass) const;
 	const Graphics::Program& PassProgram(ShaderPass pass) const;
 	Graphics::Handle PassHandle(ShaderPass pass) const;
-	const std::map<std::string, std::string>& Includes() const { return compiled.includes; }
-	uint64_t Revision() const { return revision; }
+	const std::map<std::string, std::string>& Includes() const;
+	uint64_t Revision() const;
 
 	// The editor supplies the compiler. Players only decode compiled shaders.
 	using Compiler = CompiledShader (*)(const std::string& source, const std::string& path);

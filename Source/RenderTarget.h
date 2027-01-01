@@ -11,15 +11,9 @@ public:
 	~RenderTarget();
 
 	void Resize(int w, int h);
-	void Begin(bool empty = false) const
-	{
-		if (GetTexture()) Graphics::BeginTarget(GetTexture(), empty);
-	}
-	void End() const
-	{
-		if (GetTexture()) Graphics::EndTarget();
-	}
-	Graphics::Handle GetTexture() const { return handles[Graphics::FrameSlot()]; }
+	void Begin(bool empty = false) const;
+	void End() const;
+	Graphics::Handle GetTexture() const;
 
 private:
 	std::array<Graphics::Handle, Graphics::framesInFlight> handles{};

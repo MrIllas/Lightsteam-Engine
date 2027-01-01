@@ -77,7 +77,7 @@ public:
 	void Saved(const std::string& path);
 	void Protect(const std::string& path);
 	void ReplaceAsset(const std::string& path, const std::string& data);
-	void Imported() { imported = true; }
+	void Imported();
 	void CheckSettings(bool movingScenes = false) const;
 	void CheckSave(const std::string& path);
 	void Request(int chat, bool redo);
@@ -85,10 +85,7 @@ public:
 	void Purge(const std::string& id);
 	void Refresh();
 	bool Dirty() const;
-	bool MatchesSavedScene(uint64_t version, const Json& snapshot) const
-	{
-		return started && !sceneDeleted && generation == version && recovery.is_null() && saved == snapshot;
-	}
+	bool MatchesSavedScene(uint64_t version, const Json& snapshot) const;
 	std::string error;
 
 private:

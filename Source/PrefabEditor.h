@@ -1,7 +1,7 @@
 #pragma once
 #include <functional>
 #include <string>
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 #include <vector>
 class GameObject;
 class ProjectFolder;
@@ -9,6 +9,29 @@ class ModuleScene;
 
 namespace PrefabEditor
 {
+	struct Session
+	{
+		struct Isolation
+		{
+			std::string asset, path, selection, original;
+			nlohmann::ordered_json scene, saved;
+			std::vector<nlohmann::ordered_json> undo;
+			size_t cursor = 0;
+			int lastInput = 0; // The frame of the last possible edit.
+			double checked = 0;
+		} edit;
+		struct SaveDialog
+		{
+			std::string root, folder, name;
+			bool request = false;
+		} dialog;
+
+		std::function<void(ModuleScene&)> pending;
+		std::string error;
+		bool refreshNeeded = false;
+		bool sceneReplaced = false;
+	};
+
 	void Open(const std::string& id);
 	void RequestSave();
 	void CreateAsset(ModuleScene& scene, const std::string& root, const std::string& folderPath, const std::string& name);

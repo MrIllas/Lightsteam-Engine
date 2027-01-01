@@ -25,9 +25,10 @@ namespace
 	std::filesystem::path CachePath(const VkPhysicalDeviceProperties& properties)
 	{
 		std::unique_ptr<char, decltype(&SDL_free)> root(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
-		if (!root) return {};
-		auto name = "Vulkan-" + std::to_string(properties.vendorID) + "-" +
-			std::to_string(properties.deviceID) + "-" + std::to_string(properties.driverVersion) + ".cache";
+		if (!root)
+			return {};
+		std::string name = "Vulkan-" + std::to_string(properties.vendorID) + "-" + std::to_string(properties.deviceID) + "-" +
+			std::to_string(properties.driverVersion) + ".cache";
 		return std::filesystem::path(reinterpret_cast<const char8_t*>(root.get())) / name;
 	}
 }
@@ -35,7 +36,8 @@ namespace
 bool Graphics::PipelineCache::Compatible(std::string_view bytes, const VkPhysicalDeviceProperties& properties)
 {
 	VkPipelineCacheHeaderVersionOne header{};
-	if (bytes.size() < sizeof(header) || bytes.size() > maxBytes) return false;
+	if (bytes.size() < sizeof(header) || bytes.size() > maxBytes)
+		return false;
 	std::memcpy(&header, bytes.data(), sizeof(header));
 	return header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && header.headerSize == sizeof(header) &&
 		header.vendorID == properties.vendorID && header.deviceID == properties.deviceID &&
@@ -50,7 +52,7 @@ void Graphics::PipelineCache::Open(VkDevice device, const VkPhysicalDeviceProper
 	{
 		path = CachePath(properties);
 		std::error_code error;
-		const auto size = std::filesystem::file_size(path, error);
+		const uint64_t size = std::filesystem::file_size(path, error);
 		if (!error && size > sizeof(uint32_t) && size <= maxBytes + sizeof(uint32_t))
 		{
 			bytes = GameFiles::Read(path);
@@ -72,15 +74,18 @@ void Graphics::PipelineCache::Open(VkDevice device, const VkPhysicalDeviceProper
 		std::fprintf(stderr, "Reading Vulkan pipeline cache failed. %s\n", e.what());
 	}
 
-	if (vkCreatePipelineCache(device, &info, nullptr, &cache) == VK_SUCCESS) return;
+	if (vkCreatePipelineCache(device, &info, nullptr, &cache) == VK_SUCCESS)
+		return;
 	info.initialDataSize = 0;
 	info.pInitialData = nullptr;
-	if (vkCreatePipelineCache(device, &info, nullptr, &cache) != VK_SUCCESS) cache = VK_NULL_HANDLE;
+	if (vkCreatePipelineCache(device, &info, nullptr, &cache) != VK_SUCCESS)
+		cache = VK_NULL_HANDLE;
 }
 
 void Graphics::PipelineCache::Close(VkDevice device, bool save)
 {
-	if (!cache) return;
+	if (!cache)
+		return;
 	try
 	{
 		size_t size = 0;
@@ -91,7 +96,7 @@ void Graphics::PipelineCache::Close(VkDevice device, bool save)
 			if (vkGetPipelineCacheData(device, cache, &size, data.data()) == VK_SUCCESS)
 			{
 				data.resize(size);
-				const auto checksum = Checksum(data);
+				const uint32_t checksum = Checksum(data);
 				data.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
 				GameFiles::Replace(path, data);
 			}

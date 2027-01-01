@@ -20,7 +20,6 @@
 #include <sstream>
 #include <stdexcept>
 
-
 #pragma region Time
 Time::Time()
 {
@@ -28,7 +27,8 @@ Time::Time()
 
 Time* Time::Instance()
 {
-	if (gTime == nullptr) gTime = new Time();
+	if (gTime == nullptr)
+		gTime = new Time();
 	return gTime;
 }
 
@@ -42,8 +42,10 @@ void Time::Delete()
 
 float Time::GetActiveDeltaTime()
 {
-	if (GameTime::IsStopped()) return frameTime;
-	else return GameTime::GetDeltaTime();
+	if (GameTime::IsStopped())
+		return frameTime;
+	else
+		return GameTime::GetDeltaTime();
 }
 
 Time* Time::gTime = nullptr;
@@ -77,14 +79,15 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 	AddModule(resources);
 	AddModule(camera);
 	AddModule(audio);
-	if (editor) AddModule(editor);
+	if (editor)
+		AddModule(editor);
 	if (extra)
 	{
 		AddModule(extra);
 	}
 	AddModule(scene);
 
-	// Renderer last!
+	// UI renders after the scene.
 	AddModule(renderer3D);
 	ui = new ModuleUI(this);
 	AddModule(ui);
@@ -109,10 +112,11 @@ bool Application::Init(bool offscreen)
 
 	LOG(LOG_TYPE::ENGINE, "-------------- Initializing Modules --------------");
 	// Call Init() in all modules
-	for (int i = 0, count = listModules.Count(); i < count; i++)
+	for (Module* module : modules)
 	{
-		initialized = i + 1;
-		if (!listModules[i]->Init()) return false;
+		++initialized;
+		if (!module->Init())
+			return false;
 	}
 
 	// Every module can add a fixed Library root. The filesystem is ready after Init.
@@ -120,9 +124,9 @@ bool Application::Init(bool offscreen)
 	{
 		try
 		{
-			for (int i = 0, count = listModules.Count(); i < count; i++)
+			for (Module* module : modules)
 			{
-				const auto root = listModules[i]->GetLibraryRoot();
+				const std::optional<LibraryRoot> root = module->GetLibraryRoot();
 				if (root)
 				{
 					fileSystem->RegisterLibraryRoot(*root);
@@ -139,13 +143,15 @@ bool Application::Init(bool offscreen)
 	// After all Init calls we call Start() in all modules
 	LOG(LOG_TYPE::ENGINE, "-------------- Starting Modules --------------");
 
-	for (int i = 0, count = listModules.Count(); i < count; i++)
+	for (Module* module : modules)
 	{
-		if (!listModules[i]->Start()) return false;
+		if (!module->Start())
+			return false;
 	}
 
 	// Load Editor Configuration
-	if (!game && !offscreen) LoadEditorConfiguration();
+	if (!game && !offscreen)
+		LoadEditorConfiguration();
 	if (game)
 	{
 		gTime->capEnabled = false;
@@ -158,7 +164,7 @@ bool Application::Init(bool offscreen)
 
 void Application::AddModule(Module* mod)
 {
-	listModules.Add(mod);
+	modules.push_back(mod);
 }
 
 // ---------------------------------------------
@@ -177,8 +183,10 @@ void Application::FinishUpdate()
 		}
 		deadline += period;
 		const Uint64 now = SDL_GetTicksNS();
-		if (now < deadline) SDL_DelayPrecise(deadline - now);
-		else deadline = now;
+		if (now < deadline)
+			SDL_DelayPrecise(deadline - now);
+		else
+			deadline = now;
 	}
 	previousLimit = limit;
 
@@ -192,8 +200,9 @@ UpdateStatus Application::Update()
 	RenderTrace::Scope timing{"update"};
 	frameStart = SDL_GetTicksNS();
 	GameTime::SampleFrame(gTime->frameTime);
-	const auto status = RunFrame();
-	if (status == UPDATE_CONTINUE) FinishUpdate();
+	const UpdateStatus status = RunFrame();
+	if (status == UPDATE_CONTINUE)
+		FinishUpdate();
 	return status;
 }
 
@@ -202,11 +211,15 @@ UpdateStatus Application::Step(bool tick)
 	gTime->frameTime = float(WorldTime::fixedDeltaTime);
 	gTime->deltaTime = gTime->frameTime;
 	const bool paused = GameTime::IsPaused();
-	if (paused) GameTime::Unpause();
-	if (tick) GameTime::Tick();
-	else GameTime::SampleFrame(WorldTime::fixedDeltaTime);
-	const auto status = RunFrame();
-	if (paused) GameTime::Pause();
+	if (paused)
+		GameTime::Unpause();
+	if (tick)
+		GameTime::Tick();
+	else
+		GameTime::SampleFrame(WorldTime::fixedDeltaTime);
+	const UpdateStatus status = RunFrame();
+	if (paused)
+		GameTime::Pause();
 	return status;
 }
 
@@ -214,19 +227,25 @@ UpdateStatus Application::RunFrame()
 {
 	UpdateStatus ret = isStopping ? UPDATE_STOP : UPDATE_CONTINUE;
 
-	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (Module* module : modules)
 	{
-		ret = listModules[i]->PreUpdate();
+		if (ret != UPDATE_CONTINUE)
+			break;
+		ret = module->PreUpdate();
 	}
 
-	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (Module* module : modules)
 	{
-		ret = listModules[i]->Update();
+		if (ret != UPDATE_CONTINUE)
+			break;
+		ret = module->Update();
 	}
 
-	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (Module* module : modules)
 	{
-		ret = listModules[i]->PostUpdate();
+		if (ret != UPDATE_CONTINUE)
+			break;
+		ret = module->PostUpdate();
 	}
 
 	return ret;
@@ -234,15 +253,17 @@ UpdateStatus Application::RunFrame()
 
 bool Application::CleanUp()
 {
-	if (cleaned) return true;
+	if (cleaned)
+		return true;
 	cleaned = true;
 	// Stop all cancellable work together, before releasing resources borrowed by workers.
-	if (editor) BackgroundJobManager::Instance().Shutdown();
+	if (editor)
+		BackgroundJobManager::Instance().Shutdown();
 	persist = running && !game && !offscreen;
 	bool ok = true;
 	for (int i = initialized - 1; i >= 0; --i)
 	{
-		auto module = listModules[i];
+		Module* module = modules[i];
 		if (module == renderer3D)
 		{
 			try
@@ -257,7 +278,8 @@ bool Application::CleanUp()
 		}
 		try
 		{
-			if (!module->CleanUp()) ok = false;
+			if (!module->CleanUp())
+				ok = false;
 		}
 		catch (const std::exception& e)
 		{
@@ -268,13 +290,16 @@ bool Application::CleanUp()
 		{
 			ok = false;
 		}
-		if (!ok) persist = false;
+		if (!ok)
+			persist = false;
 	}
-	for (int i = listModules.Count() - 1; i >= 0; --i)
+	while (!modules.empty())
 	{
-		RELEASE(listModules[i]);
+		delete modules.back();
+		modules.pop_back();
 	}
-	if (gTime) Time::Delete();
+	if (gTime)
+		Time::Delete();
 	return ok;
 }
 
@@ -286,7 +311,7 @@ static void UpgradeWindowSettings(pugi::xml_node root)
 		root.child("Window").set_name("NativeWindow");
 	}
 
-	auto editor = root.child("Editor");
+	pugi::xml_node editor = root.child("Editor");
 	if (!editor.child("Library"))
 	{
 		editor.child("Project").set_name("Library");
@@ -299,16 +324,16 @@ static void UpgradeWindowSettings(pugi::xml_node root)
 
 static bool ReadEditorConfiguration(pugi::xml_document& config)
 {
-	const auto result = config.load_file(CONFIG_FILENAME);
-	auto root = config.child("config");
+	const pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
+	pugi::xml_node root = config.child("config");
 	if (!result || !root)
 	{
-		LOG(LOG_TYPE::ERRO, "Cannot read %s: %s", CONFIG_FILENAME,
-			result ? "missing config root" : result.description());
+		LOG(LOG_TYPE::ERRO, "Cannot read %s: %s", CONFIG_FILENAME, result ? "missing config root" : result.description());
 		return false;
 	}
 	UpgradeWindowSettings(root);
-	if (!root.child("NativeWindow")) root.append_child("NativeWindow");
+	if (!root.child("NativeWindow"))
+		root.append_child("NativeWindow");
 	return true;
 }
 
@@ -317,16 +342,17 @@ void Application::LoadEditorConfiguration()
 
 	pugi::xml_document config;
 
-	if (!ReadEditorConfiguration(config)) return;
+	if (!ReadEditorConfiguration(config))
+		return;
 
-	for (int i = 0, count = listModules.Count(); i < count; i++)
+	for (Module* module : modules)
 	{
-		pugi::xml_node data = config.child("config").child(listModules[i]->name.c_str());
-		listModules[i]->LoadSettingsData(data);
+		pugi::xml_node data = config.child("config").child(module->name.c_str());
+		module->LoadSettingsData(data);
 	}
 
 	// Load fps cap
-	auto limit = config.child("config").child("Application").child("FpsCap");
+	pugi::xml_node limit = config.child("config").child("Application").child("FpsCap");
 	gTime->capEnabled = limit.attribute("enabled").as_bool(true);
 	gTime->frameCap = SDL_clamp(limit.attribute("value").as_int(60), 1, Time::maxFrameCap);
 }
@@ -335,21 +361,26 @@ void Application::SaveEditorConfiguration()
 {
 	pugi::xml_document config;
 
-	if (!ReadEditorConfiguration(config)) return;
+	if (!ReadEditorConfiguration(config))
+		return;
 
-	for (int i = 0, count = listModules.Count(); i < count; i++)
+	for (Module* module : modules)
 	{
-		pugi::xml_node data = config.child("config").child(listModules[i]->name.c_str());
-		listModules[i]->SaveSettingsData(data);
+		pugi::xml_node data = config.child("config").child(module->name.c_str());
+		module->SaveSettingsData(data);
 	}
 
 	// Save fps cap
-	auto application = config.child("config").child("Application");
-	if (!application) application = config.child("config").append_child("Application");
-	auto limit = application.child("FpsCap");
-	if (!limit) limit = application.append_child("FpsCap");
-	if (!limit.attribute("value")) limit.append_attribute("value");
-	if (!limit.attribute("enabled")) limit.append_attribute("enabled");
+	pugi::xml_node application = config.child("config").child("Application");
+	if (!application)
+		application = config.child("config").append_child("Application");
+	pugi::xml_node limit = application.child("FpsCap");
+	if (!limit)
+		limit = application.append_child("FpsCap");
+	if (!limit.attribute("value"))
+		limit.append_attribute("value");
+	if (!limit.attribute("enabled"))
+		limit.append_attribute("enabled");
 	limit.attribute("value") = gTime->frameCap;
 	limit.attribute("enabled") = gTime->capEnabled;
 
@@ -367,7 +398,8 @@ void Application::SaveEditorConfiguration()
 
 void Application::StopEngine()
 {
-	if (canQuit && !canQuit()) return;
+	if (canQuit && !canQuit())
+		return;
 	isStopping = true;
 
 	LOG(LOG_TYPE::NONE, "                                        ,;######;,   ## ");
@@ -385,5 +417,16 @@ void Application::StopEngine()
 	LOG(LOG_TYPE::NONE, "                                 ####       ####        ");
 	LOG(LOG_TYPE::NONE, "                                 #####      #####       ");
 
-	if (!game && !offscreen) SaveEditorConfiguration();
+	if (!game && !offscreen)
+		SaveEditorConfiguration();
+}
+
+bool Application::Offscreen() const
+{
+	return offscreen;
+}
+
+bool Application::SaveOnExit() const
+{
+	return persist;
 }

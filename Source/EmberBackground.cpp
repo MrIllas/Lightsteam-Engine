@@ -9,7 +9,6 @@
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
 #include "ModuleRenderer3D.h"
-#include "FrameBuffer.h"
 #include "CameraAsset.h"
 #include "EmberMedia.h"
 #include "imgui.h"
@@ -53,39 +52,42 @@ namespace
 	{
 		std::string text = saved ? "Script saved. C# compilation failed." : "C# compilation failed.";
 		size_t count = 0;
-		for (auto& d : diagnostics)
+		for (const nlohmann::json& d : diagnostics)
 		{
-			if (!d.is_object() || d.value("severity", "Error") != "Error") continue;
+			if (!d.is_object() || d.value("severity", "Error") != "Error")
+				continue;
 			auto safe = [&](const char* key, size_t limit)
 			{
-				auto value = d.value(key, "");
+				std::string value = d.value(key, "");
 				if (value.size() > limit || Ember::SensitiveText(value) || value.find_first_of("\r\n\0", 0, 3) != value.npos)
 				{
 					return std::string("[withheld]");
 				}
 				return value;
 			};
-			auto code = safe("code", 24), path = safe("path", 240);
+			std::string code = safe("code", 24), path = safe("path", 240);
 			if (path.find(':') != path.npos || path.starts_with('/') || path.starts_with('\\') || path.contains(".."))
 			{
 				path = path.substr(path.find_last_of(":/\\") + 1);
 			}
 			// #error can embed arbitrary source text in a diagnostic.
-			auto message = code == "CS1029" ? std::string("#error directive") : safe("message", 400);
+			std::string message = code == "CS1029" ? std::string("#error directive") : safe("message", 400);
 			if (++count > 8 || text.size() > 2400)
 			{
 				text += "\nAdditional errors omitted.";
 				break;
 			}
-			text += "\n" + code + " " + path + "(" + std::to_string(d.value("line", 0)) + "," +
-				std::to_string(d.value("column", 0)) + ") " + message;
+			text += "\n" + code + " " + path + "(" + std::to_string(d.value("line", 0)) + "," + std::to_string(d.value("column", 0)) + ") " +
+				message;
 		}
-		if (count) throw Ember::CompilerIssue(text + Ember::UnityCorrections(text));
+		if (count)
+			throw Ember::CompilerIssue(text + Ember::UnityCorrections(text));
 	}
 
 	void Check(bool valid, const char* operation)
 	{
-		if (!valid) throw std::runtime_error(std::string(operation) + " failed (" + std::to_string(GetLastError()) + ").");
+		if (!valid)
+			throw std::runtime_error(std::string(operation) + " failed (" + std::to_string(GetLastError()) + ").");
 	}
 
 	struct Handle
@@ -93,7 +95,8 @@ namespace
 		HANDLE value = nullptr;
 		~Handle()
 		{
-			if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value);
+			if (value && value != INVALID_HANDLE_VALUE)
+				CloseHandle(value);
 		}
 	};
 
@@ -108,85 +111,104 @@ namespace
 
 		~Sandbox()
 		{
-			if (job.value) TerminateJobObject(job.value, 1);
-			if (process.value) WaitForSingleObject(process.value, 3000);
+			if (job.value)
+				TerminateJobObject(job.value, 1);
+			if (process.value)
+				WaitForSingleObject(process.value, 3000);
 			if (caps.AppContainerSid)
 			{
 				FreeSid(caps.AppContainerSid);
 				DeleteAppContainerProfile(name.c_str());
 			}
 			std::error_code ec;
-			if (!directory.empty()) fs::remove_all(directory, ec);
+			if (!directory.empty())
+				fs::remove_all(directory, ec);
 		}
 
 		void Grant(fs::path path, bool write)
 		{
 			EXPLICIT_ACCESSW access{};
 			access.grfAccessPermissions = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
-			if (write) access.grfAccessPermissions |= FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD;
+			if (write)
+				access.grfAccessPermissions |= FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD;
 			access.grfAccessMode = GRANT_ACCESS;
 			access.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
 			access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
 			access.Trustee.ptstrName = static_cast<LPWSTR>(caps.AppContainerSid);
 			PACL acl = nullptr, prior = nullptr;
 			PSECURITY_DESCRIPTOR descriptor = nullptr;
-			auto status = GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &prior, nullptr, &descriptor);
-			if (!status) status = SetEntriesInAclW(1, &access, prior, &acl);
-			auto text = path.wstring();
-			if (!status) status = SetNamedSecurityInfoW(text.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
+			DWORD status =
+				GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &prior, nullptr, &descriptor);
+			if (!status)
+				status = SetEntriesInAclW(1, &access, prior, &acl);
+			std::wstring text = path.wstring();
+			if (!status)
+				status = SetNamedSecurityInfoW(text.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
 			LocalFree(acl);
 			LocalFree(descriptor);
-			if (status) throw std::runtime_error("Cannot configure the disposable directory.");
-			if (!write) return;
-			Check(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1, &descriptor, nullptr) != 0, "Worker integrity label");
-			const auto ok = SetFileSecurityW(text.c_str(), LABEL_SECURITY_INFORMATION, descriptor);
+			if (status)
+				throw std::runtime_error("Cannot configure the disposable directory.");
+			if (!write)
+				return;
+			Check(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1, &descriptor, nullptr) != 0,
+				"Worker integrity label");
+			const BOOL ok = SetFileSecurityW(text.c_str(), LABEL_SECURITY_INFORMATION, descriptor);
 			LocalFree(descriptor);
 			Check(ok != 0, "Worker directory integrity");
 		}
 
 		void Prepare()
 		{
-			auto temp = fs::temp_directory_path() / ("Ember-" + LS_UUID::Generate());
+			std::filesystem::path temp = fs::temp_directory_path() / ("Ember-" + LS_UUID::Generate());
 			Check(fs::create_directory(temp), "Worker folder");
 			directory = temp;
 			name = L"Lightsteam." + directory.filename().wstring();
-			auto hr = CreateAppContainerProfile(name.c_str(), L"Ember", L"Disposable script check", nullptr, 0, &caps.AppContainerSid);
-			if (FAILED(hr)) throw std::runtime_error("AppContainer unavailable (" + std::to_string(HRESULT_CODE(hr)) + ").");
+			HRESULT hr = CreateAppContainerProfile(name.c_str(), L"Ember", L"Disposable script check", nullptr, 0, &caps.AppContainerSid);
+			if (FAILED(hr))
+				throw std::runtime_error("AppContainer unavailable (" + std::to_string(HRESULT_CODE(hr)) + ").");
 			Grant(directory, false);
-			auto work = directory / "work";
+			std::filesystem::path work = directory / "work";
 			fs::create_directory(work);
 			Grant(work, true);
 		}
 
 		void Launch(std::stop_token stop, const fs::path& bin)
 		{
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
-			auto work = directory / "work";
-			auto exe = directory / "Lightsteam Engine.exe";
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
+			std::filesystem::path work = directory / "work";
+			std::filesystem::path exe = directory / "Lightsteam Engine.exe";
 			wchar_t module[32768]{};
 			const DWORD length = GetModuleFileNameW(nullptr, module, DWORD(std::size(module)));
 			Check(length && length < std::size(module), "Worker executable path");
 			fs::copy_file(module, exe);
-			for (auto& file : fs::directory_iterator(bin))
+			for (const std::filesystem::directory_entry& file : fs::directory_iterator(bin))
 			{
-				if (stop.stop_requested()) throw BackgroundJobCancelled();
-				if (file.path().extension() == ".dll") fs::copy_file(file.path(), directory / file.path().filename());
+				if (stop.stop_requested())
+					throw BackgroundJobCancelled();
+				if (file.path().extension() == ".dll")
+					fs::copy_file(file.path(), directory / file.path().filename());
 			}
-			for (auto folder : {"DotNet", "Managed", "ScriptTools"})
+			for (const char* folder : {"DotNet", "Managed", "ScriptTools"})
 			{
 				fs::create_directory(directory / folder);
-				for (auto& file : fs::recursive_directory_iterator(bin / folder))
+				for (const std::filesystem::directory_entry& file : fs::recursive_directory_iterator(bin / folder))
 				{
-					if (stop.stop_requested()) throw BackgroundJobCancelled();
-					auto dest = directory / file.path().lexically_relative(bin);
-					if (file.is_directory()) fs::create_directories(dest);
-					else if (file.is_regular_file()) fs::copy_file(file.path(), dest);
+					if (stop.stop_requested())
+						throw BackgroundJobCancelled();
+					std::filesystem::path dest = directory / file.path().lexically_relative(bin);
+					if (file.is_directory())
+						fs::create_directories(dest);
+					else if (file.is_regular_file())
+						fs::copy_file(file.path(), dest);
 				}
 			}
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			job.value = CreateJobObjectW(nullptr, nullptr);
 			JOBOBJECT_EXTENDED_LIMIT_INFORMATION quota{};
-			quota.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY;
+			quota.BasicLimitInformation.LimitFlags =
+				JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY;
 			quota.BasicLimitInformation.ActiveProcessLimit = 1;
 			quota.JobMemoryLimit = SIZE_T(1536) * 1024 * 1024;
 			Check(job.value && SetInformationJobObject(job.value, JobObjectExtendedLimitInformation, &quota, sizeof(quota)), "Worker job");
@@ -203,23 +225,28 @@ namespace
 			info.StartupInfo.wShowWindow = SW_HIDE;
 			info.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
 			Check(InitializeProcThreadAttributeList(info.lpAttributeList, 1, 0, &bytes) != 0, "Worker attributes");
-			auto command = L"\"" + exe.wstring() + L"\" --ember-worker";
+			std::wstring command = L"\"" + exe.wstring() + L"\" --ember-worker";
 			wchar_t windows[MAX_PATH]{};
 			GetWindowsDirectoryW(windows, MAX_PATH);
 			std::wstring environment;
-			for (auto& line : std::vector<std::wstring>{L"APPDATA=" + work.wstring(), L"DOTNET_EnableDiagnostics=0",
-					 L"LOCALAPPDATA=" + work.wstring(), L"PATH=" + std::wstring(windows) + L"\\System32", L"SystemRoot=" + std::wstring(windows),
-					 L"TEMP=" + work.wstring(), L"TMP=" + work.wstring(), L"USERPROFILE=" + work.wstring(), L"WINDIR=" + std::wstring(windows)})
+			for (std::wstring& line :
+				std::vector<std::wstring>{L"APPDATA=" + work.wstring(), L"DOTNET_EnableDiagnostics=0", L"LOCALAPPDATA=" + work.wstring(),
+					L"PATH=" + std::wstring(windows) + L"\\System32", L"SystemRoot=" + std::wstring(windows), L"TEMP=" + work.wstring(),
+					L"TMP=" + work.wstring(), L"USERPROFILE=" + work.wstring(), L"WINDIR=" + std::wstring(windows)})
 			{
 				environment += line + L'\0';
 			}
 			PROCESS_INFORMATION pi{};
-			auto created = UpdateProcThreadAttribute(info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof(caps), nullptr, nullptr) &&
-				CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | BELOW_NORMAL_PRIORITY_CLASS,
+			bool created = UpdateProcThreadAttribute(
+							   info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &caps, sizeof(caps), nullptr, nullptr) &&
+				CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE,
+					CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
+						BELOW_NORMAL_PRIORITY_CLASS,
 					environment.data(), work.c_str(), &info.StartupInfo, &pi);
-			auto error = GetLastError();
+			DWORD error = GetLastError();
 			DeleteProcThreadAttributeList(info.lpAttributeList);
-			if (!created) throw std::runtime_error("Isolated worker startup failed (" + std::to_string(error) + ").");
+			if (!created)
+				throw std::runtime_error("Isolated worker startup failed (" + std::to_string(error) + ").");
 			Handle thread{pi.hThread};
 			process.value = pi.hProcess;
 			if (!AssignProcessToJobObject(job.value, pi.hProcess))
@@ -235,11 +262,12 @@ namespace
 	{
 		// The response name can be visible while Windows still holds the rename handle.
 		Handle handle;
-		for (int attempt = 0; ; ++attempt)
+		for (int attempt = 0;; ++attempt)
 		{
-			handle.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-				FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-			if (handle.value != INVALID_HANDLE_VALUE) break;
+			handle.value =
+				CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+			if (handle.value != INVALID_HANDLE_VALUE)
+				break;
 			const DWORD error = GetLastError();
 			if (attempt >= 10 || (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION))
 			{
@@ -249,8 +277,8 @@ namespace
 		}
 		BY_HANDLE_FILE_INFORMATION info{};
 		Check(GetFileInformationByHandle(handle.value, &info), "Inspecting worker response");
-		if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ||
-			info.nFileSizeHigh || info.nFileSizeLow > limit) throw std::runtime_error("Invalid worker response.");
+		if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT || info.nFileSizeHigh || info.nFileSizeLow > limit)
+			throw std::runtime_error("Invalid worker response.");
 		std::string data(info.nFileSizeLow, '\0');
 		DWORD bytes = 0;
 		Check(ReadFile(handle.value, data.data(), info.nFileSizeLow, &bytes, nullptr) && bytes == data.size(), "Worker response");
@@ -259,14 +287,15 @@ namespace
 
 	Json Response(const fs::path& path)
 	{
-		auto data = ReadResponse(path, 4 * 1024 * 1024);
-		if (Ember::SensitiveText(data)) throw std::runtime_error("Worker results may contain credentials.");
+		std::string data = ReadResponse(path, 4 * 1024 * 1024);
+		if (Ember::SensitiveText(data))
+			throw std::runtime_error("Worker results may contain credentials.");
 		return Json::parse(data);
 	}
 
 	Json SimulationSettings(const GameConfig& settings)
 	{
-		auto game = PlayerAPI::PlaySettings(settings);
+		GameConfig game = PlayerAPI::PlaySettings(settings);
 		game.compressed = false;
 		game.scenes.clear();
 		Json data = game;
@@ -282,7 +311,8 @@ namespace
 		void Read(const Json& response, const fs::path& path)
 		{
 			error = response.value("captureError", "");
-			if (!error.empty()) return;
+			if (!error.empty())
+				return;
 			image.width = response.at("width");
 			image.height = response.at("height");
 			if (image.width < 1 || image.height < 1 || image.width > 16384 || image.height > 16384 ||
@@ -291,8 +321,9 @@ namespace
 				throw std::runtime_error("Invalid Game frame dimensions.");
 			}
 			const size_t size = size_t(image.width) * image.height * 4;
-			auto data = ReadResponse(path, size);
-			if (data.size() != size) throw std::runtime_error("Incomplete Game frame.");
+			std::string data = ReadResponse(path, size);
+			if (data.size() != size)
+				throw std::runtime_error("Incomplete Game frame.");
 			image.rgba.assign(data.begin(), data.end());
 		}
 	};
@@ -316,7 +347,8 @@ namespace
 			~Stage()
 			{
 				std::error_code ec;
-				if (!file.empty()) fs::remove(file, ec);
+				if (!file.empty())
+					fs::remove(file, ec);
 			}
 		} staged;
 		BackgroundJob<void> work;
@@ -326,15 +358,17 @@ namespace
 			staged.file = fs::absolute(".lightsteam") / ("import-" + LS_UUID::Generate() + ".tmp");
 			work = BackgroundJobManager::Instance().Start("Copying asset", [this, source = std::move(source)](std::stop_token stop)
 			{
-				auto progress = [](LARGE_INTEGER size, LARGE_INTEGER copied, LARGE_INTEGER, LARGE_INTEGER,
-					DWORD, DWORD, HANDLE, HANDLE, LPVOID token) -> DWORD
+				auto progress = [](LARGE_INTEGER size, LARGE_INTEGER copied, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE,
+									LPVOID token) -> DWORD
 				{
 					BackgroundJobManager::ReportProgress(copied.QuadPart, size.QuadPart);
 					return static_cast<std::stop_token*>(token)->stop_requested() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
 				};
-				const auto copied = CopyFileExW(source.c_str(), staged.file.c_str(), progress, &stop, nullptr, COPY_FILE_FAIL_IF_EXISTS);
-				if (stop.stop_requested()) return;
-				if (!copied) BackgroundJobManager::ReportFailure();
+				const BOOL copied = CopyFileExW(source.c_str(), staged.file.c_str(), progress, &stop, nullptr, COPY_FILE_FAIL_IF_EXISTS);
+				if (stop.stop_requested())
+					return;
+				if (!copied)
+					BackgroundJobManager::ReportFailure();
 				reply = copied ? Json{{"ok", true}} : Json{{"error", "Could not stage asset."}};
 			});
 		}
@@ -346,12 +380,13 @@ namespace
 			{
 				try
 				{
-					const auto path = GameBuilder::Package(settings, *scripts, stop);
+					const std::filesystem::path path = GameBuilder::Package(settings, *scripts, stop);
 					reply = {{"ok", true}, {"executable", Projects::Utf8(path)}};
 				}
 				catch (const std::exception& e)
 				{
-					if (stop.stop_requested()) return;
+					if (stop.stop_requested())
+						return;
 					BackgroundJobManager::ReportFailure();
 					reply = {{"error", e.what()}};
 				}
@@ -360,9 +395,8 @@ namespace
 
 		bool Stale(const ModuleScene& current, const GameConfig& game) const
 		{
-			return revision != Authoring::GetProject().Version() || resources != Resource::Changes() ||
-				settings != SimulationSettings(game) || folders != GameBuilder::PlayFolders() ||
-				scene != Scripts::Snapshot(current.Authored()).dump();
+			return revision != Authoring::GetProject().Version() || resources != Resource::Changes() || settings != SimulationSettings(game) ||
+				folders != GameBuilder::PlayFolders() || scene != Scripts::Snapshot(current.Authored()).dump();
 		}
 
 		bool CaptureFrame(const std::string& camera, Ember::Picture& image)
@@ -370,12 +404,14 @@ namespace
 			std::lock_guard lock(mutex);
 			if (work.Ready() || reply.contains("error"))
 			{
-				if (reply.contains("error")) throw std::runtime_error(reply.at("error").get<std::string>());
+				if (reply.contains("error"))
+					throw std::runtime_error(reply.at("error").get<std::string>());
 				throw std::runtime_error("Isolated Play stopped before capture.");
 			}
 			if (!capture || capture->camera != camera)
 			{
-				if (!request.is_null()) return false;
+				if (!request.is_null())
+					return false;
 				capture = std::make_shared<Capture>();
 				capture->camera = camera;
 				request = {{"action", "capture"}, {"args", {{"camera", camera}}}};
@@ -383,10 +419,11 @@ namespace
 			}
 			if (!capture->error.empty())
 			{
-				auto result = std::exchange(capture, {});
+				std::shared_ptr<Capture> result = std::exchange(capture, {});
 				throw std::runtime_error(result->error);
 			}
-			if (capture->image.rgba.empty()) return false;
+			if (capture->image.rgba.empty())
+				return false;
 			image = std::move(capture->image);
 			capture.reset();
 			return true;
@@ -404,25 +441,32 @@ namespace
 				};
 				request["initialFrame"] = Graphics::FrameCount();
 				request["feeds"] = Json::array();
-				auto* files = FileSystemProperties::Instance();
-				for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+				FileSystemProperties* files = FileSystemProperties::Instance();
+				for (std::pair<const std::string, Resource*>& idEntry : ResourceProperties::Instance()->resources)
 				{
-					auto* asset = dynamic_cast<CameraAsset*>(resource);
-					if (!asset || !asset->image || !scene.contains(id)) continue;
-					if (!files->CanAIRead(asset->GetAssetsFile()) || !files->CanUserRead(asset->GetAssetsFile())) continue;
+					const std::string& id = idEntry.first;
+					Resource*& resource = idEntry.second;
+					CameraAsset* asset = dynamic_cast<CameraAsset*>(resource);
+					if (!asset || !asset->image || !scene.contains(id))
+						continue;
+					if (!files->CanAIRead(asset->GetAssetsFile()) || !files->CanUserRead(asset->GetAssetsFile()))
+						continue;
 					request["feeds"].push_back({{"id", id}, {"frame", asset->lastUpdate}});
 					seeds.push_back(Graphics::CaptureTarget(asset->image));
 				}
 			}
 			const char* label = "Compiling C#";
-			if (play) label = "Isolated Play";
-			else if (request.at("action") == "publish_scripts") label = "Publishing scripts";
+			if (play)
+				label = "Isolated Play";
+			else if (request.at("action") == "publish_scripts")
+				label = "Publishing scripts";
 			work = BackgroundJobManager::Instance().Start(label,
 				[this, bin = GameFiles::Binaries(), seeds = std::move(seeds)](std::stop_token stop) mutable
 			{
 				try
 				{
-					if (stop.stop_requested()) return;
+					if (stop.stop_requested())
+						return;
 					Sandbox sandbox;
 					sandbox.Prepare();
 					if (play)
@@ -430,8 +474,9 @@ namespace
 						GameBuilder::StagePlay(sandbox.directory / "Game_Data", settings.get<GameConfig>(), request.at("scene"), folders, stop);
 						for (size_t i = 0; i < seeds.size(); ++i)
 						{
-							if (stop.stop_requested()) return;
-							const auto& pixels = seeds[i];
+							if (stop.stop_requested())
+								return;
+							const std::vector<unsigned char>& pixels = seeds[i];
 							GameFiles::Write(sandbox.directory / ("feed" + std::to_string(i)),
 								std::string(reinterpret_cast<const char*>(pixels.data()), pixels.size()));
 						}
@@ -445,21 +490,24 @@ namespace
 						{
 							std::lock_guard lock(mutex);
 							next = std::exchange(request, Json{});
-							if (next.is_object() && next.at("action") == "capture") ticket = capture;
+							if (next.is_object() && next.at("action") == "capture")
+								ticket = capture;
 						}
 						if (next.is_null())
 						{
 							Sleep(15);
 							continue;
 						}
-						const auto suffix = std::to_string(++seq);
+						const std::string suffix = std::to_string(++seq);
 						GameFiles::Replace(sandbox.directory / ("command" + suffix), next.dump());
-						const auto file = sandbox.directory / "work" / ("response" + suffix);
-						auto deadline = std::chrono::steady_clock::now() + 60s;
+						const std::filesystem::path file = sandbox.directory / "work" / ("response" + suffix);
+						std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + 60s;
 						while (!fs::exists(file))
 						{
-							if (stop.stop_requested()) break;
-							if (std::chrono::steady_clock::now() > deadline) throw std::runtime_error("Worker timed out.");
+							if (stop.stop_requested())
+								break;
+							if (std::chrono::steady_clock::now() > deadline)
+								throw std::runtime_error("Worker timed out.");
 							if (WaitForSingleObject(sandbox.process.value, 15) == WAIT_OBJECT_0 && !fs::exists(file))
 							{
 								DWORD code = 0;
@@ -467,8 +515,9 @@ namespace
 								throw std::runtime_error("Worker exited (" + std::to_string(code) + ").");
 							}
 						}
-						if (stop.stop_requested()) break;
-						auto result = Response(file);
+						if (stop.stop_requested())
+							break;
+						nlohmann::json result = Response(file);
 						if (ticket && result.value("ok", false))
 						{
 							Capture completed;
@@ -485,12 +534,14 @@ namespace
 							BackgroundJobManager::ReportFailure();
 							break;
 						}
-						if (!play) break;
+						if (!play)
+							break;
 					}
 				}
 				catch (const std::exception& e)
 				{
-					if (stop.stop_requested()) return;
+					if (stop.stop_requested())
+						return;
 					BackgroundJobManager::ReportFailure();
 					std::lock_guard lock(mutex);
 					reply = {{"error", std::string("Isolated check stopped. ") + e.what()}};
@@ -506,14 +557,14 @@ namespace
 
 		void Cancel(int id)
 		{
-			for (auto it = active.begin(); it != active.end();)
+			for (std::map<int, std::unique_ptr<Worker>>::iterator it = active.begin(); it != active.end();)
 			{
 				if (id && it->first != id)
 				{
 					++it;
 					continue;
 				}
-				auto& work = it->second->work;
+				BackgroundJob<void>& work = it->second->work;
 				if (work.Valid() && !work.Ready())
 				{
 					work.Cancel();
@@ -521,20 +572,25 @@ namespace
 				}
 				it = active.erase(it);
 			}
-			std::erase_if(retiring, [](auto& worker) { return worker->work.Ready(); });
+			std::erase_if(retiring, [](std::unique_ptr<Worker>& worker)
+			{
+				return worker->work.Ready();
+			});
 		}
 	};
 }
 
 void ModuleEditor::ConnectBackground(Ember::Executor& api)
 {
-	auto workers = std::make_shared<Workers>();
-	auto afterPresent = std::move(app->renderer3D->afterPresent);
+	std::shared_ptr<Workers> workers = std::make_shared<Workers>();
+	std::function<void()> afterPresent = std::move(app->renderer3D->afterPresent);
 	app->renderer3D->afterPresent = [workers, afterPresent]
 	{
-		for (auto& [id, worker] : workers->active)
+		for (std::pair<const int, std::unique_ptr<Worker>>& idEntry : workers->active)
 		{
-			if (!worker->pendingStart) continue;
+			std::unique_ptr<Worker>& worker = idEntry.second;
+			if (!worker->pendingStart)
+				continue;
 			try
 			{
 				worker->Start();
@@ -544,13 +600,16 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				worker->reply = {{"error", e.what()}};
 			}
 		}
-		if (afterPresent) afterPresent();
+		if (afterPresent)
+			afterPresent();
 	};
 	api.simulation = [this, workers](int id) -> Ember::SimulationPreview*
 	{
-		if (!workers->active.contains(id)) return {};
-		auto& worker = *workers->active.at(id);
-		if (!worker.play) return {};
+		if (!workers->active.contains(id))
+			return {};
+		Worker& worker = *workers->active.at(id);
+		if (!worker.play)
+			return {};
 		if (worker.Stale(*app->scene, projectSettings->settings.game))
 		{
 			throw std::runtime_error("Simulation is stale. Repeat Play before capturing.");
@@ -560,15 +619,17 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 	api.cancelWork = [this, workers](int id)
 	{
 		workers->Cancel(id);
-		if (!id) perspectives.clear();
-		else perspectives.erase(id);
+		if (!id)
+			perspectives.clear();
+		else
+			perspectives.erase(id);
 	};
 	api.background = [this, workers, execute = api.execute](int id, Ember::Step& step, Json& output)
 	{
-		auto& op = step.action;
-		auto& project = Authoring::GetProject();
-		auto& scene = *app->scene;
-		auto& active = workers->active;
+		std::string& op = step.action;
+		Authoring::Project& project = Authoring::GetProject();
+		ModuleScene& scene = *app->scene;
+		std::map<int, std::unique_ptr<Worker>>& active = workers->active;
 		const bool saving = op == "save_code" && step.args.value("path", "").ends_with(".cs");
 		const bool compile = op == "compile" && (!step.args.contains("path") || step.args.value("path", "").ends_with(".cs"));
 		const bool start = op == "play";
@@ -578,17 +639,21 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		{
 			if (!step.started)
 			{
-				if (project.Busy()) return false;
-				const auto started = project.Compile();
-				if (!started.ok) throw std::runtime_error(started.Message());
+				if (project.Busy())
+					return false;
+				const Authoring::Result started = project.Compile();
+				if (!started.ok)
+					throw std::runtime_error(started.Message());
 				step.waitingFor = "Publishing approved scripts";
 				step.started = true;
 			}
-			if (project.Busy()) return false;
-			const auto status = project.Status();
+			if (project.Busy())
+				return false;
+			const nlohmann::ordered_json status = project.Status();
 			if (!status.value("current", false) || project.awaitingPublication)
 			{
-				if (step.inputRevision == project.Version()) ReportCompilerErrors(status.at("diagnostics"));
+				if (step.inputRevision == project.Version())
+					ReportCompilerErrors(status.at("diagnostics"));
 				throw std::runtime_error("Live publication failed or the source changed. Read diagnostics.");
 			}
 			output = "Published";
@@ -599,7 +664,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			if (!step.started)
 			{
 				workers->Cancel(id);
-				auto job = std::make_unique<Worker>();
+				std::unique_ptr<Worker> job = std::make_unique<Worker>();
 				fs::create_directories(".lightsteam");
 				job->CopyAsset(Projects::FromUtf8(step.args.at("source").get<std::string>()));
 				active[id] = std::move(job);
@@ -607,9 +672,11 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				step.started = true;
 				return false;
 			}
-			auto& job = *active.at(id);
-			if (!job.work.Ready()) return false;
-			if (!job.reply.value("ok", false)) throw std::runtime_error("Could not stage asset.");
+			Worker& job = *active.at(id);
+			if (!job.work.Ready())
+				return false;
+			if (!job.reply.value("ok", false))
+				throw std::runtime_error("Could not stage asset.");
 			step.importStage = Projects::Utf8(job.staged.file);
 			output = execute(step);
 			workers->Cancel(id);
@@ -617,16 +684,17 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		}
 		if (build && !step.started)
 		{
-			if (step.args.value("run", false)) throw std::runtime_error("Use build without run and test with isolated Play.");
+			if (step.args.value("run", false))
+				throw std::runtime_error("Use build without run and test with isolated Play.");
 			if (!projectSettings->loaded || projectSettings->dirty || projectSettings->pendingInput)
 			{
 				throw std::runtime_error("Finish the pending Project Settings edit first.");
 			}
 			if (projectSettings->settings.game.graphics.pipeline != ProjectGraphicsPipeline())
 				throw std::runtime_error("Restart the engine to activate the selected rendering pipeline before building.");
-			auto scripts = project.ExportSnapshot();
+			std::unique_ptr<Authoring::Project> scripts = project.ExportSnapshot();
 			workers->Cancel(id);
-			auto job = std::make_unique<Worker>();
+			std::unique_ptr<Worker> job = std::make_unique<Worker>();
 			job->revision = project.Version();
 			job->Build(projectSettings->settings, std::move(scripts));
 			active[id] = std::move(job);
@@ -653,14 +721,16 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				return true;
 			}
 		}
-		else if (!build && !saving && !compile && !start && !containedPublish && op != "pause" && op != "resume" && op != "tick" && op != "game_state") return true;
+		else if (!build && !saving && !compile && !start && !containedPublish && op != "pause" && op != "resume" && op != "tick" &&
+			op != "game_state")
+			return true;
 		if (!step.started)
 		{
 			Json command = {{"action", saving ? "compile" : op}, {"args", step.args}};
 			if (start || compile || saving || containedPublish)
 			{
 				workers->Cancel(id);
-				auto worker = std::make_unique<Worker>();
+				std::unique_ptr<Worker> worker = std::make_unique<Worker>();
 				worker->play = start;
 				worker->revision = project.Version();
 				command["files"] = project.Documents();
@@ -671,8 +741,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					worker->folders = GameBuilder::PlayFolders();
 					worker->resources = Resource::Changes();
 					command["viewport"] = worker->settings;
-					const auto size = gameView->DisplaySize();
-					const auto resolution = gameView->Resolution();
+					const ImVec2 size = gameView->DisplaySize();
+					const ImVec2 resolution = gameView->Resolution();
 					if (size.x > 0 && size.y > 0 && resolution.x > 0 && resolution.y > 0)
 					{
 						command["viewport"]["width"] = int(size.x);
@@ -683,14 +753,17 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					command["path"] = scene.Path(true);
 				}
 				worker->request = std::move(command);
-				if (start && !Graphics::BetweenFrames()) worker->pendingStart = true;
-				else worker->Start();
+				if (start && !Graphics::BetweenFrames())
+					worker->pendingStart = true;
+				else
+					worker->Start();
 				active[id] = std::move(worker);
 			}
 			else
 			{
-				if (!active.contains(id) || !active.at(id)->play) throw std::runtime_error("Start isolated Play first.");
-				auto& worker = *active.at(id);
+				if (!active.contains(id) || !active.at(id)->play)
+					throw std::runtime_error("Start isolated Play first.");
+				Worker& worker = *active.at(id);
 				std::lock_guard lock(worker.mutex);
 				worker.capture.reset();
 				worker.request = std::move(command);
@@ -699,22 +772,30 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			step.waitingFor = "Running an isolated check";
 			return false;
 		}
-		if (!active.contains(id)) throw std::runtime_error("Isolated check was cancelled.");
-		auto& worker = *active.at(id);
-		if (!worker.play && !worker.work.Ready()) return false;
+		if (!active.contains(id))
+			throw std::runtime_error("Isolated check was cancelled.");
+		Worker& worker = *active.at(id);
+		if (!worker.play && !worker.work.Ready())
+			return false;
 		{
 			std::lock_guard lock(worker.mutex);
-			if (worker.reply.is_null()) return false;
+			if (worker.reply.is_null())
+				return false;
 			// A failed Play session is already cleaning up its sandbox. Let it finish as a failure.
-			if (worker.play && !worker.reply.value("ok", false) && worker.work.Valid() && !worker.work.Ready()) return false;
+			if (worker.play && !worker.reply.value("ok", false) && worker.work.Valid() && !worker.work.Ready())
+				return false;
 			output = std::exchange(worker.reply, Json{});
 		}
 		step.waitingFor.clear();
-		const auto revision = worker.revision;
+		const uint64_t revision = worker.revision;
 		const bool stale = worker.play ? worker.Stale(scene, projectSettings->settings.game) : revision != project.Version();
-		if (!worker.play || stale || !output.value("ok", false)) workers->Cancel(id);
-		if (stale) throw std::runtime_error("Inputs changed during testing. Ignore the result, inspect the latest changes and repeat the affected check.");
-		if (output.contains("error")) throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
+		if (!worker.play || stale || !output.value("ok", false))
+			workers->Cancel(id);
+		if (stale)
+			throw std::runtime_error(
+				"Inputs changed during testing. Ignore the result, inspect the latest changes and repeat the affected check.");
+		if (output.contains("error"))
+			throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
 		if (!output.value("ok", false))
 		{
 			if (output.contains("diagnostics"))
@@ -727,11 +808,13 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			}
 			throw Ember::EditorIssue("Isolated check failed without compiler diagnostics.");
 		}
-		if (saving) output["saved"] = true;
+		if (saving)
+			output["saved"] = true;
 		if (containedPublish)
 		{
-			const auto published = project.Publish(revision, output);
-			if (!published.ok) throw std::runtime_error(published.Message());
+			const Authoring::Result published = project.Publish(revision, output);
+			if (!published.ok)
+				throw std::runtime_error(published.Message());
 			output = "Published";
 		}
 		return true;
@@ -740,25 +823,28 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 
 std::unique_ptr<Application> Ember::StartPlay(const nlohmann::ordered_json& request, const std::string& assembly)
 {
-	const auto& viewport = request.at("viewport");
-	auto config = viewport.get<GameConfig>();
-	if (viewport.contains("profile")) config.graphics.Select(viewport.at("profile"));
+	const nlohmann::ordered_json& viewport = request.at("viewport");
+	GameConfig config = viewport.get<GameConfig>();
+	if (viewport.contains("profile"))
+		config.graphics.Select(viewport.at("profile"));
 	PlayerAPI::Configure(config);
-	auto app = std::make_unique<Application>(nullptr);
+	std::unique_ptr<Application> app = std::make_unique<Application>(nullptr);
 	app->renderer3D->initialFrame = request.at("initialFrame").get<uint64_t>();
-	if (!app->Init(true)) throw std::runtime_error("Cannot initialize offscreen Play.");
-	const auto size = request.value("resolution", std::array<int, 2>{config.width, config.height});
+	if (!app->Init(true))
+		throw std::runtime_error("Cannot initialize offscreen Play.");
+	const std::array<int, 2> size = request.value("resolution", std::array<int, 2>{config.width, config.height});
 	app->renderer3D->offscreenSize = float2(float(size[0]), float(size[1]));
 	CameraProperties::Instance()->gameView.ResizeTarget(app->renderer3D->offscreenSize);
 	if (request.contains("feeds"))
 	{
 		size_t index = 0;
-		for (const auto& feed : request.at("feeds"))
+		for (const nlohmann::ordered_json& feed : request.at("feeds"))
 		{
-			auto* asset = CameraAsset::Find(feed.at("id"), RESOURCE_TYPE::RENDER_TEXTURE);
-			const auto file = fs::path("..") / ("feed" + std::to_string(index++));
-			if (!asset) continue;
-			auto data = GameFiles::Read(file);
+			CameraAsset* asset = CameraAsset::Find(feed.at("id"), RESOURCE_TYPE::RENDER_TEXTURE);
+			const std::filesystem::path file = fs::path("..") / ("feed" + std::to_string(index++));
+			if (!asset)
+				continue;
+			std::string data = GameFiles::Read(file);
 			asset->RestoreImage({reinterpret_cast<const uint8_t*>(data.data()), data.size()}, feed.at("frame"));
 		}
 	}
@@ -769,10 +855,11 @@ std::unique_ptr<Application> Ember::StartPlay(const nlohmann::ordered_json& requ
 
 Ember::Picture Ember::CapturePlay(Application& app, const std::string& cameraId)
 {
-	auto* views = CameraProperties::Instance();
-	auto* root = SceneProperties::Instance()->root;
-	auto* renderer = views->gameView.renderer;
-	if (!renderer) throw std::runtime_error("Game has no completed frame.");
+	CameraProperties* views = CameraProperties::Instance();
+	GameObject* root = SceneProperties::Instance()->root;
+	Renderer* renderer = views->gameView.renderer;
+	if (!renderer)
+		throw std::runtime_error("Game has no completed frame.");
 	Picture image;
 	auto read = [&](Graphics::Handle texture)
 	{
@@ -788,18 +875,21 @@ Ember::Picture Ember::CapturePlay(Application& app, const std::string& cameraId)
 			image.height = int(renderer->size.y);
 			image.rgba = Graphics::CapturePanel(*ImGui::GetDrawData(), image.width, image.height);
 		}
-		else read(renderer->GetFrameBufffer()->GetTexture());
+		else
+			read(renderer->GetTexture());
 		return image;
 	}
 
-	auto* node = Scripts::Find(root, cameraId);
-	auto* component = node ? node->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-	if (!component) throw std::runtime_error("No matching Game camera.");
-	const auto& options = component->camera.options;
+	GameObject* node = Scripts::Find(root, cameraId);
+	ComponentCamera* component = node ? node->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+	if (!component)
+		throw std::runtime_error("No matching Game camera.");
+	const CameraOptions& options = component->camera.options;
 	if (options.mode == CameraOptions::Mode::Texture)
 	{
-		auto* asset = CameraAsset::Find(options.target, RESOURCE_TYPE::RENDER_TEXTURE);
-		if (!asset || !asset->image) throw std::runtime_error("Camera has no published Render Texture.");
+		CameraAsset* asset = CameraAsset::Find(options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+		if (!asset || !asset->image)
+			throw std::runtime_error("Camera has no published Render Texture.");
 		read(asset->image);
 		return image;
 	}
@@ -810,11 +900,12 @@ Ember::Picture Ember::CapturePlay(Application& app, const std::string& cameraId)
 	view.CopyView(component->camera);
 	view.ResizeTarget(renderer->size);
 	view.Fit(int(renderer->size.x), int(renderer->size.y));
-	auto target = view.renderer->GetFrameBufffer()->GetTexture();
+	Graphics::Handle target = view.renderer->GetTexture();
 	RenderScene scene;
 	Renderer::Collect(root, scene);
-	auto frame = Graphics::BeginFrame(true);
-	if (!frame.Recording()) throw std::runtime_error("Cannot render the requested camera.");
+	Graphics::Frame frame = Graphics::BeginFrame(true);
+	if (!frame.Recording())
+		throw std::runtime_error("Cannot render the requested camera.");
 	Graphics::BeginTarget(target);
 	Renderer::DrawStack({&view}, int(renderer->size.x), int(renderer->size.y), scene);
 	Graphics::EndTarget();
@@ -830,7 +921,8 @@ int EmberWorkerMain()
 	BOOL job = FALSE;
 	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.value) ||
 		!GetTokenInformation(token.value, TokenIsAppContainer, &isolated, sizeof(isolated), &bytes) || !isolated ||
-		!IsProcessInJob(GetCurrentProcess(), nullptr, &job) || !job) return 2;
+		!IsProcessInJob(GetCurrentProcess(), nullptr, &job) || !job)
+		return 2;
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 	using Data = Scripts::Json;
 	Data input = Data::object();
@@ -838,8 +930,8 @@ int EmberWorkerMain()
 	Scripts::syntheticInput = &input;
 	for (int seq = 1;; ++seq)
 	{
-		auto suffix = std::to_string(seq);
-		auto file = fs::path("..") / ("command" + suffix);
+		std::string suffix = std::to_string(seq);
+		std::filesystem::path file = fs::path("..") / ("command" + suffix);
 		while (!fs::exists(file))
 		{
 			Sleep(15);
@@ -847,17 +939,19 @@ int EmberWorkerMain()
 		Data reply;
 		try
 		{
-			auto request = Data::parse(GameFiles::Read(file));
-			auto action = request.at("action").get<std::string>();
+			nlohmann::ordered_json request = Data::parse(GameFiles::Read(file));
+			std::string action = request.at("action").get<std::string>();
 			if (seq == 1)
 			{
-				auto& files = request.at("files");
+				nlohmann::ordered_json& files = request.at("files");
 				if (!files.empty())
 				{
 					reply = Scripts::Invoke({{"tool", "compile"}, {"files", files}, {"output", "out"}});
-					if (action != "publish_scripts") reply.erase("classes");
+					if (action != "publish_scripts")
+						reply.erase("classes");
 				}
-				else reply = {{"ok", true}, {"diagnostics", Data::array()}, {"classes", Data::object()}};
+				else
+					reply = {{"ok", true}, {"diagnostics", Data::array()}, {"classes", Data::object()}};
 				if (action == "play" && reply.at("ok").get<bool>())
 				{
 					app = Ember::StartPlay(request, files.empty() ? "" : "out/GameScripts.dll");
@@ -867,38 +961,45 @@ int EmberWorkerMain()
 			{
 				try
 				{
-					auto image = Ember::CapturePlay(*app, request.at("args").at("camera"));
+					Ember::Picture image = Ember::CapturePlay(*app, request.at("args").at("camera"));
 					GameFiles::Replace("frame", std::string(reinterpret_cast<const char*>(image.rgba.data()), image.rgba.size()));
 					reply = {{"ok", true}, {"width", image.width}, {"height", image.height}};
 				}
 				catch (const std::exception& e)
 				{
-					if (!Graphics::BetweenFrames()) throw;
+					if (!Graphics::BetweenFrames())
+						throw;
 					reply = {{"ok", true}, {"captureError", e.what()}};
 				}
 			}
 			else if (app)
 			{
-				auto& args = request.at("args");
+				nlohmann::ordered_json& args = request.at("args");
 				std::optional<Ember::PlayChecks> checks;
-				if (args.contains("checks")) checks.emplace(SceneProperties::Instance()->root, args.at("checks"));
-				if (action == "pause") GameTime::Pause();
-				if (action == "resume") GameTime::Unpause();
+				if (args.contains("checks"))
+					checks.emplace(SceneProperties::Instance()->root, args.at("checks"));
+				if (action == "pause")
+					GameTime::Pause();
+				if (action == "resume")
+					GameTime::Unpause();
 				if (action == "play" || action == "tick" || action == "resume")
 				{
 					input = args.value("input", Data::object());
-					auto frames = std::clamp(args.value("frames", 1), 1, 600);
+					int frames = std::clamp(args.value("frames", 1), 1, 600);
 					for (int i = 0; i < frames; ++i)
 					{
-						if (app->Step(action == "tick") != UPDATE_CONTINUE) throw std::runtime_error("Isolated Play stopped.");
-						for (auto key : {"key", "mouse"})
+						if (app->Step(action == "tick") != UPDATE_CONTINUE)
+							throw std::runtime_error("Isolated Play stopped.");
+						for (const char* key : {"key", "mouse"})
 						{
 							if (input.contains(key))
 							{
-								for (auto& state : input[key])
+								for (nlohmann::ordered_json& state : input[key])
 								{
-									if (state == KEY_DOWN) state = KEY_REPEAT;
-									else if (state == KEY_UP) state = KEY_IDLE;
+									if (state == KEY_DOWN)
+										state = KEY_REPEAT;
+									else if (state == KEY_UP)
+										state = KEY_IDLE;
 								}
 							}
 						}
@@ -909,18 +1010,19 @@ int EmberWorkerMain()
 					}
 					input = Data::object();
 				}
-				reply = {{"ok", true}, {"isolated", true}, {"mode", "Isolated Play with the Game renderer, fixed frame steps and silent audio. No runtime scene loading."},
+				reply = {{"ok", true}, {"isolated", true},
+					{"mode", "Isolated Play with the Game renderer, fixed frame steps and silent audio. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
-					{"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()},
-					{"worldTime", WorldTime::Get().elapsed}, {"worldScale", WorldTime::Get().scale},
-					{"worldPaused", WorldTime::Get().scale == 0}, {"droppedTime", WorldTime::Get().droppedTime},
-					{"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
+					{"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()}, {"worldTime", WorldTime::Get().elapsed},
+					{"worldScale", WorldTime::Get().scale}, {"worldPaused", WorldTime::Get().scale == 0},
+					{"droppedTime", WorldTime::Get().droppedTime}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
-				auto& audio = reply["audio"] = app->audio->Stats();
-				auto mixer = app->audio->Mixer();
-				for (auto& group : mixer.at("groups"))
+				nlohmann::ordered_json& audio = reply["audio"] = app->audio->Stats();
+				nlohmann::ordered_json mixer = app->audio->Mixer();
+				for (nlohmann::ordered_json& group : mixer.at("groups"))
 					audio["groups"][group.at("id").get<std::string>()] = group.at("volume");
-				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root, audio);
+				if (checks)
+					reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root, audio);
 			}
 		}
 		catch (const std::exception& e)
@@ -928,6 +1030,7 @@ int EmberWorkerMain()
 			reply = {{"error", e.what()}};
 		}
 		GameFiles::Replace("response" + suffix, reply.dump(-1, ' ', false, Data::error_handler_t::replace));
-		if (!app || reply.contains("error")) return 0;
+		if (!app || reply.contains("error"))
+			return 0;
 	}
 }

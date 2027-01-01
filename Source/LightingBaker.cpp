@@ -42,23 +42,28 @@ namespace
 
 	bool Static(const RenderItem& item)
 	{
-		auto* renderer = item.component;
-		if (renderer->skinIndex >= 0 || !renderer->Resource() || !renderer->Resource()->meshRenderer) return false;
-		for (auto* node = renderer->owner; node; node = node->parent)
-			if (node->components.contains(RIGIDBODY) || node->components.contains(ANIMATOR)) return false;
-		if (auto material = renderer->GetSharedMaterial())
+		ComponentMeshRenderer* renderer = item.component;
+		if (renderer->skinIndex >= 0 || !renderer->Resource() || !renderer->Resource()->meshRenderer)
+			return false;
+		for (GameObject* node = renderer->owner; node; node = node->parent)
+			if (node->components.contains(RIGIDBODY) || node->components.contains(ANIMATOR))
+				return false;
+		if (std::shared_ptr<Material> material = renderer->GetSharedMaterial())
 		{
-			if (material->Transparent() || material->HasFeature(ShaderFeature::Decal)) return false;
-			auto* shader = material->GetShader();
-			if (shader && shader->BoundsPadding() != 0) return false;
+			if (material->Transparent() || material->HasFeature(ShaderFeature::Decal))
+				return false;
+			Shader* shader = material->GetShader();
+			if (shader && shader->BoundsPadding() != 0)
+				return false;
 		}
 		return true;
 	}
 
 	bool Selected(const ComponentMeshRenderer& renderer)
 	{
-		for (auto* node = renderer.owner; node; node = node->parent)
-			if (node->selected) return true;
+		for (GameObject* node = renderer.owner; node; node = node->parent)
+			if (node->selected)
+				return true;
 		return false;
 	}
 
@@ -66,7 +71,7 @@ namespace
 	std::string VertexColors(const MeshRenderer& mesh)
 	{
 		uint64_t hash = 14695981039346656037ull;
-		for (const auto& vertex : mesh.mesh.vertices)
+		for (const Vertex& vertex : mesh.mesh.vertices)
 			for (int axis = 0; axis < 4; ++axis)
 				hash = (hash ^ std::bit_cast<uint32_t>(vertex.color[axis])) * 1099511628211ull;
 		return std::to_string(hash);
@@ -99,42 +104,45 @@ namespace
 
 	void CopyMesh(BakeScene& scene, const Destination& destination, bool receiver)
 	{
-		const auto& source = destination.mesh->mesh;
+		const Meshe& source = destination.mesh->mesh;
 		size_t count = source.indices.empty() ? source.vertices.size() : source.indices.size();
-		if (!count || count % 3) throw std::runtime_error("Lightmap receivers require triangle meshes.");
-		auto world = destination.pose.Transposed();
-		auto inverse = destination.pose;
-		if (!inverse.Inverse()) throw std::runtime_error("Correct zero-scale objects before baking.");
-		auto& renderer = *destination.renderer;
-		const auto shared = renderer.GetSharedMaterial();
+		if (!count || count % 3)
+			throw std::runtime_error("Lightmap receivers require triangle meshes.");
+		float4x4 world = destination.pose.Transposed();
+		float4x4 inverse = destination.pose;
+		if (!inverse.Inverse())
+			throw std::runtime_error("Correct zero-scale objects before baking.");
+		ComponentMeshRenderer& renderer = *destination.renderer;
+		const std::shared_ptr<Material> shared = renderer.GetSharedMaterial();
 		const Material* material = shared.get();
 		UV albedo(renderer, material, "albedo");
 		UV emission(renderer, material, "emissionMap");
 		UV metallic(renderer, material, "metallicRoughness");
 		float alpha = renderer.Property(material, "color", float4(1, 1, 1, 1)).w;
 		const bool painted = renderer.UsesVertexColor(material);
-		auto& out = scene.meshes.emplace_back();
+		IndirectBake::Mesh& out = scene.meshes.emplace_back();
 		out.surface = scene.surfaces.size() - 1;
 		out.visible = !destination.lod;
 		out.receiver = receiver;
-		if (!out.visible && !out.receiver) return;
+		if (!out.visible && !out.receiver)
+			return;
 		out.faces.resize(count / 3);
 		for (size_t i = 0; i < count; ++i)
 		{
-			auto& vertex = source.vertices.at(source.indices.empty() ? i : source.indices[i]);
-			auto& face = out.faces[i / 3];
+			const Vertex& vertex = source.vertices.at(source.indices.empty() ? i : source.indices[i]);
+			IndirectBake::Face& face = out.faces[i / 3];
 			int corner = int(i % 3);
 			face.point[corner] = world.TransformPos(vertex.position);
 			face.normal[corner] = inverse.TransformDir(vertex.normal);
-			if (face.normal[corner].LengthSq() > 0) face.normal[corner].Normalize();
+			if (face.normal[corner].LengthSq() > 0)
+				face.normal[corner].Normalize();
 			face.uv[corner] = albedo.Apply(vertex);
 			face.emissionUV[corner] = emission.Apply(vertex);
 			face.metallicUV[corner] = metallic.Apply(vertex);
 			face.color[corner] = painted ? vertex.color : float4(1, 1, 1, 1);
 			face.color[corner].w *= alpha;
-			if (!face.point[corner].IsFinite() || !face.normal[corner].IsFinite() ||
-				!face.uv[corner].IsFinite() || !face.emissionUV[corner].IsFinite() ||
-				!face.metallicUV[corner].IsFinite() || !face.color[corner].IsFinite())
+			if (!face.point[corner].IsFinite() || !face.normal[corner].IsFinite() || !face.uv[corner].IsFinite() ||
+				!face.emissionUV[corner].IsFinite() || !face.metallicUV[corner].IsFinite() || !face.color[corner].IsFinite())
 				throw std::runtime_error("Invalid mesh vertex or UV transform.");
 		}
 	}
@@ -143,7 +151,8 @@ namespace
 	IndirectBake::Texture Panorama(const Json* settings, bool sun)
 	{
 		SkyFaces faces;
-		if (settings && !faces.Load(*settings)) throw std::runtime_error("Set all six skybox textures before baking.");
+		if (settings && !faces.Load(*settings))
+			throw std::runtime_error("Set all six skybox textures before baking.");
 		IndirectBake::Texture image{256, 128};
 		image.pixels.reserve(size_t(image.width) * image.height);
 		for (int y = 0; y < image.height; ++y)
@@ -154,7 +163,7 @@ namespace
 			{
 				float angle = 6.2831853f * ((x + .5f) / image.width - .5f);
 				float3 d(radius * sinf(angle), sinf(latitude), radius * cosf(angle));
-				auto sample = settings ? faces.Sample(d) : TextureImporter::SampleDaylight(d, sun);
+				float3 sample = settings ? faces.Sample(d) : TextureImporter::SampleDaylight(d, sun);
 				image.pixels.emplace_back(sample, 1.f);
 			}
 		}
@@ -180,9 +189,9 @@ namespace
 	// The bake must never hold a moving cloud, so its cover contributes as a mean layer.
 	void BakeAtmosphere(IndirectBake::Texture& image, const Camera& camera, float rotation)
 	{
-		const auto parameters = camera.environment->SkyParameters(0);
+		const float4 parameters = camera.environment->SkyParameters(0);
 		const DiffuseSky sky(camera, parameters);
-		const auto light = camera.sunDirection.LengthSq() < .5f ? float3::one : camera.sunColor;
+		const float3 light = camera.sunDirection.LengthSq() < .5f ? float3::one : camera.sunColor;
 		for (int y = 0; y < image.height; ++y)
 		{
 			float latitude = 3.14159265f * ((y + .5f) / image.height - .5f);
@@ -190,7 +199,7 @@ namespace
 			float height = sinf(latitude);
 			for (int x = 0; x < image.width; ++x)
 			{
-				auto& pixel = image.pixels[size_t(y) * image.width + x];
+				float4& pixel = image.pixels[size_t(y) * image.width + x];
 				if (parameters.x > 0)
 				{
 					float angle = 6.2831853f * ((x + .5f) / image.width - .5f) - rotation;
@@ -212,30 +221,31 @@ namespace
 	{
 	public:
 		Snapshot(GameObject& root, const Camera& camera, std::map<uint32_t, std::pair<std::string, std::string>>& signatures,
-			BakeScene* scene = nullptr, bool selectionOnly = false) :
-			scene(scene)
+			BakeScene* scene = nullptr, bool selectionOnly = false)
+			: scene(scene)
 		{
 			RenderScene current;
 			Renderer::Collect(&root, current);
 			Add(root.lighting);
 			Add(current.ambient);
-			for (const auto& light : current.lights)
+			for (const Graphics::LightData& light : current.lights)
 			{
 				Add(light.position);
 				Add(light.direction);
 				Add(light.color);
 				Add(light.spot);
 			}
-			if (scene) scene->lights = current.lights;
+			if (scene)
+				scene->lights = current.lights;
 			Environment(camera, current);
-			for (auto& item : current.items)
+			for (RenderItem& item : current.items)
 			{
 				if (!Static(item))
 				{
 					++skipped;
 					continue;
 				}
-				auto& renderer = *item.component;
+				ComponentMeshRenderer& renderer = *item.component;
 				Add(renderer.uuid);
 				Add(std::span<const float>(item.pose.ptr(), 16));
 				MaterialInputs(renderer);
@@ -247,22 +257,32 @@ namespace
 				}
 				auto append = [&](MeshRenderer* mesh, bool lod)
 				{
-					if (!mesh->Geometry()) throw std::runtime_error("A mesh is not ready to bake.");
-					auto [it, added] = signatures.try_emplace(mesh->Geometry());
-					if (added) it->second = {BakedSurface::Signature(*mesh), VertexColors(*mesh)};
-					const auto& [signature, colors] = it->second;
+					if (!mesh->Geometry())
+						throw std::runtime_error("A mesh is not ready to bake.");
+					std::pair<std::map<unsigned int, std::pair<std::string, std::string>>::iterator, bool> itPair =
+						signatures.try_emplace(mesh->Geometry());
+					std::map<unsigned int, std::pair<std::string, std::string>>::iterator& it = itPair.first;
+					bool& added = itPair.second;
+					if (added)
+						it->second = {BakedSurface::Signature(*mesh), VertexColors(*mesh)};
+					const std::pair<std::string, std::string>& signaturePair = it->second;
+					const std::string& signature = signaturePair.first;
+					const std::string& colors = signaturePair.second;
 					Add(signature);
 					Add(colors);
 					targets.push_back({&renderer, mesh, item.pose, lod, signature});
-					if (scene) CopyMesh(*scene, targets.back(), receive);
+					if (scene)
+						CopyMesh(*scene, targets.back(), receive);
 				};
 				append(renderer.Resource()->meshRenderer, false);
-				for (const auto& lod : renderer.Lods())
+				for (const nlohmann::ordered_json& lod : renderer.Lods())
 				{
-					auto id = lod.at("mesh").get<std::string>();
-					auto* resource = ResourceProperties::Instance()->Find<ResourceMesh>(id.c_str());
-					if (resource && resource->meshRenderer) append(resource->meshRenderer, true);
-					else ++skipped;
+					std::string id = lod.at("mesh").get<std::string>();
+					ResourceMesh* resource = ResourceProperties::Instance()->Find<ResourceMesh>(id.c_str());
+					if (resource && resource->meshRenderer)
+						append(resource->meshRenderer, true);
+					else
+						++skipped;
 				}
 			}
 			id = std::to_string(hash);
@@ -279,7 +299,8 @@ namespace
 
 		void Add(std::string_view text)
 		{
-			for (auto c : text) hash = (hash ^ uint8_t(c)) * 1099511628211ull;
+			for (char c : text)
+				hash = (hash ^ uint8_t(c)) * 1099511628211ull;
 			hash = (hash ^ 255) * 1099511628211ull;
 		}
 
@@ -295,27 +316,33 @@ namespace
 
 		ResourceTexture* TextureInput(const std::string& id)
 		{
-			auto* resource = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
+			ResourceTexture* resource = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
 			if (!resource || resource->GetProjectFile().empty())
 				throw std::runtime_error("Missing or unimported bake texture " + id);
 			Add(id);
 			Add(resource->GetProjectFile());
 			Add(resource->linear ? "linear" : "sRGB");
 			std::error_code error;
-			auto time = std::filesystem::last_write_time(resource->GetProjectFile(), error);
-			if (!error) Add(std::to_string(time.time_since_epoch().count()));
+			std::filesystem::file_time_type time = std::filesystem::last_write_time(resource->GetProjectFile(), error);
+			if (!error)
+				Add(std::to_string(time.time_since_epoch().count()));
 			return resource;
 		}
 
 		int Texture(const std::string& id)
 		{
-			if (id.empty() || id == "white") return -1;
-			auto [it, added] = textures.try_emplace(id, -1);
-			if (!added) return it->second;
+			if (id.empty() || id == "white")
+				return -1;
+			std::pair<std::map<std::string, int>::iterator, bool> itPair = textures.try_emplace(id, -1);
+			std::map<std::string, int>::iterator& it = itPair.first;
+			bool& added = itPair.second;
+			if (!added)
+				return it->second;
 			if (TextureLease::IsBuiltin(id))
 			{
 				Add(id);
-				if (!scene) return -1;
+				if (!scene)
+					return -1;
 				it->second = int(scene->textures.size());
 				if (id == "LS_Daylight" || id == "LS_Clouds")
 					scene->textures.push_back(Panorama(nullptr, id == "LS_Daylight"));
@@ -326,42 +353,45 @@ namespace
 				}
 				return it->second;
 			}
-			auto* resource = TextureInput(id);
+			ResourceTexture* resource = TextureInput(id);
 			Add(resource->nearest ? "point" : "linear-filter");
 			Add(std::to_string(unsigned(resource->sampling.wrapU)));
 			Add(std::to_string(unsigned(resource->sampling.wrapV)));
-			if (!scene) return -1;
+			if (!scene)
+				return -1;
 			it->second = int(scene->textures.size());
-			auto& image = scene->textures.emplace_back();
+			IndirectBake::Texture& image = scene->textures.emplace_back();
 			image.sampling = resource->sampling;
 			image.nearest = resource->nearest;
-			if (!TextureImporter::DecodeLighting(resource->GetProjectFile(), resource->linear,
-				image.width, image.height, image.pixels))
+			if (!TextureImporter::DecodeLighting(resource->GetProjectFile(), resource->linear, image.width, image.height, image.pixels))
 				throw std::runtime_error("Cannot decode bake texture " + resource->GetName());
 			return it->second;
 		}
 
 		void MaterialInputs(ComponentMeshRenderer& renderer)
 		{
-			const auto shared = renderer.GetSharedMaterial();
+			const std::shared_ptr<Material> shared = renderer.GetSharedMaterial();
 			const Material* material = shared.get();
 			if (material)
 			{
-				auto* shader = material->GetShader();
+				Shader* shader = material->GetShader();
 				Add(material->Save().dump());
 				if (shader)
 				{
-					for (const auto& property : shader->Properties())
+					for (const ShaderProperty& property : shader->Properties())
 					{
-						if (property.semantic.empty()) continue;
+						if (property.semantic.empty())
+							continue;
 						Add(property.semantic);
 						Add(property.name);
 						Add(ShaderValues::Write(property.initial).dump());
 					}
 				}
 			}
-			for (const auto& [key, value] : renderer.properties.values)
+			for (const std::pair<const std::string, ShaderValue>& keyEntry : renderer.properties.values)
 			{
+				const std::string& key = keyEntry.first;
+				const ShaderValue& value = keyEntry.second;
 				Add(key);
 				Add(ShaderValues::Write(value).dump());
 			}
@@ -378,10 +408,11 @@ namespace
 				surface.emissionMap = Texture(renderer.Property(material, "emissionMap", TextureReference{}).id);
 			if (surface.metallic > 0)
 				surface.metallicMap = Texture(renderer.Property(material, "metallicRoughness", TextureReference{}).id);
-			if (!surface.diffuse.IsFinite() || !surface.emission.IsFinite() ||
-				!std::isfinite(surface.cutoff) || !std::isfinite(surface.metallic))
+			if (!surface.diffuse.IsFinite() || !surface.emission.IsFinite() || !std::isfinite(surface.cutoff) ||
+				!std::isfinite(surface.metallic))
 				throw std::runtime_error("Correct invalid material inputs before baking.");
-			if (scene) scene->surfaces.push_back(surface);
+			if (scene)
+				scene->surfaces.push_back(surface);
 		}
 
 		void Environment(const Camera& camera, const RenderScene& current)
@@ -389,16 +420,19 @@ namespace
 			Add(camera.sunDirection);
 			Add(camera.sunColor);
 			Add(camera.options.skybox);
-			if (scene) scene->sky = ShaderValues::ToLinear(float4(current.ambient, 1.f)).xyz();
+			if (scene)
+				scene->sky = ShaderValues::ToLinear(float4(current.ambient, 1.f)).xyz();
 			Graphics::ViewData view{};
 			const Json* sky = nullptr;
 			if (!camera.options.skybox.empty())
 			{
-				auto* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
-				if (!asset) throw std::runtime_error("Replace the missing skybox before baking.");
+				CameraAsset* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
+				if (!asset)
+					throw std::runtime_error("Replace the missing skybox before baking.");
 				sky = &asset->Settings();
 				Add(sky->dump());
-				if (sky->at("type") == 0 && sky->at("panorama") == "") return;
+				if (sky->at("type") == 0 && sky->at("panorama") == "")
+					return;
 				float angle = sky->at("rotation").get<float>() * .01745329252f;
 				view.environment[0] = cosf(angle);
 				view.environment[1] = sinf(angle);
@@ -406,26 +440,30 @@ namespace
 			}
 			else
 			{
-				if (camera.options.daylight <= 0) return;
+				if (camera.options.daylight <= 0)
+					return;
 				view.environment[0] = 1;
 				view.environment[2] = .65f * camera.options.daylight;
 			}
 			const SceneLighting::SkySun sun = SceneLighting::DescribeSun(camera);
 			const bool glow = sun == SceneLighting::SkySun::DiskAndGlow && camera.sunDirection.LengthSq() > .5f;
-			if (glow) Add("glow");
-			else Add(sun == SceneLighting::SkySun::Fixed ? "disk" : "clouds");
-			if (camera.environment) camera.environment->Apply(view, sky);
+			if (glow)
+				Add("glow");
+			else
+				Add(sun == SceneLighting::SkySun::Fixed ? "disk" : "clouds");
+			if (camera.environment)
+				camera.environment->Apply(view, sky);
 			// Polyx draws neither effect, so its bake must not contain their light.
 			const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
 			bool atmosphere = standard && camera.environment && camera.environment->atmosphere && !sky;
 			bool cloudLayer = standard && camera.environment && camera.environment->clouds;
 			if (atmosphere || cloudLayer)
 			{
-				auto parameters = camera.environment->SkyParameters(0);
+				float4 parameters = camera.environment->SkyParameters(0);
 				Add(parameters.xyz());
 				if (scene && atmosphere && current.sunId)
 				{
-					for (auto& light : scene->lights)
+					for (Graphics::LightData& light : scene->lights)
 					{
 						if (uint32_t(light.spot[3]) == current.sunId)
 							memcpy(light.color, camera.sunColor.ptr(), sizeof(float) * 3);
@@ -434,16 +472,17 @@ namespace
 			}
 			Add(view.environment);
 			Add(view.environmentTint);
-			if (view.environment[2] <= 0) return;
+			if (view.environment[2] <= 0)
+				return;
 			if (sky && sky->at("type") == 0)
 			{
-				auto index = Texture(sky->at("panorama").get<std::string>());
+				int index = Texture(sky->at("panorama").get<std::string>());
 				if (scene)
 				{
 					// A panorama may double as a material texture. Keep its original pixels.
 					if (cloudLayer && index >= 0)
 					{
-						auto image = scene->textures.at(index);
+						IndirectBake::Texture image = scene->textures.at(index);
 						index = int(scene->textures.size());
 						scene->textures.push_back(std::move(image));
 					}
@@ -453,7 +492,7 @@ namespace
 			else
 			{
 				if (sky)
-					for (auto key : {"front", "back", "right", "left", "top", "bottom"})
+					for (const char* key : {"front", "back", "right", "left", "top", "bottom"})
 						TextureInput(sky->at(key).get<std::string>());
 				if (scene)
 				{
@@ -468,7 +507,7 @@ namespace
 					BakeSunGlow(scene->textures.at(scene->panorama), camera, scene->rotation);
 				if ((atmosphere || cloudLayer) && scene->panorama >= 0)
 					BakeAtmosphere(scene->textures.at(scene->panorama), camera, scene->rotation);
-				const auto* tint = view.environmentTint;
+				const float* tint = view.environmentTint;
 				scene->sky = float3(tint[0], tint[1], tint[2]) * view.environment[2];
 			}
 		}
@@ -476,24 +515,26 @@ namespace
 
 	std::unique_ptr<LightProbeGrid> Grid(const IndirectBake::Result& result, float spacing, const std::string& id)
 	{
-		auto samples = Json::array();
-		for (auto value : result.probes)
+		nlohmann::ordered_json samples = Json::array();
+		for (float3 value : result.probes)
 		{
-			if (!value.IsFinite()) throw std::runtime_error("Probe lighting exceeded the finite range.");
+			if (!value.IsFinite())
+				throw std::runtime_error("Probe lighting exceeded the finite range.");
 			value = value.Clamp(0.f, 65504.f);
 			samples.push_back({value.x, value.y, value.z});
 		}
-		auto p = result.origin;
-		auto* size = result.dimensions;
+		float3 p = result.origin;
+		const int* size = result.dimensions;
 		return std::make_unique<LightProbeGrid>(Json{{"origin", {p.x, p.y, p.z}}, {"spacing", {spacing, spacing, spacing}},
 			{"size", {size[0], size[1], size[2]}}, {"samples", std::move(samples)}, {"bake", id}});
 	}
 
 	std::string EncodeAtlas(const IndirectBake::Result& result, int resolution, float& gain)
 	{
-		for (auto value : result.atlas)
+		for (float3 value : result.atlas)
 		{
-			if (!value.IsFinite()) throw std::runtime_error("Atlas lighting exceeded the finite range.");
+			if (!value.IsFinite())
+				throw std::runtime_error("Atlas lighting exceeded the finite range.");
 			gain = (std::max)(value.MaxElement(), gain);
 		}
 		gain = std::clamp(gain, .001f, 65504.f);
@@ -516,15 +557,13 @@ namespace
 
 	std::string Atlas(const IndirectBake::Result& result, int resolution, float& gain)
 	{
-		auto* pool = ResourceProperties::Instance();
-		auto* files = FileSystemProperties::Instance();
-		auto path = "Assets/Lightmap-" + LS_UUID::Generate() + ".tga";
-		if (!files->IsAssetPath(path) || !files->CanUserWrite(path) || ProjectManager::Exists(path) ||
-			ProjectManager::Exists(path + ".meta"))
+		ResourceProperties* pool = ResourceProperties::Instance();
+		FileSystemProperties* files = FileSystemProperties::Instance();
+		std::string path = "Assets/Lightmap-" + LS_UUID::Generate() + ".tga";
+		if (!files->IsAssetPath(path) || !files->CanUserWrite(path) || ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"))
 			throw std::runtime_error("Cannot write the lightmap to Assets.");
-		auto bytes = EncodeAtlas(result, resolution, gain);
-		std::unique_ptr<ResourceTexture> texture(static_cast<ResourceTexture*>(
-			pool->CreateResource(path, RESOURCE_TYPE::TEXTURE)));
+		std::string bytes = EncodeAtlas(result, resolution, gain);
+		std::unique_ptr<ResourceTexture> texture(static_cast<ResourceTexture*>(pool->CreateResource(path, RESOURCE_TYPE::TEXTURE)));
 		texture->SetName(ProjectManager::GetFilename(path));
 		texture->linear = true;
 		texture->mipmaps = false;
@@ -535,7 +574,7 @@ namespace
 		if (texture->GetProjectFile().empty())
 			throw std::runtime_error("Could not import the baked atlas.");
 		texture->Save();
-		auto id = texture->GetUUID();
+		std::string id = texture->GetUUID();
 		if (!pool->resources.emplace(id, texture.get()).second)
 			throw std::runtime_error("Duplicate lightmap texture ID.");
 		texture.release();
@@ -545,9 +584,9 @@ namespace
 	uint64_t Revision(const GameObject& root, const Snapshot& inputs)
 	{
 		uint64_t hash = root.lightProbes ? root.lightProbes->Revision() : 0;
-		for (auto& target : inputs.targets)
+		for (const Destination& target : inputs.targets)
 		{
-			auto& map = target.renderer->lightmap;
+			std::unique_ptr<BakedSurface>& map = target.renderer->lightmap;
 			hash = (hash ^ (map ? map->Revision() : 0)) * 1099511628211ull;
 		}
 		return hash;
@@ -555,20 +594,26 @@ namespace
 
 	bool HasBake(GameObject& object)
 	{
-		if (object.lightProbes && !object.lightProbes->BakeId().empty()) return true;
-		auto* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-		if (renderer && renderer->lightmap && !renderer->lightmap->BakeId().empty()) return true;
-		for (auto* child : object.children)
-			if (HasBake(*child)) return true;
+		if (object.lightProbes && !object.lightProbes->BakeId().empty())
+			return true;
+		ComponentMeshRenderer* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		if (renderer && renderer->lightmap && !renderer->lightmap->BakeId().empty())
+			return true;
+		for (GameObject* child : object.children)
+			if (HasBake(*child))
+				return true;
 		return false;
 	}
 
 	void ClearGenerated(GameObject& object)
 	{
-		if (object.lightProbes && !object.lightProbes->BakeId().empty()) object.lightProbes.reset();
-		auto* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-		if (renderer && renderer->lightmap && !renderer->lightmap->BakeId().empty()) renderer->lightmap.reset();
-		for (auto* child : object.children) ClearGenerated(*child);
+		if (object.lightProbes && !object.lightProbes->BakeId().empty())
+			object.lightProbes.reset();
+		ComponentMeshRenderer* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		if (renderer && renderer->lightmap && !renderer->lightmap->BakeId().empty())
+			renderer->lightmap.reset();
+		for (GameObject* child : object.children)
+			ClearGenerated(*child);
 	}
 
 	bool CheckInputs(GameObject& object, const std::string& id)
@@ -579,14 +624,16 @@ namespace
 			object.lightProbes->CheckInputs(id);
 			stale = object.lightProbes->Stale();
 		}
-		auto* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		ComponentMeshRenderer* renderer = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 		if (renderer && renderer->lightmap)
 		{
 			renderer->lightmap->CheckInputs(id);
-			if (renderer->lightmap->Stale()) stale = true;
+			if (renderer->lightmap->Stale())
+				stale = true;
 		}
-		for (auto* child : object.children)
-			if (CheckInputs(*child, id)) stale = true;
+		for (GameObject* child : object.children)
+			if (CheckInputs(*child, id))
+				stale = true;
 		return stale;
 	}
 }
@@ -609,7 +656,7 @@ LightingBaker::~LightingBaker() = default;
 
 void LightingBaker::Start(GameObject& root, const Camera& environment)
 {
-	auto bake = std::make_unique<Job>();
+	std::unique_ptr<LightingBaker::Job> bake = std::make_unique<Job>();
 	bake->sceneId = root.uuid;
 	bake->path = SceneProperties::Instance()->scenePath;
 	bake->settings.resolution = surfaces ? resolution : 0;
@@ -635,30 +682,30 @@ void LightingBaker::Apply(GameObject& root, const Camera& environment)
 {
 	Snapshot inputs(root, environment, geometry);
 	if (job->sceneId != root.uuid || job->path != SceneProperties::Instance()->scenePath || inputs.id != job->id ||
-		(!job->result.atlas.empty() && job->result.coordinates.size() != inputs.targets.size()) ||
-		Revision(root, inputs) != job->revision)
+		(!job->result.atlas.empty() && job->result.coordinates.size() != inputs.targets.size()) || Revision(root, inputs) != job->revision)
 		throw std::runtime_error("Scene or lighting changed. Bake again to use the current inputs.");
-	auto& result = job->result;
+	IndirectBake::Result& result = job->result;
 	std::unique_ptr<LightProbeGrid> grid;
-	if (!result.probes.empty()) grid = Grid(result, job->settings.spacing, inputs.id);
+	if (!result.probes.empty())
+		grid = Grid(result, job->settings.spacing, inputs.id);
 	std::vector<std::pair<ComponentMeshRenderer*, std::unique_ptr<BakedSurface>>> maps;
 	if (!result.atlas.empty())
 	{
 		float gain = 0;
-		auto atlas = Atlas(result, job->settings.resolution, gain);
+		std::string atlas = Atlas(result, job->settings.resolution, gain);
 		auto surface = [&](size_t i)
 		{
-			const auto& target = inputs.targets[i];
+			const Destination& target = inputs.targets[i];
 			const float* matrix = target.pose.ptr();
-			return Json{{"atlas", atlas}, {"gain", gain}, {"uv", 2}, {"coordinates", result.coordinates[i]},
-				{"corners", true}, {"signature", target.signature}, {"pose", std::vector<float>(matrix, matrix + 16)},
-				{"bake", inputs.id}};
+			return Json{{"atlas", atlas}, {"gain", gain}, {"uv", 2}, {"coordinates", result.coordinates[i]}, {"corners", true},
+				{"signature", target.signature}, {"pose", std::vector<float>(matrix, matrix + 16)}, {"bake", inputs.id}};
 		};
 		for (size_t i = 0; i < inputs.targets.size(); ++i)
 		{
-			auto& target = inputs.targets[i];
-			if (target.lod || result.coordinates[i].empty()) continue;
-			auto data = surface(i);
+			Destination& target = inputs.targets[i];
+			if (target.lod || result.coordinates[i].empty())
+				continue;
+			nlohmann::ordered_json data = surface(i);
 			while (i + 1 < inputs.targets.size() && inputs.targets[i + 1].lod)
 			{
 				++i;
@@ -668,11 +715,18 @@ void LightingBaker::Apply(GameObject& root, const Camera& environment)
 		}
 	}
 	// Only replace live bindings once every result has been validated.
-	if (grid) root.lightProbes = std::move(grid);
-	for (auto& [renderer, map] : maps) renderer->lightmap = std::move(map);
-	report = "Applied " + std::to_string(maps.size()) + " lightmaps and " +
-		std::to_string(result.probes.size()) + " probes. Save the scene to keep them.";
-	if (job->skipped) report += " Skipped " + std::to_string(job->skipped) + " ineligible or manually mapped items.";
+	if (grid)
+		root.lightProbes = std::move(grid);
+	for (std::pair<ComponentMeshRenderer*, std::unique_ptr<BakedSurface>>& rendererEntry : maps)
+	{
+		ComponentMeshRenderer*& renderer = rendererEntry.first;
+		std::unique_ptr<BakedSurface>& map = rendererEntry.second;
+		renderer->lightmap = std::move(map);
+	}
+	report = "Applied " + std::to_string(maps.size()) + " lightmaps and " + std::to_string(result.probes.size()) +
+		" probes. Save the scene to keep them.";
+	if (job->skipped)
+		report += " Skipped " + std::to_string(job->skipped) + " ineligible or manually mapped items.";
 	nextCheck = 0;
 	job.reset();
 }
@@ -711,7 +765,8 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 				}
 			}
 		}
-		if (stale) ImGui::TextWrapped("Baked lighting is out of date. Rebuild after editing geometry, lights or materials.");
+		if (stale)
+			ImGui::TextWrapped("Baked lighting is out of date. Rebuild after editing geometry, lights or materials.");
 		ImGui::TextWrapped("Bake sky visibility, emissive light and one diffuse bounce. Direct lights remain live.");
 		ImGui::BeginDisabled(bool(job));
 		ImGui::Checkbox("Lightmap static meshes", &surfaces);
@@ -719,13 +774,17 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 		{
 			ImGui::Checkbox("Selected hierarchies only", &selectionOnly);
 			int index = 0;
-			while ((128 << index) < resolution) ++index;
+			while ((128 << index) < resolution)
+				++index;
 			const char* sizes[] = {"128", "256", "512", "1024", "2048", "4096"};
-			if (ImGui::Combo("Atlas size", &index, sizes, 6)) resolution = 128 << index;
-			ImGui::TextWrapped("All eligible opaque meshes block light. Skinned, animated, physics and transparent objects use probes. Imported lightmaps are preserved.");
+			if (ImGui::Combo("Atlas size", &index, sizes, 6))
+				resolution = 128 << index;
+			ImGui::TextWrapped(
+				"All eligible opaque meshes block light. Skinned, animated, physics and transparent objects use probes. Imported lightmaps are preserved.");
 		}
 		const bool manual = root.lightProbes && root.lightProbes->BakeId().empty();
-		if (manual) ImGui::TextWrapped("Prepared probe grid preserved. Remove it to generate new probes.");
+		if (manual)
+			ImGui::TextWrapped("Prepared probe grid preserved. Remove it to generate new probes.");
 		else
 		{
 			ImGui::Checkbox("Generate light probes", &probes);
@@ -739,10 +798,12 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 			ImGui::BeginDisabled(!surfaces && (!probes || manual));
 			bool start = ImGui::Button("Bake indirect lighting");
 			ImGui::EndDisabled();
-			if (start) Start(root, environment);
+			if (start)
+				Start(root, environment);
 			else if (generated)
 			{
-				if (ImGui::Button("Clear generated lighting...")) ImGui::OpenPopup("Clear lighting");
+				if (ImGui::Button("Clear generated lighting..."))
+					ImGui::OpenPopup("Clear lighting");
 				if (ImGui::BeginPopup("Clear lighting"))
 				{
 					ImGui::TextUnformatted("Detach all generated lightmaps and probes in this scene?");
@@ -755,24 +816,29 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 						ImGui::CloseCurrentPopup();
 					}
 					ImGui::SameLine();
-					if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+					if (ImGui::Button("Cancel"))
+						ImGui::CloseCurrentPopup();
 					ImGui::EndPopup();
 				}
 			}
 		}
 		else if (job->worker.Valid() && !job->worker.Ready())
 		{
-			auto total = job->progress.total.load();
-			auto completed = job->progress.completed.load();
+			uint64_t total = job->progress.total.load();
+			uint64_t completed = job->progress.completed.load();
 			ImGui::ProgressBar(total ? float(completed) / float(total) : 0.f, {-1, 0}, total ? nullptr : "Building charts");
-			if (ImGui::Button("Cancel bake")) job->worker.Cancel();
+			if (ImGui::Button("Cancel bake"))
+				job->worker.Cancel();
 		}
 		else
 		{
-			if (job->worker.Valid()) job->result = job->worker.Get();
-			if (ImGui::Button("Apply bake")) Apply(root, environment);
+			if (job->worker.Valid())
+				job->result = job->worker.Get();
+			if (ImGui::Button("Apply bake"))
+				Apply(root, environment);
 			ImGui::SameLine();
-			if (ImGui::Button("Discard bake")) job.reset();
+			if (ImGui::Button("Discard bake"))
+				job.reset();
 		}
 	}
 	catch (const BackgroundJobCancelled&)
@@ -785,6 +851,7 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 		report = e.what();
 		job.reset();
 	}
-	if (!report.empty()) ImGui::TextWrapped("%s", report.c_str());
+	if (!report.empty())
+		ImGui::TextWrapped("%s", report.c_str());
 	ImGui::PopID();
 }

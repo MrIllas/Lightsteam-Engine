@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ProjectHistory.h"
+#include "Tools/NlohmannUtilities.h"
 #include "AssetEditor.h"
 #include "InspectorPlay.h"
 #include "PrefabEditor.h"
@@ -47,17 +48,18 @@ namespace
 
 	void Check(bool valid, const std::string& reason)
 	{
-		if (!valid) throw std::runtime_error(reason);
+		if (!valid)
+			throw std::runtime_error(reason);
 	}
 
 	fs::path CheckedPath(const std::string& path)
 	{
 		fs::path result;
-		for (auto& part : FromUtf8(path))
+		for (const std::filesystem::path& part : FromUtf8(path))
 		{
 			Check(LibraryFiles::ValidName(Utf8(part)), "Invalid history path: " + path);
 			result /= part;
-			auto attr = GetFileAttributesW(result.c_str());
+			DWORD attr = GetFileAttributesW(result.c_str());
 			Check(attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_REPARSE_POINT), "Linked path: " + path);
 		}
 		return result;
@@ -65,21 +67,20 @@ namespace
 
 	fs::path Local(const std::string& path)
 	{
-		Check(FileSystemProperties::Instance()->IsAssetPath(path) || path == "BuildSettings.json",
-			"Invalid history path: " + path);
+		Check(FileSystemProperties::Instance()->IsAssetPath(path) || path == "BuildSettings.json", "Invalid history path: " + path);
 		return CheckedPath(path);
 	}
 
 	fs::path Blob(const Json& value)
 	{
-		auto id = value.at("id").get<std::string>();
+		std::string id = value.at("id").get<std::string>();
 		Check(id.size() == 36 && id.find_first_not_of("0123456789abcdef-") == id.npos, "Invalid backup ID.");
 		return fs::path(".lightsteam/Undo/objects") / id;
 	}
 
 	std::string Date()
 	{
-		auto now = std::time(nullptr);
+		int64_t now = std::time(nullptr);
 		std::tm time{};
 		localtime_s(&time, &now);
 		char text[32]{};
@@ -89,23 +90,29 @@ namespace
 
 	Json Get(const Values& values, const std::string& path)
 	{
-		auto it = values.find(path);
+		std::map<std::string, nlohmann::ordered_json>::const_iterator it = values.find(path);
 		return it == values.end() ? Json(nullptr) : it->second;
 	}
 
 	void Diff(Json& changes, const std::string& kind, const Values& before, const Values& after)
 	{
-		auto add = [&](auto& path, Json a, Json b)
+		auto add = [&](const std::string& path, Json a, Json b)
 		{
-			if (a != b) changes.push_back({{"kind", kind}, {"path", path}, {"before", a}, {"after", b}});
+			if (a != b)
+				changes.push_back({{"kind", kind}, {"path", path}, {"before", a}, {"after", b}});
 		};
-		for (auto& [path, v] : before)
+		for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : before)
 		{
+			const std::string& path = pathEntry.first;
+			const nlohmann::ordered_json& v = pathEntry.second;
 			add(path, v, Get(after, path));
 		}
-		for (auto& [path, v] : after)
+		for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : after)
 		{
-			if (!before.contains(path)) add(path, nullptr, v);
+			const std::string& path = pathEntry.first;
+			const nlohmann::ordered_json& v = pathEntry.second;
+			if (!before.contains(path))
+				add(path, nullptr, v);
 		}
 	}
 
@@ -114,32 +121,39 @@ namespace
 	{
 		switch (component.at("Type").get<int>())
 		{
-			case COLLIDERS: return "colliders";
-			case JOINTS: return "joints";
-			default: return "scripts";
+			case COLLIDERS:
+				return "colliders";
+			case JOINTS:
+				return "joints";
+			default:
+				return "scripts";
 		}
 	}
 
 	std::string ManualLabel(const Json& change)
 	{
-		auto path = change.at("path").get<std::string>();
-		auto& a = change.at("before");
-		auto& b = change.at("after");
+		std::string path = change.at("path").get<std::string>();
+		const nlohmann::ordered_json& a = change.at("before");
+		const nlohmann::ordered_json& b = change.at("after");
 		if (change.at("kind") == "scene")
 		{
 			path = (b.is_null() ? a : b).value("Name", path);
 			if (!a.is_null() && !b.is_null())
 			{
-				if (change.contains("beforeOrder")) return "Reorder " + path;
-				if (a.value("Editor", Json{}) != b.value("Editor", Json{})) return "Organize " + path;
-				if (a.at("Name") != b.at("Name")) return "Rename " + a.value("Name", "") + " to " + path;
-				if (a.value("Parent_UUID", "") != b.value("Parent_UUID", "")) return "Reparent " + path;
+				if (change.contains("beforeOrder"))
+					return "Reorder " + path;
+				if (a.value("Editor", Json{}) != b.value("Editor", Json{}))
+					return "Organize " + path;
+				if (a.at("Name") != b.at("Name"))
+					return "Rename " + a.value("Name", "") + " to " + path;
+				if (a.value("Parent_UUID", "") != b.value("Parent_UUID", ""))
+					return "Reparent " + path;
 				if (a.value("Active", true) != b.value("Active", true))
 				{
 					return (b.value("Active", true) ? "Enable " : "Disable ") + path;
 				}
-				auto& components = a.at("Components");
-				auto& next = b.at("Components");
+				const nlohmann::ordered_json& components = a.at("Components");
+				const nlohmann::ordered_json& next = b.at("Components");
 				if (components.size() != next.size())
 				{
 					return (components.size() < next.size() ? "Add component to " : "Remove component from ") + path;
@@ -148,17 +162,24 @@ namespace
 				{
 					if (components[i] != next[i])
 					{
-						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Rigidbody", "Character", "Entries", "Main_camera", "Camera"})
+						for (const char* key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Rigidbody",
+								 "Character", "Entries", "Main_camera", "Camera"})
 						{
 							if (next[i].contains(key) && (!components[i].contains(key) || components[i].at(key) != next[i].at(key)))
 							{
 								std::string field = key;
-								if (field == "Entries") field = EntriesName(next[i]);
-								if (field == "Rigidbody") field = "rigidbody";
-								if (field == "Character") field = "character controller";
-								if (field == "Mesh Uuid") field = "mesh";
-								if (field == "Material Uuid") field = "material";
-								if (field == "Light") field = "light";
+								if (field == "Entries")
+									field = EntriesName(next[i]);
+								if (field == "Rigidbody")
+									field = "rigidbody";
+								if (field == "Character")
+									field = "character controller";
+								if (field == "Mesh Uuid")
+									field = "mesh";
+								if (field == "Material Uuid")
+									field = "material";
+								if (field == "Light")
+									field = "light";
 								return "Edit " + field + " on " + path;
 							}
 						}
@@ -166,32 +187,31 @@ namespace
 				}
 			}
 		}
-		return (a.is_null() ? "Create " : b.is_null() ? "Delete "
-													  : "Edit ") +
-			path;
+		return (a.is_null() ? "Create " : b.is_null() ? "Delete " : "Edit ") + path;
 	}
 
 	bool SameId(const std::string& path, const std::string& id)
 	{
-		const auto meta = Local(path + ".meta");
-		if (!fs::is_regular_file(meta)) return false;
+		const std::filesystem::path meta = Local(path + ".meta");
+		if (!fs::is_regular_file(meta))
+			return false;
 		return Json::parse(GameFiles::Read(meta)).value("UUID", "") == id;
 	}
 
 	std::string OperationLabel(const Json& changes)
 	{
-		auto& first = changes.front();
+		const nlohmann::ordered_json& first = changes.front();
 		if (first.at("kind") == "file" && first.at("after").is_null())
 		{
-			auto source = first.at("path").get<std::string>();
-			for (auto& c : changes)
+			std::string source = first.at("path").get<std::string>();
+			for (const nlohmann::ordered_json& c : changes)
 			{
 				if (c.at("kind") == "file" && c.at("before").is_null())
 				{
-					auto dest = c.at("path").get<std::string>();
+					std::string dest = c.at("path").get<std::string>();
 					if (!dest.ends_with(".meta"))
 					{
-						auto from = FromUtf8(source), to = FromUtf8(dest);
+						std::filesystem::path from = FromUtf8(source), to = FromUtf8(dest);
 						return std::string(from.parent_path() == to.parent_path() ? "Rename " : "Move ") + source + " to " + dest;
 					}
 				}
@@ -202,15 +222,17 @@ namespace
 
 	void RememberScene(const std::string& path)
 	{
-		if (!SceneFormat::IsAssetPath(path)) return;
-		if (fs::exists(Projects::lastSceneFile) && GameFiles::Read(Projects::lastSceneFile) == path) return;
+		if (!SceneFormat::IsAssetPath(path))
+			return;
+		if (fs::exists(Projects::lastSceneFile) && GameFiles::Read(Projects::lastSceneFile) == path)
+			return;
 		GameFiles::Replace(Projects::lastSceneFile, path);
 	}
 
 	Values ById(const Json& rows)
 	{
 		Values result;
-		for (auto& row : rows)
+		for (const nlohmann::ordered_json& row : rows)
 		{
 			result.emplace(row.at("UUID").get<std::string>(), row);
 		}
@@ -219,39 +241,43 @@ namespace
 
 	void SceneChanges(Json& changes, const std::string& path, const Json& before, const Json& after)
 	{
-		if (before == after) return;
-		auto old = ById(before), now = ById(after);
+		if (before == after)
+			return;
+		std::map<std::string, nlohmann::ordered_json> old = ById(before), now = ById(after);
 		std::map<std::string, std::vector<std::string>> oldOrder, newOrder;
-		for (auto& row : before)
+		for (const nlohmann::ordered_json& row : before)
 		{
-			auto id = row.at("UUID").get<std::string>();
-			auto parent = row.value("Parent_UUID", "");
-			if (now.contains(id) && now.at(id).value("Parent_UUID", "") == parent) oldOrder[parent].push_back(id);
+			std::string id = row.at("UUID").get<std::string>();
+			std::string parent = row.value("Parent_UUID", "");
+			if (now.contains(id) && now.at(id).value("Parent_UUID", "") == parent)
+				oldOrder[parent].push_back(id);
 		}
-		for (auto& row : after)
+		for (const nlohmann::ordered_json& row : after)
 		{
-			auto id = row.at("UUID").get<std::string>();
-			auto parent = row.value("Parent_UUID", "");
-			if (old.contains(id) && old.at(id).value("Parent_UUID", "") == parent) newOrder[parent].push_back(id);
+			std::string id = row.at("UUID").get<std::string>();
+			std::string parent = row.value("Parent_UUID", "");
+			if (old.contains(id) && old.at(id).value("Parent_UUID", "") == parent)
+				newOrder[parent].push_back(id);
 		}
 		std::map<std::string, size_t> indices;
 		for (size_t i = before.size(); i > 0; --i)
 		{
-			auto id = before[i - 1].at("UUID").get<std::string>();
+			std::string id = before[i - 1].at("UUID").get<std::string>();
 			indices[id] = i - 1;
 			if (!now.contains(id))
 			{
-				changes.push_back({{"kind", "scene"}, {"path", path}, {"uuid", id}, {"before", before[i - 1]},
-					{"beforeIndex", i - 1}, {"after", nullptr}});
+				changes.push_back(
+					{{"kind", "scene"}, {"path", path}, {"uuid", id}, {"before", before[i - 1]}, {"beforeIndex", i - 1}, {"after", nullptr}});
 			}
 		}
 		for (size_t i = 0; i < after.size(); ++i)
 		{
-			auto id = after[i].at("UUID").get<std::string>();
+			std::string id = after[i].at("UUID").get<std::string>();
 			const bool reordered = oldOrder[id] != newOrder[id];
-			if (!reordered && old.contains(id) && old.at(id) == after[i]) continue;
-			changes.push_back({{"kind", "scene"}, {"path", path}, {"uuid", id}, {"before", Get(old, id)},
-				{"beforeIndex", indices[id]}, {"afterIndex", i}, {"after", after[i]}});
+			if (!reordered && old.contains(id) && old.at(id) == after[i])
+				continue;
+			changes.push_back({{"kind", "scene"}, {"path", path}, {"uuid", id}, {"before", Get(old, id)}, {"beforeIndex", indices[id]},
+				{"afterIndex", i}, {"after", after[i]}});
 			if (reordered)
 			{
 				changes.back()["beforeOrder"] = oldOrder[id];
@@ -264,24 +290,32 @@ namespace
 	// (components and script entries) can contain independent edits by other actors.
 	Json Merge(const Json& live, const Json& from, const Json& to, const std::string& path)
 	{
-		if (from == to) return live;
-		if (live == from) return to;
+		if (from == to)
+			return live;
+		if (live == from)
+			return to;
 		if (from.is_object() && to.is_object() && live.is_object())
 		{
-			auto result = live;
-			for (auto& [k, v] : from.items())
+			nlohmann::ordered_json result = live;
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& kEntry : from.items())
 			{
-				if (to.contains(k) && v == to.at(k)) continue;
+				const std::string& k = kEntry.key();
+				const nlohmann::ordered_json& v = kEntry.value();
+				if (to.contains(k) && v == to.at(k))
+					continue;
 				Check(live.contains(k), "Conflict at " + path + "/" + k);
 				if (!to.contains(k))
 				{
 					Check(live.at(k) == v, "Conflict at " + path + "/" + k);
 					result.erase(k);
 				}
-				else result[k] = Merge(live.at(k), v, to.at(k), path + "/" + k);
+				else
+					result[k] = Merge(live.at(k), v, to.at(k), path + "/" + k);
 			}
-			for (auto& [k, v] : to.items())
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& kEntry : to.items())
 			{
+				const std::string& k = kEntry.key();
+				const nlohmann::ordered_json& v = kEntry.value();
 				if (!from.contains(k))
 				{
 					Check(!live.contains(k), "Conflict at " + path + "/" + k);
@@ -292,10 +326,10 @@ namespace
 		}
 		if (live.is_array() && from.is_array() && to.is_array() && from.size() == to.size() && live.size() == from.size())
 		{
-			auto result = live;
+			nlohmann::ordered_json result = live;
 			for (size_t i = 0; i < from.size(); ++i)
 			{
-				for (auto id : {"UUID", "instanceId"})
+				for (const char* id : {"UUID", "instanceId"})
 				{
 					if (from[i].contains(id))
 					{
@@ -311,7 +345,7 @@ namespace
 
 	std::string Normalized(const fs::path& file)
 	{
-		auto bytes = file.generic_u8string();
+		std::u8string bytes = file.generic_u8string();
 		return {bytes.begin(), bytes.end()};
 	}
 
@@ -322,52 +356,55 @@ namespace
 
 	bool Linked(const fs::path& path)
 	{
-		auto flags = GetFileAttributesW(path.c_str());
+		DWORD flags = GetFileAttributesW(path.c_str());
 		return flags != INVALID_FILE_ATTRIBUTES && (flags & FILE_ATTRIBUTE_REPARSE_POINT);
 	}
 
 	// Everything held by a pending deletion, keyed by its original path. Folders are listed before their contents.
 	Values PendingFiles(const Json& row)
 	{
-		if (row.contains("files")) return row.at("files").get<Values>();
+		if (row.contains("files"))
+			return row.at("files").get<Values>();
 		// Entries stored before folder deletion hold one asset and its metadata.
-		const auto path = row.at("path").get<std::string>();
+		const std::string path = row.at("path").get<std::string>();
 		return {{path, row.at("file")}, {path + ".meta", row.at("meta")}};
 	}
 
 	fs::path TrashFolder(const Json& row)
 	{
-		const auto id = row.at("id").get<std::string>();
-		const auto folder = fs::path(".lightsteam/Trash") / id;
+		const std::string id = row.at("id").get<std::string>();
+		const std::filesystem::path folder = fs::path(".lightsteam/Trash") / id;
 		Check(ValidId(id) && !Linked(folder) && !Linked(folder / "files") && !Linked(folder / "manifest"), "Invalid trash directory.");
 		return folder;
 	}
 
 	fs::path Staged(const Json& row, const std::string& path)
 	{
-		const auto root = Local(row.at("path").get<std::string>()).parent_path();
+		const std::filesystem::path root = Local(row.at("path").get<std::string>()).parent_path();
 		return TrashFolder(row) / "files" / Local(path).lexically_relative(root);
 	}
 
 	void RemoveStaged(const Json& row)
 	{
-		const auto folder = TrashFolder(row);
-		const auto files = PendingFiles(row);
-		for (auto it = files.rbegin(); it != files.rend(); ++it)
+		const std::filesystem::path folder = TrashFolder(row);
+		const std::map<std::string, nlohmann::ordered_json> files = PendingFiles(row);
+		for (std::reverse_iterator<std::map<std::string, nlohmann::ordered_json>::const_iterator> it = files.rbegin(); it != files.rend(); ++it)
 		{
 			fs::remove(Staged(row, it->first));
 		}
 		fs::remove(folder / "manifest" / "entry.json");
 		fs::remove(folder / "files");
 		fs::remove(folder / "manifest");
-		if (fs::exists(folder) && fs::is_empty(folder)) fs::remove(folder);
+		if (fs::exists(folder) && fs::is_empty(folder))
+			fs::remove(folder);
 	}
 
 	std::string Describe(const std::string& path, const Values& files)
 	{
-		const auto root = files.find(path);
-		if (root == files.end() || root->second != "folder") return path;
-		const auto count = std::ranges::count_if(files, [&](const auto& file)
+		const std::map<std::string, nlohmann::ordered_json>::const_iterator root = files.find(path);
+		if (root == files.end() || root->second != "folder")
+			return path;
+		const std::ptrdiff_t count = std::ranges::count_if(files, [&](const std::pair<const std::string, nlohmann::ordered_json>& file)
 		{
 			return LibraryFiles::Contains(path, file.first) && file.second.is_object() && !file.first.ends_with(".meta");
 		});
@@ -376,24 +413,32 @@ namespace
 
 	void SyncTrash(const Json& before, const Json& after)
 	{
-		for (auto& [id, row] : after.items())
+		for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& idEntry : after.items())
 		{
+			const std::string& id = idEntry.key();
+			const nlohmann::ordered_json& row = idEntry.value();
 			if (!before.contains(id))
 			{
-				auto folder = TrashFolder(row);
+				std::filesystem::path folder = TrashFolder(row);
 				fs::create_directories(folder);
 				GameFiles::Replace(folder / "manifest" / "entry.json", row.dump(2));
-				for (auto& [path, value] : PendingFiles(row))
+				for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : PendingFiles(row))
 				{
-					auto file = Staged(row, path);
+					const std::string& path = pathEntry.first;
+					nlohmann::ordered_json& value = pathEntry.second;
+					std::filesystem::path file = Staged(row, path);
 					fs::create_directories(value == "folder" ? file : file.parent_path());
-					if (value.is_object() && !fs::exists(file)) fs::copy_file(Blob(value), file);
+					if (value.is_object() && !fs::exists(file))
+						fs::copy_file(Blob(value), file);
 				}
 			}
 		}
-		for (auto& [id, row] : before.items())
+		for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& idEntry : before.items())
 		{
-			if (!after.contains(id)) RemoveStaged(row);
+			const std::string& id = idEntry.key();
+			const nlohmann::ordered_json& row = idEntry.value();
+			if (!after.contains(id))
+				RemoveStaged(row);
 		}
 	}
 }
@@ -422,7 +467,8 @@ ProjectHistory::~ProjectHistory()
 {
 	ReleaseBackground();
 	CloseWatches();
-	if (current == this) current = nullptr;
+	if (current == this)
+		current = nullptr;
 }
 
 void ProjectHistory::CloseWatches()
@@ -460,7 +506,7 @@ std::string ProjectHistory::Key() const
 
 void ProjectHistory::Load()
 {
-	for (auto folder : {".lightsteam", ".lightsteam/Undo", ".lightsteam/Undo/objects", ".lightsteam/History", ".lightsteam/Trash"})
+	for (const char* folder : {".lightsteam", ".lightsteam/Undo", ".lightsteam/Undo/objects", ".lightsteam/History", ".lightsteam/Trash"})
 	{
 		Check(!Linked(folder), "History folders cannot be links.");
 		fs::create_directories(folder);
@@ -481,48 +527,54 @@ void ProjectHistory::Load()
 	std::ifstream input(activityFile);
 	for (std::string line; std::getline(input, line);)
 	{
-		auto item = Json::parse(line, nullptr, false);
-		if (item.is_object()) activity.push_back(std::move(item));
+		nlohmann::ordered_json item = Json::parse(line, nullptr, false);
+		if (item.is_object())
+			activity.push_back(std::move(item));
 	}
 	// A shutdown between the two renames and the index commit must leave a reviewable item.
 	bool recovered = false;
-	for (auto& dir : fs::directory_iterator(".lightsteam/Trash"))
+	for (const std::filesystem::directory_entry& dir : fs::directory_iterator(".lightsteam/Trash"))
 	{
-		auto folder = dir.path();
-		auto id = Utf8(folder.filename());
-		auto manifest = folder / "manifest" / "entry.json";
-		if (!ValidId(id) || !dir.is_directory() || Linked(folder) || Linked(folder / "manifest") ||
-			Linked(folder / "files") || !fs::is_regular_file(manifest) || Linked(manifest)) continue;
-		auto row = Json::parse(GameFiles::Read(manifest));
-		auto path = row.at("path").get<std::string>();
+		std::filesystem::path folder = dir.path();
+		std::string id = Utf8(folder.filename());
+		std::filesystem::path manifest = folder / "manifest" / "entry.json";
+		if (!ValidId(id) || !dir.is_directory() || Linked(folder) || Linked(folder / "manifest") || Linked(folder / "files") ||
+			!fs::is_regular_file(manifest) || Linked(manifest))
+			continue;
+		nlohmann::ordered_json row = Json::parse(GameFiles::Read(manifest));
+		std::string path = row.at("path").get<std::string>();
 		if (row.at("id") != id || !FileSystemProperties::Instance()->IsAssetPath(path))
 		{
 			continue;
 		}
-		auto source = Local(path);
-		auto files = PendingFiles(row);
-		auto staged = Staged(row, path);
-		if (!fs::exists(staged) || Linked(staged)) continue;
-		auto meta = path + ".meta";
+		std::filesystem::path source = Local(path);
+		std::map<std::string, nlohmann::ordered_json> files = PendingFiles(row);
+		std::filesystem::path staged = Staged(row, path);
+		if (!fs::exists(staged) || Linked(staged))
+			continue;
+		std::string meta = path + ".meta";
 		if (files.contains(meta))
 		{
-			auto side = Staged(row, meta);
-			if (!fs::exists(side) && !fs::exists(source) && fs::is_regular_file(Local(meta)) &&
-				fs::is_regular_file(Blob(files.at(meta))) &&
+			std::filesystem::path side = Staged(row, meta);
+			if (!fs::exists(side) && !fs::exists(source) && fs::is_regular_file(Local(meta)) && fs::is_regular_file(Blob(files.at(meta))) &&
 				GameFiles::Read(Local(meta)) == GameFiles::Read(Blob(files.at(meta))))
 			{
 				fs::copy_file(Local(meta), side);
 			}
 		}
-		const bool complete = std::ranges::all_of(files, [&](const auto& entry)
+		const bool complete = std::ranges::all_of(files, [&](const std::pair<const std::string, nlohmann::ordered_json>& entry)
 		{
-			auto file = Staged(row, entry.first);
+			fs::path file = Staged(row, entry.first);
 			return !Linked(file) && (entry.second == "folder" ? fs::is_directory(file) : fs::is_regular_file(file));
 		});
-		if (!complete) continue;
-		for (auto& [file, value] : files)
+		if (!complete)
+			continue;
+		for (std::pair<const std::string, nlohmann::ordered_json>& fileEntry : files)
 		{
-			if (value.is_object() && !fs::exists(Blob(value))) fs::copy_file(Staged(row, file), Blob(value));
+			const std::string& file = fileEntry.first;
+			nlohmann::ordered_json& value = fileEntry.second;
+			if (value.is_object() && !fs::exists(Blob(value)))
+				fs::copy_file(Staged(row, file), Blob(value));
 		}
 		if (!state.at("pending").contains(id) && !fs::exists(source))
 		{
@@ -531,11 +583,12 @@ void ProjectHistory::Load()
 			recovered = true;
 		}
 	}
-	if (fs::exists(recoveryFile)) recovery = Json::parse(GameFiles::Read(recoveryFile));
+	if (fs::exists(recoveryFile))
+		recovery = Json::parse(GameFiles::Read(recoveryFile));
 	CloseWatches();
 	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
-		const auto folder = FromUtf8(root->path);
+		const std::filesystem::path folder = FromUtf8(root->path);
 		if (!fs::is_directory(folder) || Linked(folder))
 		{
 			continue;
@@ -554,8 +607,10 @@ void ProjectHistory::Load()
 		disk = Files(true);
 		Save();
 	}
-	else Refresh();
-	if (recovered) Save();
+	else
+		Refresh();
+	if (recovered)
+		Save();
 	started = true;
 }
 
@@ -572,54 +627,63 @@ void ProjectHistory::Collect()
 	std::set<fs::path> keep;
 	auto add = [&](const Json& value)
 	{
-		if (value.is_object() && value.contains("id") && value.at("id") != "") keep.insert(Blob(value));
+		if (value.is_object() && value.contains("id") && value.at("id") != "")
+			keep.insert(Blob(value));
 	};
-	for (auto& [path, v] : disk)
+	for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : disk)
 	{
+		nlohmann::ordered_json& v = pathEntry.second;
 		add(v);
 	}
 	auto addPending = [&](const Json& row)
 	{
-		for (auto& [path, value] : PendingFiles(row))
+		for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : PendingFiles(row))
 		{
+			nlohmann::ordered_json& value = pathEntry.second;
 			add(value);
 		}
 	};
-	for (auto& row : state.at("pending"))
+	for (nlohmann::ordered_json& row : state.at("pending"))
 	{
 		addPending(row);
 	}
-	for (auto& stack : state.at("stacks"))
+	for (nlohmann::ordered_json& stack : state.at("stacks"))
 	{
-		for (auto& group : stack)
+		for (nlohmann::ordered_json& group : stack)
 		{
-			for (auto& c : group.at("changes"))
+			for (nlohmann::ordered_json& c : group.at("changes"))
 			{
-				for (auto k : {"before", "after"})
+				for (const char* k : {"before", "after"})
 				{
-					if (c.at("kind") == "file") add(c.at(k));
-					if (c.at("kind") == "pending" && !c.at(k).is_null()) addPending(c.at(k));
+					if (c.at("kind") == "file")
+						add(c.at(k));
+					if (c.at("kind") == "pending" && !c.at(k).is_null())
+						addPending(c.at(k));
 				}
 			}
 		}
 	}
-	for (auto& f : fs::directory_iterator(".lightsteam/Undo/objects"))
+	for (const std::filesystem::directory_entry& f : fs::directory_iterator(".lightsteam/Undo/objects"))
 	{
-		auto id = Utf8(f.path().filename());
-		if (id.size() == 36 && id.find_first_not_of("0123456789abcdef-") == id.npos &&
-			f.is_regular_file() && !keep.contains(f.path())) fs::remove(f.path());
+		std::string id = Utf8(f.path().filename());
+		if (id.size() == 36 && id.find_first_not_of("0123456789abcdef-") == id.npos && f.is_regular_file() && !keep.contains(f.path()))
+			fs::remove(f.path());
 	}
 }
 
 void ProjectHistory::Trim()
 {
-	for (auto& [key, stack] : state.at("stacks").items())
+	for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : state.at("stacks").items())
 	{
-		auto limit = static_cast<size_t>(key == "0" ? depth : taskDepth);
+		const std::string& key = keyEntry.key();
+		nlohmann::ordered_json& stack = keyEntry.value();
+		size_t limit = static_cast<size_t>(key == "0" ? depth : taskDepth);
 		while (stack.size() > limit)
 		{
-			if (stack.front().at("applied").get<bool>()) stack.erase(stack.begin());
-			else stack.erase(stack.end() - 1);
+			if (stack.front().at("applied").get<bool>())
+				stack.erase(stack.begin());
+			else
+				stack.erase(stack.end() - 1);
 		}
 	}
 }
@@ -640,29 +704,38 @@ void ProjectHistory::Log(std::string event, std::string path, std::string who)
 
 void ProjectHistory::Record(Json changes, std::string label)
 {
-	if (changes.empty()) return;
-	auto& stack = state["stacks"][Key()];
-	if (stack.is_null()) stack = Json::array();
-	auto id = actor ? taskId : gesture;
-	if (id.empty()) id = LS_UUID::Generate();
-	auto& list = stack.get_ref<Json::array_t&>();
-	std::erase_if(list, [](const Json& group) { return group.at("applied") == false; });
+	if (changes.empty())
+		return;
+	nlohmann::ordered_json& stack = state["stacks"][Key()];
+	if (stack.is_null())
+		stack = Json::array();
+	std::string id = actor ? taskId : gesture;
+	if (id.empty())
+		id = LS_UUID::Generate();
+	std::vector<nlohmann::ordered_json>& list = stack.get_ref<Json::array_t&>();
+	std::erase_if(list, [](const Json& group)
+	{
+		return group.at("applied") == false;
+	});
 	if (stack.empty() || stack.back().at("id") != id)
 	{
 		stack.push_back({{"label", actor ? taskLabel : label}, {"id", id}, {"applied", true}, {"changes", Json::array()}});
 	}
-	auto& group = stack.back();
-	if (actor && taskLabel != action) group["label"] = taskLabel;
+	nlohmann::ordered_json& group = stack.back();
+	if (actor && taskLabel != action)
+		group["label"] = taskLabel;
 	std::set<std::string> paths;
-	for (auto& change : changes)
+	for (nlohmann::ordered_json& change : changes)
 	{
-		auto path = change.at("path").get<std::string>();
-		if (change.at("kind") == "scene") path += " / " + ManualLabel(change);
-		if (!path.ends_with(".meta")) paths.insert(path);
+		std::string path = change.at("path").get<std::string>();
+		if (change.at("kind") == "scene")
+			path += " / " + ManualLabel(change);
+		if (!path.ends_with(".meta"))
+			paths.insert(path);
 		group["changes"].push_back(std::move(change));
 	}
 	std::string targets;
-	for (auto& path : paths)
+	for (const std::string& path : paths)
 	{
 		targets += (targets.empty() ? "" : ", ") + path;
 	}
@@ -674,14 +747,15 @@ void ProjectHistory::Record(Json changes, std::string label)
 
 void ProjectHistory::Invalidate(const std::set<std::string>& paths)
 {
-	for (auto& stack : state.at("stacks"))
+	for (nlohmann::ordered_json& stack : state.at("stacks"))
 	{
-		auto& list = stack.get_ref<Json::array_t&>();
+		std::vector<nlohmann::ordered_json>& list = stack.get_ref<Json::array_t&>();
 		std::erase_if(list, [&](const Json& group)
 		{
-			for (auto& change : group.at("changes"))
+			for (const nlohmann::ordered_json& change : group.at("changes"))
 			{
-				if (paths.contains(change.at("path").get<std::string>())) return true;
+				if (paths.contains(change.at("path").get<std::string>()))
+					return true;
 			}
 			return false;
 		});
@@ -690,7 +764,8 @@ void ProjectHistory::Invalidate(const std::set<std::string>& paths)
 
 void ProjectHistory::Forget(int chat)
 {
-	if (!started || chat <= 0) return;
+	if (!started || chat <= 0)
+		return;
 	Perform([&]
 	{
 		state["stacks"].erase(std::to_string(chat));
@@ -702,14 +777,16 @@ void ProjectHistory::Forget(int chat)
 void ProjectHistory::Protect(const std::string& path)
 {
 	Check(started, "History is not ready.");
-	for (auto& [file, v] : disk)
+	for (std::pair<const std::string, nlohmann::ordered_json>& fileEntry : disk)
 	{
+		const std::string& file = fileEntry.first;
+		nlohmann::ordered_json& v = fileEntry.second;
 		if (LibraryFiles::Contains(path, file) && v.is_object() && v.at("id") == "")
 		{
-			auto source = Local(file);
+			std::filesystem::path source = Local(file);
 			Check(fs::file_size(source) == v.at("size") && fs::last_write_time(source).time_since_epoch().count() == v.at("stamp"),
 				"The asset changed outside the editor. Refresh before continuing.");
-			auto copy = v;
+			nlohmann::ordered_json copy = v;
 			copy["id"] = LS_UUID::Generate();
 			fs::copy_file(source, Blob(copy));
 			v = copy;
@@ -723,14 +800,17 @@ void ProjectHistory::ReplaceAsset(const std::string& path, const std::string& da
 	Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before replacing assets.");
 	Check(FileSystemProperties::Instance()->CanUserWrite(path), "Choose a writable Library folder.");
 	Check(!Drafts().contains(path), "Save or discard edits before replacing " + path);
-	const auto file = Local(path);
+	const std::filesystem::path file = Local(path);
 	// Finish any preceding import, including script metadata, in its own history entry.
-	if (imported) CheckDisk();
-	else Capture(true);
+	if (imported)
+		CheckDisk();
+	else
+		Capture(true);
 	Protect(path);
-	const auto original = GameFiles::Read(file);
+	const std::string original = GameFiles::Read(file);
 	Check(disk.contains(path) && original == GameFiles::Read(Blob(disk.at(path))), "The asset changed. Refresh before replacing it.");
-	if (data == original) return;
+	if (data == original)
+		return;
 
 	// Reload only this asset. A full external refresh would discard its undo history.
 	GameFiles::Replace(file, data);
@@ -749,16 +829,17 @@ void ProjectHistory::ReplaceAsset(const std::string& path, const std::string& da
 
 void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseline)
 {
-	auto key = Normalized(path);
+	std::string key = Normalized(path);
 	if (fs::is_directory(path))
 	{
 		result[key] = "folder";
 		return;
 	}
-	if (!fs::is_regular_file(path) || path.extension() == L".tmp") return;
-	auto stamp = fs::last_write_time(path).time_since_epoch().count();
-	auto size = fs::file_size(path);
-	auto old = Get(disk, key);
+	if (!fs::is_regular_file(path) || path.extension() == L".tmp")
+		return;
+	int64_t stamp = fs::last_write_time(path).time_since_epoch().count();
+	uint64_t size = fs::file_size(path);
+	nlohmann::ordered_json old = Get(disk, key);
 	if (old.is_object() && old.at("size") == size)
 	{
 		if (old.at("stamp") == stamp || (old.at("id") != "" && fs::exists(Blob(old)) && GameFiles::Read(path) == GameFiles::Read(Blob(old))))
@@ -767,12 +848,15 @@ void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseli
 			return;
 		}
 	}
-	auto ext = Utf8(path.extension());
-	auto type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
+	std::string ext = Utf8(path.extension());
+	RESOURCE_TYPE type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
 	// Existing imported binaries need a copy only when moved or deleted.
-	bool lazy = baseline && (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MESH || (type == RESOURCE_TYPE::UNKNOWN && ext != ".meta"));
+	bool lazy = baseline &&
+		(type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MESH ||
+			(type == RESOURCE_TYPE::UNKNOWN && ext != ".meta"));
 	Json file = {{"id", lazy ? "" : LS_UUID::Generate()}, {"stamp", stamp}, {"size", size}};
-	if (!lazy) fs::copy_file(path, Blob(file));
+	if (!lazy)
+		fs::copy_file(path, Blob(file));
 	result[key] = file;
 }
 
@@ -781,12 +865,13 @@ ProjectHistory::Values ProjectHistory::Files(bool baseline)
 	Values result;
 	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
-		const auto folder = FromUtf8(root->path);
+		const std::filesystem::path folder = FromUtf8(root->path);
 		if (!fs::is_directory(folder) || Linked(folder))
 		{
 			continue;
 		}
-		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
+		for (std::filesystem::recursive_directory_iterator it = fs::recursive_directory_iterator(folder);
+			it != fs::recursive_directory_iterator(); ++it)
 		{
 			if (Linked(it->path()))
 			{
@@ -796,20 +881,27 @@ ProjectHistory::Values ProjectHistory::Files(bool baseline)
 			TrackFile(result, it->path(), baseline);
 		}
 	}
-	if (fs::exists("BuildSettings.json") && !Linked("BuildSettings.json")) TrackFile(result, "BuildSettings.json", baseline);
+	if (fs::exists("BuildSettings.json") && !Linked("BuildSettings.json"))
+		TrackFile(result, "BuildSettings.json", baseline);
 	return result;
 }
 
 ProjectHistory::Values ProjectHistory::Drafts() const
 {
 	Values result;
-	for (auto& [path, d] : Authoring::GetProject().Buffers())
+	for (const std::pair<const std::string, Authoring::Document>& pathEntry : Authoring::GetProject().Buffers())
 	{
-		if (d.Dirty()) result[path] = d.text;
+		const std::string& path = pathEntry.first;
+		const Authoring::Document& d = pathEntry.second;
+		if (d.Dirty())
+			result[path] = d.text;
 	}
-	for (auto& [path, tab] : code.tabs)
+	for (std::pair<const std::string, WindowCodeEditor::Tab>& pathEntry : code.tabs)
 	{
-		if (!tab.IsScript() && tab.fileDirty) result[path] = tab.Text();
+		const std::string& path = pathEntry.first;
+		WindowCodeEditor::Tab& tab = pathEntry.second;
+		if (!tab.IsScript() && tab.fileDirty)
+			result[path] = tab.Text();
 	}
 	return result;
 }
@@ -819,7 +911,8 @@ void ProjectHistory::ResetScene()
 	generation = app.scene->generation;
 	scene = app.scene->Path(true);
 	saved = objects = Scripts::Snapshot(app.scene->Authored());
-	if (scene.empty()) scene = "untitled-" + objects.at(0).at("UUID").get<std::string>();
+	if (scene.empty())
+		scene = "untitled-" + objects.at(0).at("UUID").get<std::string>();
 	externalScene = fs::is_regular_file(scene) ? GameFiles::Read(scene) : "";
 	declinedScene.reset();
 	sceneDeleted = false;
@@ -837,18 +930,23 @@ bool ProjectHistory::Dirty() const
 
 void ProjectHistory::CheckSettings(bool movingScenes) const
 {
-	if (!started) return;
-	if (movingScenes) Check(!settings.dirty && !settings.saveFailed, "Finish editing project settings first.");
-	auto last = Get(disk, "BuildSettings.json");
-	Check(last.is_null() ? !fs::exists("BuildSettings.json") : fs::exists("BuildSettings.json") && GameFiles::Read("BuildSettings.json") == GameFiles::Read(Blob(last)),
+	if (!started)
+		return;
+	if (movingScenes)
+		Check(!settings.dirty && !settings.saveFailed, "Finish editing project settings first.");
+	nlohmann::ordered_json last = Get(disk, "BuildSettings.json");
+	Check(last.is_null() ? !fs::exists("BuildSettings.json")
+						 : fs::exists("BuildSettings.json") && GameFiles::Read("BuildSettings.json") == GameFiles::Read(Blob(last)),
 		"BuildSettings.json has changed on disk. Reload it before saving.");
 }
 
 void ProjectHistory::CheckSave(const std::string& path)
 {
-	if (!started) return;
-	if (path != scene) return;
-	auto data = fs::exists(Local(path)) ? GameFiles::Read(Local(path)) : "";
+	if (!started)
+		return;
+	if (path != scene)
+		return;
+	std::string data = fs::exists(Local(path)) ? GameFiles::Read(Local(path)) : "";
 	Check(data == externalScene, "Scene changed outside Lightsteam. Refresh before saving " + path);
 }
 
@@ -856,7 +954,8 @@ void ProjectHistory::RelocateScene(const std::string& from, const std::string& t
 {
 	// An unsaved scene has no path outside history.
 	const bool detach = to.starts_with("untitled-"), attach = from.starts_with("untitled-");
-	if (scene == from || (!detach && !attach)) app.scene->RelocateScene(attach ? "" : from, detach ? "" : to);
+	if (scene == from || (!detach && !attach))
+		app.scene->RelocateScene(attach ? "" : from, detach ? "" : to);
 	if (scene == from)
 	{
 		scene = to;
@@ -867,14 +966,16 @@ void ProjectHistory::RelocateScene(const std::string& from, const std::string& t
 			declinedScene.reset();
 		}
 	}
-	if (target == from) target = to;
-	for (auto& stack : state["stacks"])
+	if (target == from)
+		target = to;
+	for (nlohmann::ordered_json& stack : state["stacks"])
 	{
-		for (auto& group : stack)
+		for (nlohmann::ordered_json& group : stack)
 		{
-			for (auto& change : group["changes"])
+			for (nlohmann::ordered_json& change : group["changes"])
 			{
-				if (change.at("kind") == "scene" && change.at("path") == from) change["path"] = to;
+				if (change.at("kind") == "scene" && change.at("path") == from)
+					change["path"] = to;
 			}
 		}
 	}
@@ -888,8 +989,10 @@ void ProjectHistory::ScenesMoved(const std::map<std::string, std::string>& paths
 {
 	Perform([&]
 	{
-		for (const auto& [from, to] : paths)
+		for (const std::pair<const std::string, std::string>& fromEntry : paths)
 		{
+			const std::string& from = fromEntry.first;
+			const std::string& to = fromEntry.second;
 			RelocateScene(from, to);
 			sceneMoves.push_back({{"kind", "sceneMove"}, {"path", to}, {"before", from}, {"after", to}});
 		}
@@ -900,24 +1003,28 @@ void ProjectHistory::ScenesMoved(const std::map<std::string, std::string>& paths
 
 void ProjectHistory::Saved(const std::string& path)
 {
-	if (!started || !SceneFormat::IsAssetPath(path)) return;
+	if (!started || !SceneFormat::IsAssetPath(path))
+		return;
 	if (ember && (!background || runningBackground) && scene != path)
 	{
-		auto& chat = ember->chatSession.Current();
-		if (ember->Working() && !chat.turns.empty()) chat.turns.back().scenePath = path;
-		if (chat.task && chat.task->generation == app.scene->generation) chat.task->scenePath = path;
+		Ember::Conversation& chat = ember->chatSession.Current();
+		if (ember->Working() && !chat.turns.empty())
+			chat.turns.back().scenePath = path;
+		if (chat.task && chat.task->generation == app.scene->generation)
+			chat.task->scenePath = path;
 	}
 	if (scene != path)
 	{
 		if (scene.starts_with("untitled-"))
 		{
-			for (auto& stack : state["stacks"])
+			for (nlohmann::ordered_json& stack : state["stacks"])
 			{
-				for (auto& group : stack)
+				for (nlohmann::ordered_json& group : stack)
 				{
-					for (auto& c : group["changes"])
+					for (nlohmann::ordered_json& c : group["changes"])
 					{
-						if (c.at("path") == scene) c["path"] = path;
+						if (c.at("path") == scene)
+							c["path"] = path;
 					}
 				}
 			}
@@ -929,8 +1036,10 @@ void ProjectHistory::Saved(const std::string& path)
 	declinedScene.reset();
 	sceneDeleted = false;
 	RememberCursor();
-	if (!runningBackground) RememberScene(path);
-	if (!disk.contains(path)) Reload({path});
+	if (!runningBackground)
+		RememberScene(path);
+	if (!disk.contains(path))
+		Reload({path});
 	TrackFile(disk, Local(path), false);
 	TrackFile(disk, Local(path + ".meta"), false);
 	Log("Save scene", path);
@@ -940,8 +1049,10 @@ void ProjectHistory::Saved(const std::string& path)
 
 void ProjectHistory::StoreRecovery()
 {
-	if (runningBackground) return;
-	if (!recovery.is_null() || closing) return;
+	if (runningBackground)
+		return;
+	if (!recovery.is_null() || closing)
+		return;
 	if (!Dirty() && drafts.empty())
 	{
 		fs::remove(recoveryFile);
@@ -958,9 +1069,11 @@ void ProjectHistory::StoreRecovery()
 
 void ProjectHistory::Capture(bool force)
 {
-	if (!started || app.scene->Playing() || app.scene->editingPrefab || !recovery.is_null()) return;
+	if (!started || app.scene->Playing() || app.scene->editingPrefab || !recovery.is_null())
+		return;
 	// The whole visit to the object picker is one step.
-	if (!force && !actor && Inspector::ObjectPicker::Instance().Trying()) return;
+	if (!force && !actor && Inspector::ObjectPicker::Instance().Trying())
+		return;
 	Json changes = Json::array();
 	if (generation != app.scene->generation)
 	{
@@ -976,56 +1089,61 @@ void ProjectHistory::Capture(bool force)
 	bool files = imported || force || watches.empty() || DiskChanged();
 	if (!files)
 	{
-		auto settingsValue = Get(disk, "BuildSettings.json");
+		nlohmann::ordered_json settingsValue = Get(disk, "BuildSettings.json");
 		files = fs::exists("BuildSettings.json") != !settingsValue.is_null() ||
 			(!settingsValue.is_null() && settingsValue.at("stamp") != fs::last_write_time("BuildSettings.json").time_since_epoch().count());
 	}
 	if (files)
 	{
 		ResetWatches();
-		auto& pool = *ResourceProperties::Instance();
+		ResourceProperties& pool = *ResourceProperties::Instance();
 		if (pool.requestFullFolderFileCheck || pool.requestFolderFileCheck)
 		{
-			for (const auto& root : FileSystemProperties::Instance()->Roots())
+			for (const std::unique_ptr<ProjectFolder>& root : FileSystemProperties::Instance()->Roots())
 			{
 				app.resources->FolderFileCheck(root.get(), true);
 			}
 		}
-		auto now = Files();
+		std::map<std::string, nlohmann::ordered_json> now = Files();
 		Diff(changes, "file", disk, now);
 		disk = std::move(now);
 		imported = false;
 	}
-	for (auto& move : sceneMoves)
+	for (nlohmann::ordered_json& move : sceneMoves)
 	{
 		changes.push_back(std::move(move));
 	}
 	sceneMoves.clear();
-	auto buffers = Drafts();
+	std::map<std::string, nlohmann::ordered_json> buffers = Drafts();
 	bool draftChanged = drafts != buffers;
-	if (actor) Diff(changes, "draft", drafts, buffers);
+	if (actor)
+		Diff(changes, "draft", drafts, buffers);
 	drafts = std::move(buffers);
 	if (!force && !actor && (ImGui::IsAnyItemActive() || ImGui::IsMouseDown(0)) && changes.empty())
 	{
-		if (draftChanged) StoreRecovery();
+		if (draftChanged)
+			StoreRecovery();
 		return;
 	}
-	auto* ctx = ImGui::GetCurrentContext();
-	if (!force && !actor && changes.empty() && !draftChanged && gesture.empty() &&
-		!ctx->ActiveIdPreviousFrame && !ctx->IO.MouseReleased[0] && !ctx->IO.MouseReleased[1] &&
-		ctx->InputEventsTrail.empty() && !ctx->LastItemData.StatusFlags) return;
-	auto rows = Scripts::Snapshot(app.scene->Authored());
+	ImGuiContext* ctx = ImGui::GetCurrentContext();
+	if (!force && !actor && changes.empty() && !draftChanged && gesture.empty() && !ctx->ActiveIdPreviousFrame && !ctx->IO.MouseReleased[0] &&
+		!ctx->IO.MouseReleased[1] && ctx->InputEventsTrail.empty() && !ctx->LastItemData.StatusFlags)
+		return;
+	nlohmann::ordered_json rows = Scripts::Snapshot(app.scene->Authored());
 	SceneChanges(changes, scene, objects, rows);
 	objects = std::move(rows);
 	if (!changes.empty())
 	{
-		auto label = OperationLabel(changes);
-		if (!actor && ImGui::IsMouseDown(0) && gesture.empty()) gesture = LS_UUID::Generate();
+		std::string label = OperationLabel(changes);
+		if (!actor && ImGui::IsMouseDown(0) && gesture.empty())
+			gesture = LS_UUID::Generate();
 		Record(std::move(changes), label);
 		StoreRecovery();
 	}
-	else if (draftChanged) StoreRecovery();
-	if (!ImGui::IsMouseDown(0)) gesture.clear();
+	else if (draftChanged)
+		StoreRecovery();
+	if (!ImGui::IsMouseDown(0))
+		gesture.clear();
 }
 
 void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& step, bool begin)
@@ -1034,10 +1152,14 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	{
 		throw Ember::EditorIssue("Finish recovery or prefab editing and restore history before running a procedure.");
 	}
-	if (!started) return;
+	if (!started)
+		return;
 	if (!begin)
 	{
-		Perform([&] { Capture(!step.started || step.action == "import_asset"); });
+		Perform([&]
+		{
+			Capture(!step.started || step.action == "import_asset");
+		});
 		actor = 0;
 		action.clear();
 		taskId.clear();
@@ -1045,9 +1167,11 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 		details = nullptr;
 		return;
 	}
-	if (chat.turns.empty()) return;
-	auto first = chat.task ? chat.task->first : chat.turns.size() - 1;
-	if (step.action == "procedure" || ImGui::IsAnyItemActive()) Capture(true);
+	if (chat.turns.empty())
+		return;
+	size_t first = chat.task ? chat.task->first : chat.turns.size() - 1;
+	if (step.action == "procedure" || ImGui::IsAnyItemActive())
+		Capture(true);
 	actor = chat.id;
 	action = step.action;
 	taskId = std::to_string(chat.archiveNumber) + "/" + std::to_string(first);
@@ -1056,18 +1180,25 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	{
 		taskLabel += " " + step.args.at("path").get<std::string>();
 	}
-	if (Ember::SensitiveText(taskLabel)) taskLabel = action;
-	auto reason = chat.task ? chat.task->title : (step.args.contains("reason") && step.args.at("reason").is_string() ? step.args.at("reason").get<std::string>() : std::string{});
-	if (reason.empty()) reason = taskLabel;
-	if (Ember::SensitiveText(reason)) reason = action;
-	details = {{"chat", Ember::SensitiveText(chat.Label()) ? "Private" : chat.Label()}, {"model", chat.turns.back().modelName}, {"reason", reason}, {"taskId", taskId}};
+	if (Ember::SensitiveText(taskLabel))
+		taskLabel = action;
+	std::string reason = chat.task
+		? chat.task->title
+		: (step.args.contains("reason") && step.args.at("reason").is_string() ? step.args.at("reason").get<std::string>() : std::string{});
+	if (reason.empty())
+		reason = taskLabel;
+	if (Ember::SensitiveText(reason))
+		reason = action;
+	details = {{"chat", Ember::SensitiveText(chat.Label()) ? "Private" : chat.Label()}, {"model", chat.turns.back().modelName},
+		{"reason", reason}, {"taskId", taskId}};
 	if (!step.workerName.empty() && chat.task)
 	{
 		details["worker"] = step.workerName;
-		const auto& team = chat.turns[chat.task->first].team;
+		const std::shared_ptr<Ember::Team>& team = chat.turns[chat.task->first].team;
 		if (team)
 		{
-			if (auto* worker = team->Find(step.workerName)) details["model"] = worker->model;
+			if (Ember::Worker* worker = team->Find(step.workerName))
+				details["model"] = worker->model;
 		}
 	}
 }
@@ -1078,13 +1209,15 @@ void ProjectHistory::RollbackProcedure()
 	{
 		throw Ember::EditorIssue("Procedure lost its history checkpoint. Inspect the scene before continuing.");
 	}
-	if (Scripts::Snapshot(app.scene->Authored()) != objects) ReplaceScene(scene, objects);
+	if (Scripts::Snapshot(app.scene->Authored()) != objects)
+		ReplaceScene(scene, objects);
 }
 
 void ProjectHistory::CheckDisk()
 {
-	if (!started || app.scene->Playing() || app.scene->editingPrefab || !confirm.empty() || !recovery.is_null()) return;
-	auto& io = ImGui::GetIO();
+	if (!started || app.scene->Playing() || app.scene->editingPrefab || !confirm.empty() || !recovery.is_null())
+		return;
+	ImGuiIO& io = ImGui::GetIO();
 	bool gained = focused == false && !io.AppFocusLost;
 	focused = !io.AppFocusLost;
 	if (imported)
@@ -1102,30 +1235,31 @@ void ProjectHistory::CheckDisk()
 
 void ProjectHistory::Refresh()
 {
-	if (app.scene->Playing()) return;
+	if (app.scene->Playing())
+		return;
 	ResetWatches();
-	auto now = Files(true);
+	std::map<std::string, nlohmann::ordered_json> now = Files(true);
 	Json changes = Json::array();
 	Diff(changes, "file", disk, now);
 	std::set<std::string> paths;
-	for (auto& c : changes)
+	for (nlohmann::ordered_json& c : changes)
 	{
-		auto path = c.at("path").get<std::string>();
+		std::string path = c.at("path").get<std::string>();
 		paths.insert(path);
-		if (path.ends_with(".meta")) paths.insert(path.substr(0, path.size() - 5));
+		if (path.ends_with(".meta"))
+			paths.insert(path.substr(0, path.size() - 5));
 		else
 		{
-			Log(c.at("before").is_null() ? "Added" : c.at("after").is_null() ? "Removed"
-																			 : "Modified",
-				path, "External");
+			Log(c.at("before").is_null() ? "Added" : c.at("after").is_null() ? "Removed" : "Modified", path, "External");
 		}
 	}
 	if (!paths.empty())
 	{
 		Reload(paths);
-		for (auto& path : paths)
+		for (const std::string& path : paths)
 		{
-			if (path.ends_with(".prefab")) PrefabEditor::ScheduleRefresh();
+			if (path.ends_with(".prefab"))
+				PrefabEditor::ScheduleRefresh();
 		}
 		paths.erase(scene);
 		Invalidate(paths);
@@ -1134,19 +1268,24 @@ void ProjectHistory::Refresh()
 		Save();
 		Collect();
 	}
-	if (!SceneFormat::IsAssetPath(scene)) return;
-	auto content = fs::exists(Local(scene)) ? GameFiles::Read(Local(scene)) : "";
+	if (!SceneFormat::IsAssetPath(scene))
+		return;
+	std::string content = fs::exists(Local(scene)) ? GameFiles::Read(Local(scene)) : "";
 	if (content == externalScene)
 	{
 		declinedScene.reset();
 		return;
 	}
-	if (content == declinedScene || !confirm.empty()) return;
+	if (content == declinedScene || !confirm.empty())
+		return;
 	declinedScene = content;
 	Log(content.empty() ? "Scene removed" : "Scene changed", scene, "External");
-	Ask("Scene changed on disk", scene + " changed outside Lightsteam. Reload it and discard local edits? Cancel keeps the open scene. Use Save As to preserve it.", [this]
+	Ask("Scene changed on disk",
+		scene + " changed outside Lightsteam. Reload it and discard local edits? Cancel keeps the open scene. Use Save As to preserve it.",
+		[this]
 	{
-		if (!app.scene->LoadScene(scene)) throw std::runtime_error(app.scene->LastError());
+		if (!app.scene->LoadScene(scene))
+			throw std::runtime_error(app.scene->LastError());
 		Invalidate({scene});
 		ResetScene();
 		Save();
@@ -1176,7 +1315,8 @@ void ProjectHistory::Begin()
 {
 	Perform([&]
 	{
-		if (failed) return;
+		if (failed)
+			return;
 		if (!started)
 		{
 			try
@@ -1195,8 +1335,12 @@ void ProjectHistory::Begin()
 
 void ProjectHistory::End()
 {
-	if (PrefabEditor::Finish(*app.scene)) generation = app.scene->generation;
-	Perform([&] { Capture(false); });
+	if (PrefabEditor::Finish(*app.scene))
+		generation = app.scene->generation;
+	Perform([&]
+	{
+		Capture(false);
+	});
 	Dialogs();
 }
 
@@ -1204,31 +1348,38 @@ void ProjectHistory::PlayBoundary(ModuleScene& scene)
 {
 	// A scripted stop can happen without any mouse or keyboard event. The
 	// previous gesture and the batch brought back from Play must undo separately.
-	if (&scene != app.scene || !started || runningBackground) return;
+	if (&scene != app.scene || !started || runningBackground)
+		return;
 	CaptureEdit();
 }
 
 void ProjectHistory::CaptureEdit()
 {
-	Perform([&] { Capture(true); });
+	Perform([&]
+	{
+		Capture(true);
+	});
 	gesture.clear();
 }
 
 void ProjectHistory::ReplaceScene(const std::string& path, const Json& rows)
 {
-	auto content = Json{{"GameObjects", rows}}.dump();
+	std::string content = Json{{"GameObjects", rows}}.dump();
 	std::set<std::string> selection;
-	for (auto* object : EditorHierarchy::Selection())
+	for (GameObject* object : EditorHierarchy::Selection())
 	{
 		selection.insert(object->uuid);
 	}
-	auto file = path.starts_with("untitled-") ? "" : path;
-	if (!file.empty()) Local(file);
-	if (!app.scene->LoadSnapshot(file, content)) throw std::runtime_error(app.scene->LastError());
+	std::string file = path.starts_with("untitled-") ? "" : path;
+	if (!file.empty())
+		Local(file);
+	if (!app.scene->LoadSnapshot(file, content))
+		throw std::runtime_error(app.scene->LastError());
 	generation = app.scene->generation;
-	for (auto& id : selection)
+	for (const std::string& id : selection)
 	{
-		if (auto* item = Scripts::Find(app.scene->Authored(), id)) item->selected = true;
+		if (GameObject* item = Scripts::Find(app.scene->Authored(), id))
+			item->selected = true;
 	}
 	scene = path;
 	objects = Scripts::Snapshot(app.scene->Authored());
@@ -1236,12 +1387,13 @@ void ProjectHistory::ReplaceScene(const std::string& path, const Json& rows)
 
 void ProjectHistory::Reload(const std::set<std::string>& paths)
 {
-	if (paths.empty()) return;
-	auto& pool = *ResourceProperties::Instance();
-	auto& files = *FileSystemProperties::Instance();
+	if (paths.empty())
+		return;
+	ResourceProperties& pool = *ResourceProperties::Instance();
+	FileSystemProperties& files = *FileSystemProperties::Instance();
 	std::set<std::string> assets;
 	bool scripts = false, render = false;
-	for (auto path : paths)
+	for (std::string path : paths)
 	{
 		if (path == "BuildSettings.json")
 		{
@@ -1263,17 +1415,21 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		{
 			continue;
 		}
-		if (path.ends_with(".meta")) path.resize(path.size() - 5);
+		if (path.ends_with(".meta"))
+			path.resize(path.size() - 5);
 		assets.insert(path);
-		auto ext = Utf8(Local(path).extension());
-		auto type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
+		std::string ext = Utf8(Local(path).extension());
+		RESOURCE_TYPE type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
 		scripts |= type == RESOURCE_TYPE::SCRIPT;
 		render |= type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE;
 		// Renderers look up materials by ID, so new values can load without rebuilding the scene.
 		if (type == RESOURCE_TYPE::MATERIAL && fs::is_regular_file(Local(path)))
 		{
-			auto loaded = pool.GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL);
-			auto it = std::ranges::find_if(loaded, [&](auto* material) { return material->GetAssetsFile() == path; });
+			std::vector<ResourceMaterial*> loaded = pool.GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL);
+			std::vector<ResourceMaterial*>::iterator it = std::ranges::find_if(loaded, [&](ResourceMaterial* material)
+			{
+				return material->GetAssetsFile() == path;
+			});
 			if (it != loaded.end() && SameId(path, (*it)->GetUUID()))
 			{
 				(*it)->ImportToProject();
@@ -1281,22 +1437,27 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 				assets.erase(path);
 			}
 		}
-		if (auto tab = code.tabs.find(path); tab != code.tabs.end() && !tab->second.IsScript())
+		if (std::map<std::string, WindowCodeEditor::Tab>::iterator tab = code.tabs.find(path);
+			tab != code.tabs.end() && !tab->second.IsScript())
 		{
-			auto& doc = tab->second;
-			if (doc.fileDirty) Fail("External change to " + path + ". Your unsaved buffer was kept. Resolve it before saving.");
-			else if (!fs::is_regular_file(Local(path))) code.tabs.erase(tab);
+			WindowCodeEditor::Tab& doc = tab->second;
+			if (doc.fileDirty)
+				Fail("External change to " + path + ". Your unsaved buffer was kept. Resolve it before saving.");
+			else if (!fs::is_regular_file(Local(path)))
+				code.tabs.erase(tab);
 			else
 			{
 				doc.editor.SetText(GameFiles::Read(Local(path)));
 				doc.savedText = doc.Text();
 				doc.modified = false;
-				if (doc.kind == WindowCodeEditor::Tab::Kind::Json) doc.ValidateJson();
+				if (doc.kind == WindowCodeEditor::Tab::Kind::Json)
+					doc.ValidateJson();
 			}
 		}
 	}
-	if (assets.empty()) return;
-	auto view = library.currentFolder->path;
+	if (assets.empty())
+		return;
+	std::string view = library.currentFolder->path;
 	library.dragged.clear();
 	library.dropFolder = library.nextFolder = library.pasteFolder = nullptr;
 	library.rename = {};
@@ -1306,13 +1467,17 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	library.gridDirty = true;
 	if (actor)
 	{
-		std::erase_if(library.selected, [](const auto& path) { return !fs::exists(Local(path)); });
+		std::erase_if(library.selected, [](const std::string& path)
+		{
+			return !fs::exists(Local(path));
+		});
 	}
-	else library.ClearSelection(false); // Keep the Inspector on the selected nodes.
-	auto rows = render ? Scripts::Snapshot(app.scene->Authored()) : Json{};
+	else
+		library.ClearSelection(false); // Keep the Inspector on the selected nodes.
+	nlohmann::ordered_json rows = render ? Scripts::Snapshot(app.scene->Authored()) : Json{};
 	if (render)
 	{
-		auto blank = Json::array({{{"UUID", LS_UUID::Generate()}, {"Name", "Root"}, {"Components", Json::array()}}});
+		nlohmann::ordered_json blank = Json::array({{{"UUID", LS_UUID::Generate()}, {"Name", "Root"}, {"Components", Json::array()}}});
 		ReplaceScene(scene, blank);
 	}
 	try
@@ -1328,26 +1493,27 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		{
 			std::erase_if(folder.projectItem, [&](ProjectItem* item)
 			{
-				if (!assets.contains(item->path)) return false;
-				if (auto* res = library.FindResource(*item))
+				if (!assets.contains(item->path))
+					return false;
+				if (Resource* res = library.FindResource(*item))
 				{
-					if (auto model = dynamic_cast<ResourceModel*>(res))
+					if (ResourceModel* model = dynamic_cast<ResourceModel*>(res))
 					{
-						for (auto* mesh : model->meshes)
+						for (ResourceMesh* mesh : model->meshes)
 						{
 							release(mesh);
 						}
 					}
-					auto cache = res->GetProjectFile();
-					if (fs::exists(Local(item->path)) && !cache.empty() && cache.starts_with("Project/") &&
-						!cache.contains("..") && !cache.contains(':') && !cache.contains('\\') &&
-						res->GetType() != RESOURCE_TYPE::MODEL &&
+					std::string cache = res->GetProjectFile();
+					if (fs::exists(Local(item->path)) && !cache.empty() && cache.starts_with("Project/") && !cache.contains("..") &&
+						!cache.contains(':') && !cache.contains('\\') && res->GetType() != RESOURCE_TYPE::MODEL &&
 						!IsEditorDocument(res->GetType()) && cache.contains(res->GetUUID()))
 					{
 						if (res->GetType() == RESOURCE_TYPE::MATERIAL || res->GetType() == RESOURCE_TYPE::SHADER ||
 							res->GetType() == RESOURCE_TYPE::SKYBOX || res->GetType() == RESOURCE_TYPE::RENDER_TEXTURE ||
 							res->GetType() == RESOURCE_TYPE::RENDER_PROFILE || res->GetType() == RESOURCE_TYPE::LIGHTING ||
-							res->GetType() == RESOURCE_TYPE::TEXTURE) app.resources->ImportFile(res);
+							res->GetType() == RESOURCE_TYPE::TEXTURE)
+							app.resources->ImportFile(res);
 					}
 					release(res);
 				}
@@ -1356,37 +1522,44 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			});
 			std::erase_if(folder.children, [&](ProjectFolder* child)
 			{
-				if (!assets.contains(child->path) || fs::exists(Local(child->path))) return false;
+				if (!assets.contains(child->path) || fs::exists(Local(child->path)))
+					return false;
 				// Release the resources inside before their folder disappears.
 				self(self, *child);
 				delete child;
 				return true;
 			});
 			ProjectManager::FolderSystemUpdate(&folder);
-			for (auto* child : folder.children)
+			for (ProjectFolder* child : folder.children)
 			{
-				if (std::ranges::any_of(assets, [&](auto& path) { return LibraryFiles::Contains(child->path, path); }))
+				if (std::ranges::any_of(assets, [&](const std::string& path)
+				{
+					return LibraryFiles::Contains(child->path, path);
+				}))
 				{
 					self(self, *child);
 				}
 			}
 		};
-		auto* viewRoot = files.RootOf(view);
+		ProjectFolder* viewRoot = files.RootOf(view);
 		library.currentFolder = files.currentFolder = viewRoot;
 		std::set<ProjectFolder*> changedRoots;
-		for (const auto& path : assets)
+		for (const std::string& path : assets)
 		{
 			changedRoots.insert(files.RootOf(path));
 		}
-		for (auto* root : changedRoots)
+		for (ProjectFolder* root : changedRoots)
 		{
 			refresh(refresh, *root);
 		}
 		// Stay in the same folder, or in its closest remaining parent.
-		for (auto* folder = viewRoot; folder;)
+		for (ProjectFolder* folder = viewRoot; folder;)
 		{
 			library.currentFolder = folder;
-			auto next = std::ranges::find_if(folder->children, [&](auto* child) { return LibraryFiles::Contains(child->path, view); });
+			std::vector<ProjectFolder*>::iterator next = std::ranges::find_if(folder->children, [&](ProjectFolder* child)
+			{
+				return LibraryFiles::Contains(child->path, view);
+			});
 			folder = next == folder->children.end() ? nullptr : *next;
 		}
 		if (library.currentFolder->path != view)
@@ -1395,7 +1568,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			library.scrollToTop = library.revealCurrent = true;
 		}
 		files.currentFolder = library.currentFolder;
-		for (auto* root : changedRoots)
+		for (ProjectFolder* root : changedRoots)
 		{
 			app.resources->FolderFileCheck(root, true);
 		}
@@ -1407,7 +1580,8 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	}
 	catch (...)
 	{
-		if (render) ReplaceScene(scene, rows);
+		if (render)
+			ReplaceScene(scene, rows);
 		throw;
 	}
 	if (render)
@@ -1442,7 +1616,8 @@ void ProjectHistory::SetDraft(const std::string& path, const Json& value)
 			code.OpenShader(meta.at("UUID"));
 			Check(code.tabs.contains(path), "Cannot reopen the shader draft for " + path);
 		}
-		else code.DocumentTab(path);
+		else
+			code.DocumentTab(path);
 	}
 	WindowCodeEditor::Tab& tab = code.tabs.at(path);
 	tab.editor.SetText(value.get<std::string>());
@@ -1451,27 +1626,33 @@ void ProjectHistory::SetDraft(const std::string& path, const Json& value)
 
 void ProjectHistory::Write(const Values& values)
 {
-	for (auto& [path, value] : values)
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : values)
 	{
-		auto file = Local(path);
+		const std::string& path = pathEntry.first;
+		const nlohmann::ordered_json& value = pathEntry.second;
+		std::filesystem::path file = Local(path);
 		if (value.is_object())
 		{
-			Check(fs::is_regular_file(Blob(value)) && fs::file_size(Blob(value)) == value.at("size"),
-				"Recovery data is unavailable for " + path);
+			Check(
+				fs::is_regular_file(Blob(value)) && fs::file_size(Blob(value)) == value.at("size"), "Recovery data is unavailable for " + path);
 		}
 	}
-	for (auto it = values.rbegin(); it != values.rend(); ++it)
+	for (std::reverse_iterator<std::map<std::string, nlohmann::ordered_json>::const_iterator> it = values.rbegin(); it != values.rend(); ++it)
 	{
 		if (it->second.is_null())
 		{
-			auto file = Local(it->first);
-			if (fs::exists(file)) fs::remove(file);
+			std::filesystem::path file = Local(it->first);
+			if (fs::exists(file))
+				fs::remove(file);
 		}
 	}
-	for (auto& [path, value] : values)
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : values)
 	{
-		auto file = Local(path);
-		if (value == "folder") fs::create_directories(file);
+		const std::string& path = pathEntry.first;
+		const nlohmann::ordered_json& value = pathEntry.second;
+		std::filesystem::path file = Local(path);
+		if (value == "folder")
+			fs::create_directories(file);
 		else if (!value.is_null())
 		{
 			GameFiles::Replace(file, GameFiles::Read(Blob(value)));
@@ -1485,24 +1666,25 @@ ProjectHistory::Values ProjectHistory::Contents(const std::vector<std::string>& 
 	Values result;
 	auto add = [&](const fs::path& file)
 	{
-		const auto path = Normalized(file);
+		const std::string path = Normalized(file);
 		Check(!Linked(file), "Linked files and folders cannot be deleted from the Library: " + path);
-		const auto value = Get(disk, path);
+		const nlohmann::ordered_json value = Get(disk, path);
 		Check(!value.is_null(), "History does not track " + path + ". Remove it in Explorer first.");
 		result[path] = value;
 	};
-	for (const auto& path : paths)
+	for (const std::string& path : paths)
 	{
 		Check(FileSystemProperties::Instance()->IsAssetPath(path) && !path.ends_with(".meta"), "Select a project asset.");
-		const auto source = Local(path);
+		const std::filesystem::path source = Local(path);
 		Check(fs::exists(source), "Missing asset: " + path);
 		add(source);
 		if (!fs::is_directory(source))
 		{
-			if (fs::exists(Local(path + ".meta"))) add(Local(path + ".meta"));
+			if (fs::exists(Local(path + ".meta")))
+				add(Local(path + ".meta"));
 			continue;
 		}
-		for (auto& entry : fs::recursive_directory_iterator(source))
+		for (const std::filesystem::directory_entry& entry : fs::recursive_directory_iterator(source))
 		{
 			add(entry.path());
 		}
@@ -1512,74 +1694,90 @@ ProjectHistory::Values ProjectHistory::Contents(const std::vector<std::string>& 
 
 std::string ProjectHistory::Review(const std::string& path)
 {
-	Check(FileSystemProperties::Instance()->IsAssetPath(path) && !path.ends_with(".meta") && fs::is_regular_file(Local(path)), "Select a project asset.");
+	Check(FileSystemProperties::Instance()->IsAssetPath(path) && !path.ends_with(".meta") && fs::is_regular_file(Local(path)),
+		"Select a project asset.");
 	Check(!Drafts().contains(path), "Save or discard edits before deleting " + path);
 	return Review(path, {{path, "file"}, {path + ".meta", "file"}});
 }
 
 std::string ProjectHistory::Review(const std::vector<std::string>& paths)
 {
-	const auto files = Contents(paths);
+	const std::map<std::string, nlohmann::ordered_json> files = Contents(paths);
 	std::string title = Describe(paths.front(), files);
 	if (paths.size() > 1)
 	{
 		title = std::to_string(paths.size()) + " items";
 	}
-	auto result = Review(title, files);
+	std::string result = Review(title, files);
 	if (paths.size() > 1)
 	{
 		result += "\n\nSelected items:";
-		for (const auto& path : paths)
+		for (const std::string& path : paths)
 		{
 			result += "\n  " + Describe(path, files);
 		}
 	}
 	std::string unsaved;
-	for (const auto& [path, text] : Drafts())
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : Drafts())
 	{
-		if (files.contains(path)) unsaved += "\n  " + path;
+		const std::string& path = pathEntry.first;
+		if (files.contains(path))
+			unsaved += "\n  " + path;
 	}
-	if (!unsaved.empty()) result += "\n\nThese files have unsaved changes. Only Undo can bring those changes back:" + unsaved;
-	if (files.contains(scene)) result += "\n\n" + scene + " is open. It will stay open as an unsaved scene.";
+	if (!unsaved.empty())
+		result += "\n\nThese files have unsaved changes. Only Undo can bring those changes back:" + unsaved;
+	if (files.contains(scene))
+		result += "\n\n" + scene + " is open. It will stay open as an unsaved scene.";
 	return result;
 }
 
 ProjectHistory::UsageResults ProjectHistory::FindUsages(const std::string& path) const
 {
-	Check(FileSystemProperties::Instance()->CanUserRead(path) && !path.ends_with(".meta") &&
-		fs::is_regular_file(CheckedPath(path)), "Choose a readable Library asset.");
+	Check(FileSystemProperties::Instance()->CanUserRead(path) && !path.ends_with(".meta") && fs::is_regular_file(CheckedPath(path)),
+		"Choose a readable Library asset.");
 	Values files = {{path, "file"}};
-	const auto meta = path + ".meta";
-	if (fs::is_regular_file(CheckedPath(meta))) files[meta] = "file";
+	const std::string meta = path + ".meta";
+	if (fs::is_regular_file(CheckedPath(meta)))
+		files[meta] = "file";
 	return References(files, false);
 }
 
 ProjectHistory::UsageResults ProjectHistory::References(const Values& files, bool deleting) const
 {
-	auto* folders = FileSystemProperties::Instance();
+	FileSystemProperties* folders = FileSystemProperties::Instance();
 	std::set<std::string> ids;
-	for (const auto& [path, value] : files)
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : files)
 	{
-		if (SceneFormat::IsAssetPath(path)) ids.insert(path);
-		if (!path.ends_with(".meta")) continue;
-		const auto meta = Json::parse(GameFiles::Read(deleting ? Local(path) : CheckedPath(path)), nullptr, false);
-		if (!meta.is_object()) continue;
-		if (const auto id = meta.value("UUID", ""); !id.empty()) ids.insert(id);
-		if (!meta.contains("Model Meshes")) continue;
-		for (auto& mesh : meta.at("Model Meshes"))
+		const std::string& path = pathEntry.first;
+		const nlohmann::ordered_json& value = pathEntry.second;
+		if (SceneFormat::IsAssetPath(path))
+			ids.insert(path);
+		if (!path.ends_with(".meta"))
+			continue;
+		const nlohmann::ordered_json meta = Json::parse(GameFiles::Read(deleting ? Local(path) : CheckedPath(path)), nullptr, false);
+		if (!meta.is_object())
+			continue;
+		if (const std::string id = meta.value("UUID", ""); !id.empty())
+			ids.insert(id);
+		if (!meta.contains("Model Meshes"))
+			continue;
+		for (const nlohmann::ordered_json& mesh : meta.at("Model Meshes"))
 		{
-			if (const auto id = mesh.at("Uuid").get<std::string>(); !id.empty()) ids.insert(id);
+			if (const std::string id = mesh.at("Uuid").get<std::string>(); !id.empty())
+				ids.insert(id);
 		}
 	}
 	Check(deleting || !ids.empty(), "This asset has no stored ID. Refresh Assets and try again.");
 	auto refers = [&](auto& self, const Json& data) -> bool
 	{
-		if (data.is_string()) return ids.contains(data.get_ref<const std::string&>());
+		if (data.is_string())
+			return ids.contains(data.get_ref<const std::string&>());
 		if (data.is_structured())
 		{
-			for (auto& v : data)
+			for (const nlohmann::ordered_json& v : data)
 			{
-				if (self(self, v)) return true;
+				if (self(self, v))
+					return true;
 			}
 		}
 		return false;
@@ -1588,14 +1786,15 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 	auto inspect = [&](const std::string& path, const Json& rows, bool current)
 	{
 		std::map<std::string, std::string> objectPaths;
-		for (const auto& row : rows)
+		for (const nlohmann::ordered_json& row : rows)
 		{
-			const auto object = row.value("UUID", "");
-			auto name = row.value("Name", "");
+			const std::string object = row.value("UUID", "");
+			std::string name = row.value("Name", "");
 			if (!deleting && row.contains("Parent_UUID"))
 			{
-				const auto parent = objectPaths.find(row.at("Parent_UUID").get<std::string>());
-				if (parent != objectPaths.end()) name = parent->second + " / " + name;
+				const std::map<std::string, std::string>::iterator parent = objectPaths.find(row.at("Parent_UUID").get<std::string>());
+				if (parent != objectPaths.end())
+					name = parent->second + " / " + name;
 				objectPaths[object] = name;
 			}
 			auto add = [&](const std::string& component)
@@ -1614,18 +1813,19 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 			{
 				add("Post-Processing");
 			}
-			for (const auto& component : row.at("Components"))
+			for (const nlohmann::ordered_json& component : row.at("Components"))
 			{
-				if (!refers(refers, component)) continue;
+				if (!refers(refers, component))
+					continue;
 				add(ComponentTypeToString(component.at("Type").get<CO_TYPE>()));
 			}
 		}
 	};
-	auto* authored = app.scene->Authored();
-	auto active = deleting ? scene : app.scene->Path(true);
+	GameObject* authored = app.scene->Authored();
+	std::string active = deleting ? scene : app.scene->Path(true);
 	if (!deleting && app.scene->editingPrefab)
 	{
-		auto* prefab = ResourceProperties::Instance()->Find<Resource>(authored->uuid.c_str());
+		Resource* prefab = ResourceProperties::Instance()->Find<Resource>(authored->uuid.c_str());
 		active = prefab ? prefab->GetAssetsFile() : "";
 	}
 	if (!files.contains(active) && (deleting || active.empty() || folders->CanUserRead(active)))
@@ -1635,50 +1835,57 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 
 	auto read = [&](const fs::path& path, const std::string& file, bool hierarchy)
 	{
-		const auto start = results.matches.size();
+		const size_t start = results.matches.size();
 		try
 		{
-			const auto data = Json::parse(GameFiles::Read(path));
-			if (hierarchy) inspect(file, data.at("GameObjects"), false);
-			else if (refers(refers, data)) results.matches.push_back({file});
+			const nlohmann::ordered_json data = Json::parse(GameFiles::Read(path));
+			if (hierarchy)
+				inspect(file, data.at("GameObjects"), false);
+			else if (refers(refers, data))
+				results.matches.push_back({file});
 		}
 		catch (const std::exception&)
 		{
-			if (deleting) throw;
+			if (deleting)
+				throw;
 			results.matches.resize(start);
 			results.unreadable.push_back(file);
 		}
 	};
 	for (ProjectFolder* root : folders->AssetRoots())
 	{
-		const auto folder = FromUtf8(root->path);
+		const std::filesystem::path folder = FromUtf8(root->path);
 		if (!fs::is_directory(folder) || Linked(folder) || (!deleting && !root->CanUserRead()))
 		{
 			continue;
 		}
-		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
+		for (std::filesystem::recursive_directory_iterator it = fs::recursive_directory_iterator(folder);
+			it != fs::recursive_directory_iterator(); ++it)
 		{
-			const auto file = Normalized(it->path());
+			const std::string file = Normalized(it->path());
 			if (Linked(it->path()) || (!deleting && !folders->CanUserRead(file)))
 			{
 				it.disable_recursion_pending();
 				continue;
 			}
-			if (files.contains(file) || (!deleting && file == active) || !it->is_regular_file()) continue;
-			const auto ext = Utf8(it->path().extension());
-			if (ext.empty()) continue;
-			const auto type = ModuleResources::GetResourceType(ext.substr(1));
+			if (files.contains(file) || (!deleting && file == active) || !it->is_regular_file())
+				continue;
+			const std::string ext = Utf8(it->path().extension());
+			if (ext.empty())
+				continue;
+			const RESOURCE_TYPE type = ModuleResources::GetResourceType(ext.substr(1));
 			if (type == RESOURCE_TYPE::SCENE || type == RESOURCE_TYPE::PREFAB)
 			{
 				read(it->path(), file, true);
 			}
-			else if (type == RESOURCE_TYPE::MATERIAL || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
-				type == RESOURCE_TYPE::SKYBOX || type == RESOURCE_TYPE::RENDER_PROFILE || type == RESOURCE_TYPE::LIGHTING)
+			else if (type == RESOURCE_TYPE::MATERIAL || type == RESOURCE_TYPE::AUDIO_PLAYLIST || type == RESOURCE_TYPE::SKYBOX ||
+				type == RESOURCE_TYPE::RENDER_PROFILE || type == RESOURCE_TYPE::LIGHTING)
 			{
 				read(it->path(), file, false);
 			}
-			else if (!deleting && (type == RESOURCE_TYPE::RENDER_TEXTURE || type == RESOURCE_TYPE::UI_ATLAS ||
-				type == RESOURCE_TYPE::UI_ANIMATION || type == RESOURCE_TYPE::ANIMATION_DATA))
+			else if (!deleting &&
+				(type == RESOURCE_TYPE::RENDER_TEXTURE || type == RESOURCE_TYPE::UI_ATLAS || type == RESOURCE_TYPE::UI_ANIMATION ||
+					type == RESOURCE_TYPE::ANIMATION_DATA))
 			{
 				read(it->path(), file, false);
 			}
@@ -1694,23 +1901,26 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 std::string ProjectHistory::Review(const std::string& title, const Values& files)
 {
 	std::set<std::string> hits;
-	for (const auto& usage : References(files, true).matches)
+	for (const ProjectHistory::Usage& usage : References(files, true).matches)
 	{
-		auto label = usage.path == "BuildSettings.json" ? "Build Settings" : usage.path;
-		if (usage.current) label += " (open)";
-		if (!usage.label.empty()) label += " / " + usage.label;
+		std::string label = usage.path == "BuildSettings.json" ? "Build Settings" : usage.path;
+		if (usage.current)
+			label += " (open)";
+		if (!usage.label.empty())
+			label += " / " + usage.label;
 		hits.insert(std::move(label));
 	}
 	std::string result = "Move " + title + " to Pending Deletions?";
 	if (!hits.empty())
 	{
 		result += "\n\nReferences will appear as missing until restored or reassigned:";
-		for (auto& hit : hits)
+		for (const std::string& hit : hits)
 		{
 			result += "\n  " + hit;
 		}
 	}
-	else result += "\nNo serialized references found.";
+	else
+		result += "\nNo serialized references found.";
 	return result + "\nRuntime lookups in code may still depend on this asset.";
 }
 
@@ -1722,8 +1932,8 @@ void ProjectHistory::RequestDelete(const std::vector<std::string>& paths)
 		Check(started, "Project history is unavailable.");
 		Check(!paths.empty(), "Select a project asset.");
 		Capture(true);
-		auto review = Review(paths);
-		auto original = Contents(paths);
+		std::string review = Review(paths);
+		std::map<std::string, nlohmann::ordered_json> original = Contents(paths);
 		Ask("Delete asset", review, [this, paths, review, original]
 		{
 			Capture(true);
@@ -1746,50 +1956,61 @@ void ProjectHistory::Delete(const std::vector<std::string>& paths)
 	Check(started, "Project history is unavailable.");
 	Check(!app.scene->Playing(), "Stop Play before deleting assets.");
 	Capture(true);
-	for (const auto& path : paths)
+	for (const std::string& path : paths)
 	{
 		Protect(path);
 		Protect(path + ".meta");
 	}
-	const auto files = Contents(paths);
+	const std::map<std::string, nlohmann::ordered_json> files = Contents(paths);
 	std::set<std::string> changed;
-	for (const auto& [path, value] : files)
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : files)
 	{
+		const std::string& path = pathEntry.first;
+		const nlohmann::ordered_json& value = pathEntry.second;
 		Check(!value.is_object() || GameFiles::Read(Local(path)) == GameFiles::Read(Blob(value)), "File changed. Refresh first.");
 		changed.insert(path);
 	}
 	Values unsaved;
-	for (const auto& [path, text] : Drafts())
+	for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : Drafts())
 	{
-		if (files.contains(path)) unsaved[path] = text;
+		const std::string& path = pathEntry.first;
+		const nlohmann::ordered_json& text = pathEntry.second;
+		if (files.contains(path))
+			unsaved[path] = text;
 	}
 
 	std::vector<Json> rows;
 	std::vector<std::pair<fs::path, fs::path>> moved;
 	try
 	{
-		for (const auto& [path, text] : unsaved)
+		for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : unsaved)
 		{
+			const std::string& path = pathEntry.first;
 			SetDraft(path, nullptr);
 		}
-		for (const auto& path : paths)
+		for (const std::string& path : paths)
 		{
 			Values contents;
-			for (const auto& [file, value] : files)
+			for (const std::pair<const std::string, nlohmann::ordered_json>& fileEntry : files)
 			{
-				if (LibraryFiles::Contains(path, file) || file == path + ".meta") contents[file] = value;
+				const std::string& file = fileEntry.first;
+				const nlohmann::ordered_json& value = fileEntry.second;
+				if (LibraryFiles::Contains(path, file) || file == path + ".meta")
+					contents[file] = value;
 			}
-			Json row = {{"id", LS_UUID::Generate()}, {"path", path}, {"time", Date()}, {"actor", actor ? "Ember" : "User"}, {"files", contents}};
-			const auto folder = TrashFolder(row);
+			Json row = {
+				{"id", LS_UUID::Generate()}, {"path", path}, {"time", Date()}, {"actor", actor ? "Ember" : "User"}, {"files", contents}};
+			const std::filesystem::path folder = TrashFolder(row);
 			Check(fs::create_directory(folder), "Cannot reserve a trash folder.");
 			rows.push_back(row);
 			GameFiles::Write(folder / "manifest" / "entry.json", row.dump(2));
 			fs::create_directory(folder / "files");
 			// Renaming a folder moves its whole tree at once.
-			for (const auto& source : {path, path + ".meta"})
+			for (const std::string& source : {path, path + ".meta"})
 			{
-				if (!contents.contains(source)) continue;
-				const auto staged = Staged(row, source);
+				if (!contents.contains(source))
+					continue;
+				const std::filesystem::path staged = Staged(row, source);
 				fs::rename(Local(source), staged);
 				moved.emplace_back(Local(source), staged);
 			}
@@ -1798,17 +2019,20 @@ void ProjectHistory::Delete(const std::vector<std::string>& paths)
 	}
 	catch (...)
 	{
-		for (auto it = moved.rbegin(); it != moved.rend(); ++it)
+		for (std::reverse_iterator<std::vector<std::pair<std::filesystem::path, std::filesystem::path>>::iterator> it = moved.rbegin();
+			it != moved.rend(); ++it)
 		{
 			fs::rename(it->second, it->first);
 		}
-		for (const auto& row : rows)
+		for (const nlohmann::ordered_json& row : rows)
 		{
 			RemoveStaged(row);
 		}
 		Reload(changed);
-		for (const auto& [path, text] : unsaved)
+		for (const std::pair<const std::string, nlohmann::ordered_json>& pathEntry : unsaved)
 		{
+			const std::string& path = pathEntry.first;
+			const nlohmann::ordered_json& text = pathEntry.second;
 			SetDraft(path, text);
 		}
 		throw;
@@ -1817,19 +2041,19 @@ void ProjectHistory::Delete(const std::vector<std::string>& paths)
 	Json changes = Json::array();
 	Diff(changes, "draft", unsaved, {});
 	Diff(changes, "file", files, {});
-	for (const auto& row : rows)
+	for (const nlohmann::ordered_json& row : rows)
 	{
 		state["pending"][row.at("id").get<std::string>()] = row;
 		Diff(changes, "pending", {}, {{row.at("path").get<std::string>(), row}});
 	}
 	if (files.contains(scene))
 	{
-		const auto from = scene;
-		const auto to = "untitled-" + objects.at(0).at("UUID").get<std::string>();
+		const std::string from = scene;
+		const std::string to = "untitled-" + objects.at(0).at("UUID").get<std::string>();
 		RelocateScene(from, to);
 		changes.push_back({{"kind", "sceneMove"}, {"path", from}, {"before", from}, {"after", to}});
 	}
-	for (const auto& path : changed)
+	for (const std::string& path : changed)
 	{
 		disk.erase(path);
 	}
@@ -1840,21 +2064,23 @@ void ProjectHistory::Delete(const std::vector<std::string>& paths)
 
 void ProjectHistory::Restore(const std::string& id)
 {
-	auto row = state.at("pending").at(id);
-	auto path = row.at("path").get<std::string>();
-	auto side = Local(path + ".meta");
-	auto values = PendingFiles(row);
-	auto meta = values.find(path + ".meta");
+	nlohmann::ordered_json row = state.at("pending").at(id);
+	std::string path = row.at("path").get<std::string>();
+	std::filesystem::path side = Local(path + ".meta");
+	std::map<std::string, nlohmann::ordered_json> values = PendingFiles(row);
+	std::map<std::string, nlohmann::ordered_json>::iterator meta = values.find(path + ".meta");
 	const bool sameMeta = meta != values.end() && fs::exists(side) && GameFiles::Read(side) == GameFiles::Read(Blob(meta->second));
 	Check(!fs::exists(Local(path)) && (!fs::exists(side) || sameMeta), "Restore blocked. A file already uses " + path);
-	if (sameMeta) values.erase(meta);
-	for (auto parent = Local(path).parent_path(); !fs::exists(parent); parent = parent.parent_path())
+	if (sameMeta)
+		values.erase(meta);
+	for (std::filesystem::path parent = Local(path).parent_path(); !fs::exists(parent); parent = parent.parent_path())
 	{
 		values[Normalized(parent)] = "folder";
 	}
 	std::set<std::string> changed;
-	for (auto& [file, value] : values)
+	for (std::pair<const std::string, nlohmann::ordered_json>& fileEntry : values)
 	{
+		const std::string& file = fileEntry.first;
 		changed.insert(file);
 	}
 	try
@@ -1865,8 +2091,9 @@ void ProjectHistory::Restore(const std::string& id)
 	catch (...)
 	{
 		Values rollback;
-		for (auto& [file, v] : values)
+		for (std::pair<const std::string, nlohmann::ordered_json>& fileEntry : values)
 		{
+			const std::string& file = fileEntry.first;
 			rollback[file] = nullptr;
 		}
 		Write(rollback);
@@ -1883,32 +2110,38 @@ void ProjectHistory::Restore(const std::string& id)
 
 void ProjectHistory::Purge(const std::string& id)
 {
-	auto row = state.at("pending").at(id);
-	auto path = row.at("path").get<std::string>();
+	nlohmann::ordered_json row = state.at("pending").at(id);
+	std::string path = row.at("path").get<std::string>();
 	std::vector<Json> metadata;
 	std::set<std::string> uuids, affected;
-	for (auto& [file, value] : PendingFiles(row))
+	for (std::pair<const std::string, nlohmann::ordered_json>& fileEntry : PendingFiles(row))
 	{
+		const std::string& file = fileEntry.first;
+		nlohmann::ordered_json& value = fileEntry.second;
 		affected.insert(file);
-		if (!file.ends_with(".meta")) continue;
-		auto meta = Json::parse(GameFiles::Read(Blob(value)), nullptr, false);
-		if (!meta.is_object()) continue;
-		if (auto uuid = meta.value("UUID", ""); !uuid.empty()) uuids.insert(uuid);
+		if (!file.ends_with(".meta"))
+			continue;
+		nlohmann::ordered_json meta = Json::parse(GameFiles::Read(Blob(value)), nullptr, false);
+		if (!meta.is_object())
+			continue;
+		if (std::string uuid = meta.value("UUID", ""); !uuid.empty())
+			uuids.insert(uuid);
 		metadata.push_back(std::move(meta));
 	}
-	for (auto& stack : state.at("stacks"))
+	for (nlohmann::ordered_json& stack : state.at("stacks"))
 	{
-		for (auto& group : stack)
+		for (nlohmann::ordered_json& group : stack)
 		{
-			for (auto& c : group.at("changes"))
+			for (nlohmann::ordered_json& c : group.at("changes"))
 			{
-				auto file = c.at("path").get<std::string>();
-				if (c.at("kind") != "file" || !file.ends_with(".meta")) continue;
-				for (auto key : {"before", "after"})
+				std::string file = c.at("path").get<std::string>();
+				if (c.at("kind") != "file" || !file.ends_with(".meta"))
+					continue;
+				for (const char* key : {"before", "after"})
 				{
 					if (c.at(key).is_object())
 					{
-						auto side = Json::parse(GameFiles::Read(Blob(c.at(key))), nullptr, false);
+						nlohmann::ordered_json side = Json::parse(GameFiles::Read(Blob(c.at(key))), nullptr, false);
 						if (side.is_object() && uuids.contains(side.value("UUID", "")))
 						{
 							affected.insert(file);
@@ -1925,22 +2158,28 @@ void ProjectHistory::Purge(const std::string& id)
 	SyncTrash(Json{{id, row}}, Json::object());
 	auto cleanCache = [](const std::string& name)
 	{
-		auto file = FromUtf8(name);
-		auto parent = Normalized(file.parent_path());
-		if (parent != PROJECT_MODELS && parent != PROJECT_MESHES && parent != PROJECT_MATERIALS &&
-			parent != PROJECT_SHADERS && parent != PROJECT_TEXTURES) return;
-		if (!ValidId(Utf8(file.stem())) || Linked("Project") || Linked(file.parent_path()) || Linked(file)) return;
-		for (auto& [id, res] : ResourceProperties::Instance()->resources)
+		std::filesystem::path file = FromUtf8(name);
+		std::string parent = Normalized(file.parent_path());
+		if (parent != PROJECT_MODELS && parent != PROJECT_MESHES && parent != PROJECT_MATERIALS && parent != PROJECT_SHADERS &&
+			parent != PROJECT_TEXTURES)
+			return;
+		if (!ValidId(Utf8(file.stem())) || Linked("Project") || Linked(file.parent_path()) || Linked(file))
+			return;
+		for (std::pair<const std::string, Resource*>& idEntry : ResourceProperties::Instance()->resources)
 		{
-			if (res && res->GetProjectFile() == name) return;
+			Resource*& res = idEntry.second;
+			if (res && res->GetProjectFile() == name)
+				return;
 		}
-		if (fs::is_regular_file(file)) fs::remove(file);
+		if (fs::is_regular_file(file))
+			fs::remove(file);
 	};
-	for (auto& meta : metadata)
+	for (nlohmann::ordered_json& meta : metadata)
 	{
 		cleanCache(meta.value("Project Filepath", ""));
-		if (!meta.contains("Model Meshes")) continue;
-		for (auto& mesh : meta.at("Model Meshes"))
+		if (!meta.contains("Model Meshes"))
+			continue;
+		for (nlohmann::ordered_json& mesh : meta.at("Model Meshes"))
 		{
 			cleanCache(mesh.value("Project Path", ""));
 		}
@@ -1951,21 +2190,24 @@ void ProjectHistory::Purge(const std::string& id)
 
 const ProjectHistory::Json* ProjectHistory::Next(int chat, bool redo) const
 {
-	auto key = std::to_string(chat);
-	if (!started || !state.at("stacks").contains(key)) return nullptr;
-	auto& stack = state.at("stacks").at(key);
+	std::string key = std::to_string(chat);
+	if (!started || !state.at("stacks").contains(key))
+		return nullptr;
+	const nlohmann::ordered_json& stack = state.at("stacks").at(key);
 	if (redo)
 	{
-		for (auto& item : stack)
+		for (const nlohmann::ordered_json& item : stack)
 		{
-			if (!item.at("applied").get<bool>()) return &item;
+			if (!item.at("applied").get<bool>())
+				return &item;
 		}
 	}
 	else
 	{
-		for (auto it = stack.rbegin(); it != stack.rend(); ++it)
+		for (nlohmann::ordered_json::const_reverse_iterator it = stack.rbegin(); it != stack.rend(); ++it)
 		{
-			if (it->at("applied").get<bool>()) return &*it;
+			if (it->at("applied").get<bool>())
+				return &*it;
 		}
 	}
 	return nullptr;
@@ -1976,21 +2218,25 @@ void ProjectHistory::Request(int chat, bool redo)
 	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 	if (picker.IsOpen())
 	{
-		picker.Finish([this, chat, redo] { Request(chat, redo); });
+		picker.Finish([this, chat, redo]
+		{
+			Request(chat, redo);
+		});
 		return;
 	}
 	Perform([&]
 	{
 		Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before using history.");
-		auto group = Next(chat, redo);
-		if (!group) return;
-		for (auto& c : group->at("changes"))
+		const nlohmann::ordered_json* group = Next(chat, redo);
+		if (!group)
+			return;
+		for (const nlohmann::ordered_json& c : group->at("changes"))
 		{
 			if (c.at("kind") == "scene" && c.at("path") != scene)
 			{
-				auto path = c.at("path").get<std::string>();
+				std::string path = c.at("path").get<std::string>();
 				Check(!path.starts_with("untitled-"), "The unsaved scene is no longer available.");
-				auto id = group->at("id");
+				nlohmann::ordered_json id = group->at("id");
 				Ask("Open affected scene", "Open " + path + " to " + (redo ? "redo " : "undo ") + group->value("label", "") + "?", [=, this]
 				{
 					Check(!Dirty(), "Save the current scene before switching.");
@@ -2008,27 +2254,28 @@ void ProjectHistory::Request(int chat, bool redo)
 
 void ProjectHistory::Replay(int chat, bool redo)
 {
-	auto group = Next(chat, redo);
+	const nlohmann::ordered_json* group = Next(chat, redo);
 	Check(group && !app.scene->Playing() && !app.scene->Locked(), "History is unavailable.");
-	auto currentRows = Scripts::Snapshot(app.scene->Authored());
-	auto rows = currentRows;
-	auto bins = state.at("pending");
-	auto buffers = Drafts();
-	auto oldBuffers = buffers;
+	nlohmann::ordered_json currentRows = Scripts::Snapshot(app.scene->Authored());
+	nlohmann::ordered_json rows = currentRows;
+	nlohmann::ordered_json bins = state.at("pending");
+	std::map<std::string, nlohmann::ordered_json> buffers = Drafts();
+	std::map<std::string, nlohmann::ordered_json> oldBuffers = buffers;
 	Values writes, rollback;
 	std::set<std::string> paths, changedDrafts;
-	auto& list = group->at("changes");
-	auto src = redo ? "before" : "after", dest = redo ? "after" : "before";
+	const nlohmann::ordered_json& list = group->at("changes");
+	const char* src = redo ? "before" : "after";
+	const char* dest = redo ? "after" : "before";
 	std::vector<std::pair<std::string, std::string>> moves;
 	std::map<std::string, Json> otherScenes;
 	std::map<std::string, std::string> originals;
 	for (size_t i = 0; i < list.size(); ++i)
 	{
-		auto& c = list.at(redo ? i : list.size() - 1 - i);
-		auto path = c.at("path").get<std::string>();
-		auto& a = c.at(src);
-		auto& b = c.at(dest);
-		auto conflict = "Conflict at " + path + ". A later edit would be lost. Resolve it first.";
+		const nlohmann::ordered_json& c = list.at(redo ? i : list.size() - 1 - i);
+		std::string path = c.at("path").get<std::string>();
+		const nlohmann::ordered_json& a = c.at(src);
+		const nlohmann::ordered_json& b = c.at(dest);
+		std::string conflict = "Conflict at " + path + ". A later edit would be lost. Resolve it first.";
 		if (c.at("kind") == "scene")
 		{
 			if (path != scene && !otherScenes.contains(path))
@@ -2037,19 +2284,23 @@ void ProjectHistory::Replay(int chat, bool redo)
 				originals[path] = GameFiles::Read(Local(path));
 				otherScenes[path] = Json::parse(originals[path]).at("GameObjects");
 			}
-			auto& data = path == scene ? rows : otherScenes[path];
-			auto it = std::ranges::find_if(data, [&](auto& row) { return row.at("UUID") == c.at("uuid"); });
+			nlohmann::ordered_json& data = path == scene ? rows : otherScenes[path];
+			nlohmann::ordered_json::iterator it = std::ranges::find_if(data, [&](nlohmann::ordered_json& row)
+			{
+				return row.at("UUID") == c.at("uuid");
+			});
 			if (c.contains("beforeOrder"))
 			{
-				auto& from = c.at(std::string(src) + "Order");
-				auto& to = c.at(std::string(dest) + "Order");
+				const nlohmann::ordered_json& from = c.at(std::string(src) + "Order");
+				const nlohmann::ordered_json& to = c.at(std::string(dest) + "Order");
 				std::set<std::string> ids = from.get<std::set<std::string>>();
 				std::vector<size_t> positions;
 				Values siblings;
 				for (size_t j = 0; j < data.size(); ++j)
 				{
-					auto id = data[j].at("UUID").get<std::string>();
-					if (!ids.contains(id)) continue;
+					std::string id = data[j].at("UUID").get<std::string>();
+					if (!ids.contains(id))
+						continue;
 					Check(from.at(positions.size()) == id && data[j].at("Parent_UUID") == c.at("uuid"), conflict);
 					positions.push_back(j);
 					siblings[id] = data[j];
@@ -2063,7 +2314,7 @@ void ProjectHistory::Replay(int chat, bool redo)
 			if (a.is_null())
 			{
 				Check(it == data.end(), conflict);
-				auto pos = (std::min)(data.size(), c.at(std::string(dest) + "Index").get<size_t>());
+				uint64_t pos = (std::min)(data.size(), c.at(std::string(dest) + "Index").get<size_t>());
 				data.insert(data.begin() + pos, b);
 			}
 			else
@@ -2076,13 +2327,14 @@ void ProjectHistory::Replay(int chat, bool redo)
 				}
 				else
 				{
-					auto updated = Merge(*it, a, b, path + "/" + a.value("Name", ""));
+					nlohmann::ordered_json updated = Merge(*it, a, b, path + "/" + a.value("Name", ""));
 					if (a.value("Parent_UUID", "") != b.value("Parent_UUID", ""))
 					{
 						data.erase(it);
 						data.insert(data.begin() + (std::min)(data.size(), c.at(std::string(dest) + "Index").get<size_t>()), updated);
 					}
-					else *it = std::move(updated);
+					else
+						*it = std::move(updated);
 				}
 			}
 		}
@@ -2092,36 +2344,44 @@ void ProjectHistory::Replay(int chat, bool redo)
 		}
 		else if (c.at("kind") == "pending")
 		{
-			auto id = (a.is_null() ? b : a).at("id").get<std::string>();
+			std::string id = (a.is_null() ? b : a).at("id").get<std::string>();
 			Check(a.is_null() ? !bins.contains(id) : bins.contains(id) && bins.at(id) == a, conflict);
-			if (b.is_null()) bins.erase(id);
-			else bins[id] = b;
+			if (b.is_null())
+				bins.erase(id);
+			else
+				bins[id] = b;
 		}
 		else if (c.at("kind") == "draft")
 		{
 			Check(Get(buffers, path) == a, conflict);
 			changedDrafts.insert(path);
-			if (b.is_null()) buffers.erase(path);
-			else buffers[path] = b;
+			if (b.is_null())
+				buffers.erase(path);
+			else
+				buffers[path] = b;
 		}
 		else
 		{
 			Check(c.at("kind") == "file", "Unknown operation.");
-			auto file = Local(path);
+			std::filesystem::path file = Local(path);
 			if (!writes.contains(path))
 			{
 				Check(Get(disk, path) == a, conflict);
-				if (a.is_null()) Check(!fs::exists(file), conflict);
-				else if (a == "folder") Check(fs::is_directory(file), conflict);
-				else Check(fs::is_regular_file(file) && GameFiles::Read(file) == GameFiles::Read(Blob(a)), conflict);
+				if (a.is_null())
+					Check(!fs::exists(file), conflict);
+				else if (a == "folder")
+					Check(fs::is_directory(file), conflict);
+				else
+					Check(fs::is_regular_file(file) && GameFiles::Read(file) == GameFiles::Read(Blob(a)), conflict);
 				rollback[path] = a;
 			}
-			else Check(writes.at(path) == a, conflict);
+			else
+				Check(writes.at(path) == a, conflict);
 			paths.insert(path);
 			writes[path] = b;
 		}
 	}
-	for (auto& path : paths)
+	for (const std::string& path : paths)
 	{
 		Check(!oldBuffers.contains(path) || changedDrafts.contains(path), "Unsaved changes in " + path);
 		Check(path != "BuildSettings.json" || !settings.dirty, "Finish editing project settings first.");
@@ -2138,11 +2398,11 @@ void ProjectHistory::Replay(int chat, bool redo)
 		std::set<std::string> visited;
 		auto visit = [&](auto& self, size_t index) -> void
 		{
-			const auto& row = data.at(index);
-			auto id = row.at("UUID").get<std::string>();
+			const nlohmann::ordered_json& row = data.at(index);
+			std::string id = row.at("UUID").get<std::string>();
 			Check(visited.insert(id).second, "Invalid parent cycle.");
 			ordered.push_back(row);
-			for (auto child : children[id])
+			for (uint64_t child : children[id])
 			{
 				self(self, child);
 			}
@@ -2153,50 +2413,68 @@ void ProjectHistory::Replay(int chat, bool redo)
 		data = std::move(ordered);
 	};
 	validate(rows);
-	for (auto& [path, data] : otherScenes)
+	for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : otherScenes)
 	{
+		nlohmann::ordered_json& data = pathEntry.second;
 		validate(data);
 	}
-	auto previous = disk;
-	auto pendingBefore = state.at("pending");
-	auto id = group->at("id");
-	auto label = group->value("label", "");
-	if (chat && std::ranges::any_of(paths, [](auto& p) { return p.ends_with(".cs"); }))
+	std::map<std::string, nlohmann::ordered_json> previous = disk;
+	nlohmann::ordered_json pendingBefore = state.at("pending");
+	nlohmann::ordered_json id = group->at("id");
+	std::string label = group->value("label", "");
+	if (chat &&
+		std::ranges::any_of(paths, [](const std::string& p)
+	{
+		return p.ends_with(".cs");
+	}))
 	{
 		Authoring::GetProject().DeferPublication();
 	}
 	try
 	{
-		for (auto& path : changedDrafts)
+		for (const std::string& path : changedDrafts)
 		{
-			if (oldBuffers.contains(path)) SetDraft(path, nullptr);
+			if (oldBuffers.contains(path))
+				SetDraft(path, nullptr);
 		}
 		Write(writes);
 		Reload(paths);
-		if (rows != currentRows) ReplaceScene(scene, rows);
-		for (auto& [path, data] : otherScenes)
+		if (rows != currentRows)
+			ReplaceScene(scene, rows);
+		for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : otherScenes)
 		{
+			const std::string& path = pathEntry.first;
+			nlohmann::ordered_json& data = pathEntry.second;
 			GameFiles::Replace(Local(path), Json{{"GameObjects", data}}.dump(4));
 		}
-		for (auto& path : changedDrafts)
+		for (const std::string& path : changedDrafts)
 		{
-			if (buffers.contains(path)) SetDraft(path, buffers.at(path));
+			if (buffers.contains(path))
+				SetDraft(path, buffers.at(path));
 		}
-		for (auto& [path, v] : writes)
+		for (std::pair<const std::string, nlohmann::ordered_json>& pathEntry : writes)
 		{
-			if (v.is_null()) disk.erase(path);
-			else disk[path] = v;
+			const std::string& path = pathEntry.first;
+			nlohmann::ordered_json& v = pathEntry.second;
+			if (v.is_null())
+				disk.erase(path);
+			else
+				disk[path] = v;
 		}
-		if (!paths.empty() || !otherScenes.empty()) disk = Files();
+		if (!paths.empty() || !otherScenes.empty())
+			disk = Files();
 		drafts = Drafts();
 		state["pending"] = bins;
-		for (const auto& [from, to] : moves)
+		for (const std::pair<std::string, std::string>& fromEntry : moves)
 		{
+			const std::string& from = fromEntry.first;
+			const std::string& to = fromEntry.second;
 			RelocateScene(from, to);
 		}
-		for (auto& item : state["stacks"][std::to_string(chat)])
+		for (nlohmann::ordered_json& item : state["stacks"][std::to_string(chat)])
 		{
-			if (item.at("id") == id) item["applied"] = redo;
+			if (item.at("id") == id)
+				item["applied"] = redo;
 		}
 		StoreRecovery();
 		Save();
@@ -2205,22 +2483,26 @@ void ProjectHistory::Replay(int chat, bool redo)
 	{
 		disk = previous;
 		state["pending"] = pendingBefore;
-		for (auto it = moves.rbegin(); it != moves.rend(); ++it)
+		for (std::reverse_iterator<std::vector<std::pair<std::string, std::string>>::iterator> it = moves.rbegin(); it != moves.rend(); ++it)
 		{
 			RelocateScene(it->second, it->first);
 		}
-		for (auto& item : state["stacks"][std::to_string(chat)])
+		for (nlohmann::ordered_json& item : state["stacks"][std::to_string(chat)])
 		{
-			if (item.at("id") == id) item["applied"] = !redo;
+			if (item.at("id") == id)
+				item["applied"] = !redo;
 		}
 		Write(rollback);
 		Reload(paths);
-		if (rows != currentRows) ReplaceScene(scene, currentRows);
-		for (auto& [path, text] : originals)
+		if (rows != currentRows)
+			ReplaceScene(scene, currentRows);
+		for (std::pair<const std::string, std::string>& pathEntry : originals)
 		{
+			const std::string& path = pathEntry.first;
+			std::string& text = pathEntry.second;
 			GameFiles::Replace(Local(path), text);
 		}
-		for (auto& path : changedDrafts)
+		for (const std::string& path : changedDrafts)
 		{
 			SetDraft(path, Get(oldBuffers, path));
 		}
@@ -2240,11 +2522,11 @@ void ProjectHistory::Ask(std::string title, std::string body, std::function<void
 
 void ProjectHistory::RememberCursor()
 {
-	for (auto& stack : state.at("stacks"))
+	for (nlohmann::ordered_json& stack : state.at("stacks"))
 	{
-		for (auto& group : stack)
+		for (nlohmann::ordered_json& group : stack)
 		{
-			for (auto& change : group.at("changes"))
+			for (nlohmann::ordered_json& change : group.at("changes"))
 			{
 				if (change.at("kind") == "scene" && change.at("path") == scene)
 				{
@@ -2257,28 +2539,35 @@ void ProjectHistory::RememberCursor()
 
 void ProjectHistory::RevertCursor(const std::string& path)
 {
-	for (auto& stack : state.at("stacks"))
+	for (nlohmann::ordered_json& stack : state.at("stacks"))
 	{
-		for (auto& group : stack)
+		for (nlohmann::ordered_json& group : stack)
 		{
-			auto& changes = group.at("changes").get_ref<Json::array_t&>();
+			std::vector<nlohmann::ordered_json>& changes = group.at("changes").get_ref<Json::array_t&>();
 			bool onlyScene = std::ranges::all_of(changes, [&](const Json& c)
 			{
 				return c.at("path") == path && c.at("kind") == "scene";
 			});
 			std::erase_if(changes, [&](const Json& change)
 			{
-				if (change.at("kind") != "scene" || change.at("path") != path) return false;
-				if (!change.contains("saved")) return true;
+				if (change.at("kind") != "scene" || change.at("path") != path)
+					return false;
+				if (!change.contains("saved"))
+					return true;
 				if (change.at("saved") != group.at("applied"))
 				{
-					if (onlyScene) group["applied"] = change.at("saved");
-					else return true;
+					if (onlyScene)
+						group["applied"] = change.at("saved");
+					else
+						return true;
 				}
 				return false;
 			});
 		}
-		std::erase_if(stack.get_ref<Json::array_t&>(), [](auto& group) { return group.at("changes").empty(); });
+		std::erase_if(stack.get_ref<Json::array_t&>(), [](nlohmann::ordered_json& group)
+		{
+			return group.at("changes").empty();
+		});
 	}
 }
 
@@ -2305,8 +2594,10 @@ void ProjectHistory::SaveCurrent()
 		Fail("Save the prefab from the top toolbar.");
 		return;
 	}
-	if (app.scene->CurrentPath().empty()) settings.Choose("Save Scene As");
-	else if (!app.scene->SaveScene(scene)) Fail(app.scene->LastError());
+	if (app.scene->CurrentPath().empty())
+		settings.Choose("Save Scene As");
+	else if (!app.scene->SaveScene(scene))
+		Fail(app.scene->LastError());
 }
 
 void ProjectHistory::ConnectEmber(WindowAIChat& window)
@@ -2326,7 +2617,7 @@ bool ProjectHistory::Switching() const
 
 void ProjectHistory::ExchangeScene()
 {
-	auto& other = *background;
+	ProjectHistory::BackgroundScene& other = *background;
 	app.scene->Exchange(other.document);
 	std::swap(EditorProperties::Instance()->hierarchy, other.hierarchy);
 	std::swap(generation, other.generation);
@@ -2340,8 +2631,9 @@ void ProjectHistory::ExchangeScene()
 
 void ProjectHistory::ReleaseBackground()
 {
-	if (!background) return;
-	auto* cameras = CameraProperties::Instance();
+	if (!background)
+		return;
+	CameraProperties* cameras = CameraProperties::Instance();
 	std::swap(cameras->gameCameras, background->document.cameras);
 	std::swap(cameras->mainCameraId, background->document.mainCamera);
 	delete background->document.root;
@@ -2357,7 +2649,8 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 		operation();
 		return;
 	}
-	if (app.scene->Playing() || app.scene->editingPrefab || Switching()) return;
+	if (app.scene->Playing() || app.scene->editingPrefab || Switching())
+		return;
 	runningBackground = true;
 	ExchangeScene();
 	try
@@ -2376,9 +2669,10 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 
 void ProjectHistory::PollEmber()
 {
-	if (!ember || Switching() || app.scene->editingPrefab) return;
-	auto& session = ember->chatSession;
-	auto& chat = session.Current();
+	if (!ember || Switching() || app.scene->editingPrefab)
+		return;
+	Ember::ChatSession& session = ember->chatSession;
+	Ember::Conversation& chat = session.Current();
 	if (!background)
 	{
 		session.workingScene.clear();
@@ -2386,23 +2680,31 @@ void ProjectHistory::PollEmber()
 		ember->Poll();
 		return;
 	}
-	if (app.scene->Playing()) return;
+	if (app.scene->Playing())
+		return;
 	session.workingScene = background->path;
 	if (chat.Busy() || session.resumeRequested || session.dispatchRequested)
 	{
-		WithEmberScene([this] { ember->Poll(); });
+		WithEmberScene([this]
+		{
+			ember->Poll();
+		});
 	}
 	if (!chat.queuedMessage.empty() && chat.queuedScene == background->path)
 	{
-		WithEmberScene([&] { session.RunQueued(); });
+		WithEmberScene([&]
+		{
+			session.RunQueued();
+		});
 	}
-	if (chat.Busy() || chat.task || chat.Waiting()) return;
+	if (chat.Busy() || chat.task || chat.Waiting())
+		return;
 	if (background->objects != background->saved)
 	{
 		if (!chat.turns.empty())
 		{
-			auto& turn = chat.turns.back();
-			auto& plan = turn.plan;
+			Ember::Turn& turn = chat.turns.back();
+			Ember::Plan& plan = turn.plan;
 			if (turn.error.empty() && (plan.steps.empty() || plan.steps.back().action != "save_scene"))
 			{
 				plan.steps.push_back({"save_scene", Ember::Json::object(), Ember::Access::Scene});
@@ -2420,7 +2722,7 @@ void ProjectHistory::OpenTarget(const std::string& path)
 {
 	if (background && background->path == path)
 	{
-		const auto next = app.scene->generation + 1;
+		const uint64_t next = app.scene->generation + 1;
 		ExchangeScene();
 		app.scene->generation = generation = next;
 		ReleaseBackground();
@@ -2429,7 +2731,8 @@ void ProjectHistory::OpenTarget(const std::string& path)
 		return;
 	}
 	const bool active = ember && !background && (ember->Working() || ember->chatSession.Current().task);
-	if (active && path == scene) return;
+	if (active && path == scene)
+		return;
 	const bool retain = active && !app.scene->CurrentPath().empty();
 	if (retain)
 	{
@@ -2439,8 +2742,10 @@ void ProjectHistory::OpenTarget(const std::string& path)
 	}
 	try
 	{
-		if (path.empty()) app.scene->NewScene();
-		else if (!app.scene->LoadScene(path)) throw std::runtime_error(app.scene->LastError());
+		if (path.empty())
+			app.scene->NewScene();
+		else if (!app.scene->LoadScene(path))
+			throw std::runtime_error(app.scene->LastError());
 	}
 	catch (...)
 	{
@@ -2451,22 +2756,31 @@ void ProjectHistory::OpenTarget(const std::string& path)
 		}
 		throw;
 	}
-	if (retain) ember->chatSession.workingScene = background->path;
-	else if (active) ember->chatSession.InvalidateScene();
+	if (retain)
+		ember->chatSession.workingScene = background->path;
+	else if (active)
+		ember->chatSession.InvalidateScene();
 	ResetScene();
 }
 
 bool ProjectHistory::ReadyToBuild(bool run)
 {
-	if (Switching() || !confirm.empty() || !recovery.is_null() || !error.empty()) return false;
-	const auto& path = app.scene->Path(true);
-	const auto& build = settings.settings;
-	if (!std::ranges::contains(build.game.scenes, path) || std::ranges::contains(build.disabledScenes, path)) return true;
+	if (Switching() || !confirm.empty() || !recovery.is_null() || !error.empty())
+		return false;
+	const std::string& path = app.scene->Path(true);
+	const GameBuilder::Settings& build = settings.settings;
+	if (!std::ranges::contains(build.game.scenes, path) || std::ranges::contains(build.disabledScenes, path))
+		return true;
 
 	// A shortcut can arrive before the current edit has reached the end-of-frame snapshot.
-	Perform([this] { Capture(true); });
-	if (!error.empty()) return false;
-	if (!Dirty()) return true;
+	Perform([this]
+	{
+		Capture(true);
+	});
+	if (!error.empty())
+		return false;
+	if (!Dirty())
+		return true;
 	if (app.scene->Playing() || app.scene->Locked())
 	{
 		Fail("Stop Play and finish prefab editing to save the scene before building.");
@@ -2478,13 +2792,22 @@ bool ProjectHistory::ReadyToBuild(bool run)
 
 void ProjectHistory::Switch(std::string path, std::function<void()> opened)
 {
-	if (Switching() || app.scene->Playing() || app.scene->Locked()) return;
-	Perform([this] { Capture(true); });
-	if (!error.empty()) return;
+	if (Switching() || app.scene->Playing() || app.scene->Locked())
+		return;
+	Perform([this]
+	{
+		Capture(true);
+	});
+	if (!error.empty())
+		return;
 	target = std::move(path);
 	onSceneOpened = std::move(opened);
 	sceneRequest = SceneRequest::Open;
-	if (!Dirty()) Perform([this] { ResumeSwitch(); });
+	if (!Dirty())
+		Perform([this]
+		{
+			ResumeSwitch();
+		});
 }
 
 void ProjectHistory::SaveForRequest()
@@ -2507,7 +2830,7 @@ void ProjectHistory::SaveForRequest()
 
 void ProjectHistory::ResumeSwitch()
 {
-	const auto request = std::exchange(sceneRequest, SceneRequest::None);
+	const ProjectHistory::SceneRequest request = std::exchange(sceneRequest, SceneRequest::None);
 	if (request == SceneRequest::Build || request == SceneRequest::BuildAndRun)
 	{
 		settings.Build(request == SceneRequest::BuildAndRun);
@@ -2521,12 +2844,14 @@ void ProjectHistory::ResumeSwitch()
 		app.StopEngine();
 		return;
 	}
-	if (request != SceneRequest::Open) return;
-	auto opened = std::exchange(onSceneOpened, {});
+	if (request != SceneRequest::Open)
+		return;
+	std::function<void()> opened = std::exchange(onSceneOpened, {});
 	OpenTarget(target);
 	Log(target.empty() ? "New scene" : "Open scene", scene);
 	StoreRecovery();
-	if (opened) opened();
+	if (opened)
+		opened();
 }
 
 bool ProjectHistory::Quit()
@@ -2541,8 +2866,12 @@ bool ProjectHistory::Quit()
 		Fail("Return from prefab editing with Back in the top toolbar before quitting.");
 		return false;
 	}
-	if (started && !app.scene->Playing()) Perform([&] { Capture(true); });
-	auto* retention = InspectorPlay::Current(*app.scene);
+	if (started && !app.scene->Playing())
+		Perform([&]
+		{
+			Capture(true);
+		});
+	InspectorPlay* retention = InspectorPlay::Current(*app.scene);
 	if ((Dirty() || (retention && retention->Any())) && app.scene->Playing())
 	{
 		Fail("Stop Play before closing a modified scene.");
@@ -2553,7 +2882,8 @@ bool ProjectHistory::Quit()
 		sceneRequest = SceneRequest::Quit;
 		return false;
 	}
-	if (!code.RequestExit()) return false;
+	if (!code.RequestExit())
+		return false;
 	closing = true;
 	if (started && recovery.is_null())
 	{
@@ -2565,19 +2895,21 @@ bool ProjectHistory::Quit()
 
 void ProjectHistory::Recover()
 {
-	auto path = recovery.at("path").get<std::string>();
+	std::string path = recovery.at("path").get<std::string>();
 	if (recovery.contains("objects"))
 	{
 		bool untitled = path.starts_with("untitled-");
-		if (!untitled && (!SceneFormat::IsAssetPath(path) || !fs::exists(Local(path)) ||
-			GameFiles::Read(Local(path)) != recovery.at("base").get<std::string>()))
+		if (!untitled &&
+			(!SceneFormat::IsAssetPath(path) || !fs::exists(Local(path)) ||
+				GameFiles::Read(Local(path)) != recovery.at("base").get<std::string>()))
 		{
 			path = "untitled-" + LS_UUID::Generate();
 			untitled = true;
 		}
 		if (!untitled)
 		{
-			if (!app.scene->LoadScene(path)) throw std::runtime_error(app.scene->LastError());
+			if (!app.scene->LoadScene(path))
+				throw std::runtime_error(app.scene->LastError());
 			ResetScene();
 		}
 		else
@@ -2587,8 +2919,10 @@ void ProjectHistory::Recover()
 		}
 		ReplaceScene(path, recovery.at("objects"));
 	}
-	for (auto& [file, v] : recovery.at("drafts").items())
+	for (const NlohmannUtilities::Item<nlohmann::ordered_json>& fileEntry : recovery.at("drafts").items())
 	{
+		const std::string& file = fileEntry.key();
+		nlohmann::ordered_json& v = fileEntry.value();
 		SetDraft(file, v);
 	}
 	recovery = nullptr;
@@ -2599,7 +2933,7 @@ void ProjectHistory::Recover()
 
 void ProjectHistory::Configure(bool ember)
 {
-	auto& count = ember ? taskDepth : depth;
+	int& count = ember ? taskDepth : depth;
 	int limit = ember ? 100 : 1000;
 	ImGui::SetNextItemWidth(150);
 	if (ImGui::InputInt(ember ? "##taskDepth" : "##undoDepth", &count, 1, 10))
@@ -2620,8 +2954,7 @@ void ProjectHistory::Configure(bool ember)
 
 bool ProjectHistory::CanEdit() const
 {
-	return started && !app.scene->Playing() && !app.scene->Locked() && confirm.empty() &&
-		!Switching() && recovery.is_null();
+	return started && !app.scene->Playing() && !app.scene->Locked() && confirm.empty() && !Switching() && recovery.is_null();
 }
 
 void ProjectHistory::Shortcuts()
@@ -2632,20 +2965,21 @@ void ProjectHistory::Shortcuts()
 	// The empty search box of the object picker has no use for these keys.
 	const Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 	const bool typing = picker.HasFocus() ? picker.IsSearching() : ctx->IO.WantTextInput || ctx->ActiveId;
-	const bool keyboard = available && !typing &&
-		!code.Owns(nav) &&
-		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+	const bool keyboard = available && !typing && !code.Owns(nav) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 	if (keyboard)
 	{
-		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) Request(0, false);
-		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) Request(0, true);
+		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+			Request(0, false);
+		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y))
+			Request(0, true);
 	}
 }
 
 void ProjectHistory::Menu(PanelEditor* editor)
 {
 	const bool available = CanEdit();
-	if (!ImGui::BeginMenu("Edit")) return;
+	if (!ImGui::BeginMenu("Edit"))
+		return;
 	if (AssetEditor* asset = dynamic_cast<AssetEditor*>(editor))
 	{
 		asset->HistoryMenu();
@@ -2657,12 +2991,18 @@ void ProjectHistory::Menu(PanelEditor* editor)
 		{
 			const Json* group = Next(0, redo);
 			std::string label = redo ? "Redo" : "Undo";
-			if (group) label += " " + group->value("label", "");
-			if (ImGui::MenuItem(label.c_str(), redo ? "Ctrl+Y" : "Ctrl+Z", false, available && group)) Request(0, redo);
+			if (group)
+				label += " " + group->value("label", "");
+			if (ImGui::MenuItem(label.c_str(), redo ? "Ctrl+Y" : "Ctrl+Z", false, available && group))
+				Request(0, redo);
 		}
 		ImGui::Separator();
 	}
-	if (ImGui::MenuItem("Refresh Assets", nullptr, false, available)) Perform([&] { Refresh(); });
+	if (ImGui::MenuItem("Refresh Assets", nullptr, false, available))
+		Perform([&]
+		{
+			Refresh();
+		});
 	ImGui::EndMenu();
 }
 
@@ -2670,7 +3010,7 @@ void ProjectHistory::DrawChatHistoryMenu(const Ember::Conversation& chat)
 {
 	for (bool redo : {false, true})
 	{
-		auto group = Next(chat.id, redo);
+		const nlohmann::ordered_json* group = Next(chat.id, redo);
 		const bool available = group && !chat.Busy() && !chat.task && !app.scene->Playing() && !app.scene->Locked();
 		if (ImGui::MenuItem(redo ? "Redo" : "Undo", nullptr, false, available))
 		{
@@ -2694,24 +3034,28 @@ void ProjectHistory::Update()
 			ImGui::InputTextWithHint("##search", "Search actor, action, task or path", &filter);
 			if (ImGui::BeginChild("##activity"))
 			{
-				for (auto it = activity.rbegin(); it != activity.rend(); ++it)
+				for (nlohmann::ordered_json::reverse_iterator it = activity.rbegin(); it != activity.rend(); ++it)
 				{
-					auto& row = *it;
-					if (!filter.empty() && !ImStristr(row.dump().c_str(), nullptr, filter.c_str(), nullptr)) continue;
+					nlohmann::ordered_json& row = *it;
+					if (!filter.empty() && !ImStristr(row.dump().c_str(), nullptr, filter.c_str(), nullptr))
+						continue;
 					ImGui::PushID(int(it - activity.rbegin()));
-					auto summary = row.value("time", "") + "    " + row.value("actor", "") + "    " + row.value("action", "");
+					std::string summary = row.value("time", "") + "    " + row.value("actor", "") + "    " + row.value("action", "");
 					bool open = ImGui::TreeNodeEx("##event", ImGuiTreeNodeFlags_SpanAvailWidth, "%s", summary.c_str());
 					ImGui::TextWrapped("%s", row.value("target", "").c_str());
 					if (open)
 					{
 						if (row.contains("details"))
 						{
-							for (auto& [k, v] : row.at("details").items())
+							for (const NlohmannUtilities::Item<nlohmann::ordered_json>& kEntry : row.at("details").items())
 							{
+								const std::string& k = kEntry.key();
+								nlohmann::ordered_json& v = kEntry.value();
 								ImGui::TextWrapped("%s   %s", k.c_str(), v.get<std::string>().c_str());
 							}
 						}
-						else ImGui::TextDisabled("Recorded locally");
+						else
+							ImGui::TextDisabled("Recorded locally");
 						ImGui::TreePop();
 					}
 					ImGui::Separator();
@@ -2726,43 +3070,60 @@ void ProjectHistory::Update()
 			ImGui::BeginDisabled(app.scene->Playing() || app.scene->Locked());
 			for (bool redo : {false, true})
 			{
-				if (redo) ImGui::SameLine();
+				if (redo)
+					ImGui::SameLine();
 				ImGui::BeginDisabled(!Next(0, redo));
-				if (ImGui::Button(redo ? "Redo" : "Undo")) Request(0, redo);
+				if (ImGui::Button(redo ? "Redo" : "Undo"))
+					Request(0, redo);
 				ImGui::EndDisabled();
 			}
 			ImGui::EndDisabled();
 			ImGui::SeparatorText("Manual operations");
 			if (state["stacks"].contains("0"))
 			{
-				auto& stack = state.at("stacks").at("0");
-				for (auto it = stack.rbegin(); it != stack.rend(); ++it)
+				nlohmann::ordered_json& stack = state.at("stacks").at("0");
+				for (nlohmann::ordered_json::reverse_iterator it = stack.rbegin(); it != stack.rend(); ++it)
 				{
-					auto label = it->value("label", "");
-					if (&*it == Next(0, false)) ImGui::SeparatorText("Current position");
-					if (it->at("applied") == true) ImGui::TextUnformatted(label.c_str());
-					else ImGui::TextDisabled("%s", label.c_str());
+					std::string label = it->value("label", "");
+					if (&*it == Next(0, false))
+						ImGui::SeparatorText("Current position");
+					if (it->at("applied") == true)
+						ImGui::TextUnformatted(label.c_str());
+					else
+						ImGui::TextDisabled("%s", label.c_str());
 				}
 			}
-			if (!Next(0, false)) ImGui::SeparatorText("Current position");
+			if (!Next(0, false))
+				ImGui::SeparatorText("Current position");
 			ImGui::EndTabItem();
 		}
 		if (ImGui::BeginTabItem("Pending Deletions"))
 		{
 			ImGui::TextWrapped("Keep items here until you restore or permanently delete them.");
 			ImGui::BeginDisabled(app.scene->Playing() || app.scene->Locked());
-			for (auto& [key, row] : state.at("pending").items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : state.at("pending").items())
 			{
-				auto id = std::string(key), path = row.value("path", "");
+				const std::string& key = keyEntry.key();
+				nlohmann::ordered_json& row = keyEntry.value();
+				std::string id = std::string(key), path = row.value("path", "");
 				ImGui::PushID(id.c_str());
 				ImGui::Separator();
 				ImGui::TextWrapped("%s", Describe(path, PendingFiles(row)).c_str());
 				ImGui::TextDisabled("%s    %s", row.value("actor", "").c_str(), row.value("time", "").c_str());
-				if (ImGui::Button("Restore")) Ask("Restore asset", "Restore " + path + " with its original identity?", [this, id] { Restore(id); });
+				if (ImGui::Button("Restore"))
+					Ask("Restore asset", "Restore " + path + " with its original identity?", [this, id]
+					{
+						Restore(id);
+					});
 				ImGui::SameLine();
 				if (ImGui::Button("Delete permanently"))
 				{
-					Ask("Delete permanently", "Permanently remove " + path + "? Related manual and Ember undo operations will be removed. This cannot be undone.", [this, id] { Purge(id); });
+					Ask("Delete permanently",
+						"Permanently remove " + path + "? Related manual and Ember undo operations will be removed. This cannot be undone.",
+						[this, id]
+					{
+						Purge(id);
+					});
 				}
 				ImGui::PopID();
 			}
@@ -2779,36 +3140,50 @@ void ProjectHistory::Dialogs()
 	if (needsSave && settings.dialog.empty())
 	{
 		needsSave = false;
-		if (!Dirty()) Perform([this] { ResumeSwitch(); });
+		if (!Dirty())
+			Perform([this]
+			{
+				ResumeSwitch();
+			});
 	}
-	auto title = !error.empty() ? "History conflict" : !recovery.is_null() ? "Recover unsaved work"
-		: Switching() && !needsSave										   ? "Unsaved scene"
-																		   : confirm.c_str();
-	if (!*title) return;
+	const char* title = !error.empty() ? "History conflict"
+		: !recovery.is_null()		   ? "Recover unsaved work"
+		: Switching() && !needsSave	   ? "Unsaved scene"
+									   : confirm.c_str();
+	if (!*title)
+		return;
 	ImGui::OpenPopup(title);
 	ImGui::SetNextWindowSizeConstraints({320, 0}, {ImGui::GetFontSize() * 38, ImGui::GetMainViewport()->Size.y * .8f});
-	if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+	if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
 	auto button = [](const char* label)
 	{
-		if (!ImGui::Button(label)) return false;
+		if (!ImGui::Button(label))
+			return false;
 		ImGui::CloseCurrentPopup();
 		return true;
 	};
 	if (!error.empty())
 	{
 		ImGui::TextWrapped("%s", error.c_str());
-		if (button("OK")) error.clear();
+		if (button("OK"))
+			error.clear();
 	}
 	else if (!recovery.is_null())
 	{
 		ImGui::TextWrapped("A previous session ended with unsaved edits. Recover the drafts without overwriting saved files?");
-		if (button("Recover")) Perform([this] { Recover(); });
+		if (button("Recover"))
+			Perform([this]
+			{
+				Recover();
+			});
 		ImGui::SameLine();
 		if (button("Discard"))
 		{
 			Perform([this]
 			{
-				if (recovery.contains("objects")) RevertCursor(recovery.value("path", ""));
+				if (recovery.contains("objects"))
+					RevertCursor(recovery.value("path", ""));
 				recovery = nullptr;
 				fs::remove(recoveryFile);
 				Save();
@@ -2820,13 +3195,18 @@ void ProjectHistory::Dialogs()
 	{
 		const bool building = sceneRequest == SceneRequest::Build || sceneRequest == SceneRequest::BuildAndRun;
 		// An unsaved scene is keyed by an internal id that means nothing to the user.
-		const auto name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
+		const std::string name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
 		ImGui::TextWrapped("Save changes to %s?", name.c_str());
-		if (button("Save")) Perform([this] { SaveForRequest(); });
+		if (button("Save"))
+			Perform([this]
+			{
+				SaveForRequest();
+			});
 		if (building)
 		{
 			ImGui::SetItemDefaultFocus();
-			if (ImGui::IsWindowAppearing()) ImGui::SetNavCursorVisible(true);
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetNavCursorVisible(true);
 		}
 		else
 		{
@@ -2861,7 +3241,8 @@ void ProjectHistory::Dialogs()
 			}
 			ImGui::EndChild();
 		}
-		else ImGui::TextWrapped("%s", message.c_str());
+		else
+			ImGui::TextWrapped("%s", message.c_str());
 		if (button("Cancel") || (deleting && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		{
 			pending = {};
@@ -2869,13 +3250,13 @@ void ProjectHistory::Dialogs()
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		const bool accepted = button(deleting ? "Delete" : confirm == "Delete permanently" ? "Delete permanently"
-																							: "Continue");
+		const bool accepted = button(deleting ? "Delete" : confirm == "Delete permanently" ? "Delete permanently" : "Continue");
 		// Enter activates the focused button. Tab still reaches Cancel.
 		if (deleting)
 		{
 			ImGui::SetItemDefaultFocus();
-			if (ImGui::IsWindowAppearing()) ImGui::SetNavCursorVisible(true);
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetNavCursorVisible(true);
 		}
 		if (accepted && pending)
 		{
@@ -2884,4 +3265,14 @@ void ProjectHistory::Dialogs()
 		}
 	}
 	ImGui::EndPopup();
+}
+
+void ProjectHistory::Imported()
+{
+	imported = true;
+}
+
+bool ProjectHistory::MatchesSavedScene(uint64_t version, const Json& snapshot) const
+{
+	return started && !sceneDeleted && generation == version && recovery.is_null() && saved == snapshot;
 }

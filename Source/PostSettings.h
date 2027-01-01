@@ -47,6 +47,7 @@ struct PostSettings
 	float motionBlur = 0, grain = 0, lensDistortion = 0, chromaticAberration = 0;
 	float vignette = 0;
 	float outline = 0;
+	int outlineMask = -1;
 	float crease = 0;
 	int outlineWidth = 1;
 	// Authored colors are sRGB. Alpha stays with the scene sample.

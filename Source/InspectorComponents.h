@@ -14,7 +14,12 @@
 
 namespace Inspector
 {
-	enum class FieldScope { Shared, Pipeline, Hidden };
+	enum class FieldScope
+	{
+		Shared,
+		Pipeline,
+		Hidden
+	};
 	FieldScope GraphicsField(CO_TYPE type, const std::string& key);
 	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter);
 	const char* ComponentIcon(CO_TYPE type);

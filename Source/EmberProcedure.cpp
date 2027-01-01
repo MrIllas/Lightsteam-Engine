@@ -1,5 +1,6 @@
 #include "EmberProcedure.h"
-#include "MathGeoLibUtilities.h"
+#include "Tools/NlohmannUtilities.h"
+#include "EmberMath.h"
 #include <algorithm>
 #include <format>
 #include <set>
@@ -52,48 +53,61 @@ namespace Ember
 			Json Evaluate(const Json& value, const Variables& scope, int depth = 0)
 			{
 				Charge();
-				if (depth > 12) throw InvalidReply("procedure expression nesting exceeds 12.");
+				if (depth > 12)
+					throw InvalidReply("procedure expression nesting exceeds 12.");
 				if (value.is_string())
 				{
-					const auto& text = value.get_ref<const std::string&>();
-					if (text.size() > 1024) throw InvalidReply("Procedure strings are limited to 1024 bytes.");
+					const std::string& text = value.get_ref<const std::string&>();
+					if (text.size() > 1024)
+						throw InvalidReply("Procedure strings are limited to 1024 bytes.");
 					if (!text.starts_with('$'))
 					{
 						Charge(text.size());
 						return text;
 					}
-					auto found = scope.find(text.substr(1));
-					if (found == scope.end()) throw InvalidReply("Unknown procedure variable " + text.substr(0, 64));
-					if (found->second.is_string()) Charge(found->second.get_ref<const std::string&>().size());
+					std::map<std::string, nlohmann::json>::const_iterator found = scope.find(text.substr(1));
+					if (found == scope.end())
+						throw InvalidReply("Unknown procedure variable " + text.substr(0, 64));
+					if (found->second.is_string())
+						Charge(found->second.get_ref<const std::string&>().size());
 					return found->second;
 				}
-				if (value.is_array()) return EvaluateItems(value, scope, depth);
-				if (!value.is_object()) return value;
-				if (value.size() != 1 || !value.begin()->is_array()) throw InvalidReply("Expected {operator:[operands]}.");
-				const auto& op = value.begin().key();
+				if (value.is_array())
+					return EvaluateItems(value, scope, depth);
+				if (!value.is_object())
+					return value;
+				if (value.size() != 1 || !value.begin()->is_array())
+					throw InvalidReply("Expected {operator:[operands]}.");
+				const std::string& op = value.begin().key();
 				Json args = EvaluateItems(*value.begin(), scope, depth);
 				if (op == "concat")
 				{
 					std::string text;
-					for (const auto& item : args)
+					for (const nlohmann::json& item : args)
 					{
-						if (item.is_string()) text += item.get_ref<const std::string&>();
-						else if (item.is_number()) text += std::format("{}", item.get<double>());
-						else throw InvalidReply("concat takes strings and numbers.");
-						if (text.size() > 1024) throw InvalidReply("Procedure name exceeds 1024 bytes.");
+						if (item.is_string())
+							text += item.get_ref<const std::string&>();
+						else if (item.is_number())
+							text += std::format("{}", item.get<double>());
+						else
+							throw InvalidReply("concat takes strings and numbers.");
+						if (text.size() > 1024)
+							throw InvalidReply("Procedure name exceeds 1024 bytes.");
 					}
 					Charge(text.size());
 					return text;
 				}
 				if (op == "==" || op == "!=")
 				{
-					if (args.size() != 2) throw InvalidReply("Expected two operands.");
-					if (op == "==") return args[0] == args[1];
+					if (args.size() != 2)
+						throw InvalidReply("Expected two operands.");
+					if (op == "==")
+						return args[0] == args[1];
 					return args[0] != args[1];
 				}
 				try
 				{
-					return MathGeoLibUtilities::Evaluate(op, args);
+					return EmberMath::Evaluate(op, args);
 				}
 				catch (const std::invalid_argument& error)
 				{
@@ -103,7 +117,7 @@ namespace Ember
 
 			std::string Name(const Json& statement, const char* key)
 			{
-				auto name = RequireField(statement, key, "string", "procedure").get<std::string>();
+				std::string name = RequireField(statement, key, "string", "procedure").get<std::string>();
 				if (!ValidName(name))
 				{
 					throw InvalidReply("Use a short variable name without a $ prefix.");
@@ -113,12 +127,17 @@ namespace Ember
 
 			void Emit(const Json& statement, Variables& scope)
 			{
-				auto action = NodeAction(RequireField(statement, "action", "string", "procedure").get<std::string>());
-				if (!ProcedureAction(action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
-				if (commands.size() >= 4096) throw InvalidReply("A procedure can contain at most 4096 actions.");
+				std::string action = NodeAction(RequireField(statement, "action", "string", "procedure").get<std::string>());
+				if (!ProcedureAction(action))
+					throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
+				if (commands.size() >= 4096)
+					throw InvalidReply("A procedure can contain at most 4096 actions.");
 				Json args = Json::object();
-				for (const auto& [key, value] : RequireField(statement, "args", "object", "procedure").items())
+				for (const NlohmannUtilities::Item<const nlohmann::json>& keyEntry :
+					RequireField(statement, "args", "object", "procedure").items())
 				{
+					const std::string& key = keyEntry.key();
+					const nlohmann::json& value = keyEntry.value();
 					Charge(key.size());
 					try
 					{
@@ -126,7 +145,7 @@ namespace Ember
 					}
 					catch (const InvalidReply& issue)
 					{
-						const auto field = ValidName(key) ? "args." + key : "args";
+						const std::string field = ValidName(key) ? "args." + key : "args";
 						throw InvalidReply(action + " " + field + " " + issue.what());
 					}
 				}
@@ -134,11 +153,11 @@ namespace Ember
 				{
 					throw InvalidReply("Procedures can only bind meshes or materials.");
 				}
-				if ((action == "create_node" || action == "place_model") && !args.contains("folder") &&
-					!args.contains("parent") && !implicitRoots.insert(&statement).second)
+				if ((action == "create_node" || action == "place_model") && !args.contains("folder") && !args.contains("parent") &&
+					!implicitRoots.insert(&statement).second)
 				{
 					throw InvalidReply("Give repeated creations a folder path matching this scene or a functional parent. "
-						"Use folder:[] for intentional scene roots.");
+									   "Use folder:[] for intentional scene roots.");
 				}
 				if (statement.contains("as"))
 				{
@@ -153,8 +172,9 @@ namespace Ember
 
 			void Block(const Json& block, Variables& scope, int depth, std::string_view loop = {}, int iteration = 0)
 			{
-				if (depth > 8) throw InvalidReply("Procedure blocks may nest up to eight levels.");
-				const auto& steps = RequireField(block, "steps", "array", "procedure");
+				if (depth > 8)
+					throw InvalidReply("Procedure blocks may nest up to eight levels.");
+				const nlohmann::json& steps = RequireField(block, "steps", "array", "procedure");
 				size_t index = 0;
 				try
 				{
@@ -166,7 +186,8 @@ namespace Ember
 				catch (const InvalidReply& issue)
 				{
 					std::string context;
-					if (!loop.empty()) context = std::format("({}={}) ", loop, iteration);
+					if (!loop.empty())
+						context = std::format("({}={}) ", loop, iteration);
 					throw InvalidReply(std::format("{}steps[{}] {}", context, index, issue.what()));
 				}
 			}
@@ -176,27 +197,32 @@ namespace Ember
 				Charge();
 				if (statement.contains("for"))
 				{
-					auto name = Name(statement, "for");
-					auto count = Evaluate(statement.at("count"), scope);
-					if (!count.is_number()) throw InvalidReply("Expected a numeric loop count.");
+					std::string name = Name(statement, "for");
+					nlohmann::json count = Evaluate(statement.at("count"), scope);
+					if (!count.is_number())
+						throw InvalidReply("Expected a numeric loop count.");
 					const double n = count;
-					if (!(n >= 0 && n <= 4096) || n != int(n)) throw InvalidReply("Expected an integer count from 0 to 4096.");
+					if (!(n >= 0 && n <= 4096) || n != int(n))
+						throw InvalidReply("Expected an integer count from 0 to 4096.");
 					for (int i = 0; i < n; ++i)
 					{
 						Charge();
-						for (const auto& [key, value] : scope)
+						for (const std::pair<const std::string, nlohmann::json>& keyEntry : scope)
 						{
-							if (value.is_string()) Charge(value.get_ref<const std::string&>().size());
+							const nlohmann::json& value = keyEntry.second;
+							if (value.is_string())
+								Charge(value.get_ref<const std::string&>().size());
 						}
-						auto local = scope;
+						std::map<std::string, nlohmann::json> local = scope;
 						local[name] = i;
 						Block(statement, local, depth + 1, name, i);
 					}
 				}
 				else if (statement.contains("if"))
 				{
-					auto condition = Evaluate(statement.at("if"), scope);
-					if (!condition.is_boolean()) throw InvalidReply("Expected a boolean condition.");
+					nlohmann::json condition = Evaluate(statement.at("if"), scope);
+					if (!condition.is_boolean())
+						throw InvalidReply("Expected a boolean condition.");
 					if (condition.get<bool>())
 					{
 						// A conditional may change the values used by later statements in this iteration.
@@ -206,33 +232,38 @@ namespace Ember
 				else if (statement.contains("let") || statement.contains("set"))
 				{
 					const bool assigning = statement.contains("set");
-					const auto name = Name(statement, assigning ? "set" : "let");
-					if (assigning && !scope.contains(name)) throw InvalidReply("Procedure set requires an existing variable. Declare it with let first.");
-					auto value = Evaluate(statement.at("value"), scope);
-					if (!value.is_primitive() && !MathGeoLibUtilities::IsNumericArray(value))
+					const std::string name = Name(statement, assigning ? "set" : "let");
+					if (assigning && !scope.contains(name))
+						throw InvalidReply("Procedure set requires an existing variable. Declare it with let first.");
+					nlohmann::json value = Evaluate(statement.at("value"), scope);
+					if (!value.is_primitive() && !EmberMath::IsNumericArray(value))
 					{
-						throw InvalidReply("Variable " + name + " requires a scalar or a flat numeric array of 2, 3, 4 or 12 finite numbers. "
+						throw InvalidReply("Variable " + name +
+							" requires a scalar or a flat numeric array of 2, 3, 4 or 12 finite numbers. "
 							"For other lists use if/set or separate commands.");
 					}
 					scope[name] = std::move(value);
 				}
-				else Emit(statement, scope);
-				if (scope.size() > 64) throw InvalidReply("Too many procedure variables.");
+				else
+					Emit(statement, scope);
+				if (scope.size() > 64)
+					throw InvalidReply("Too many procedure variables.");
 			}
 		};
 	}
 
 	bool ProcedureAction(std::string_view action)
 	{
-		constexpr std::string_view allowed[] = {"create_node", "duplicate_node", "place_model", "rename_node",
-			"reparent_node", "organize_node", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
+		constexpr std::string_view allowed[] = {"create_node", "duplicate_node", "place_model", "rename_node", "reparent_node", "organize_node",
+			"transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
 		return std::ranges::contains(allowed, action);
 	}
 
 	void CompileProcedure(Step& step, const ToolGroups* selected)
 	try
 	{
-		if (step.args.size() != 1 || !step.args.contains("steps")) throw InvalidReply("Expected procedure args containing only steps.");
+		if (step.args.size() != 1 || !step.args.contains("steps"))
+			throw InvalidReply("Expected procedure args containing only steps.");
 		Compiler compiler;
 		Variables scope;
 		compiler.Block(step.args, scope, 0);

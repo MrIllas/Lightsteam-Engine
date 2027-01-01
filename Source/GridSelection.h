@@ -24,12 +24,12 @@ public:
 	void Click(const Tiles& tiles, int index);
 
 	// Lets a press on a tile start a box.
-	void Press() { box.pressed = true; }
+	void Press();
 	// Call after the last tile. Returns whether the box changed the selection.
 	bool UpdateBox(const Tiles& tiles, const AssetGrid& grid, ImVec2 origin);
-	void Reset() { box = {}; }
-	bool Pressed() const { return box.pressed; }
-	bool Active() const { return box.active; }
+	void Reset();
+	bool Pressed() const;
+	bool Active() const;
 
 	// Scrolls the current window while a box or a drag is at its edge.
 	void ScrollAtEdges() const;

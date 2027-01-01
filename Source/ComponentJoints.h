@@ -31,9 +31,9 @@ struct JointSettings
 	void Update(const nlohmann::ordered_json& values);
 	bool operator==(const JointSettings& other) const;
 
-	bool HasAxis() const { return shape == "HingeJoint" || shape == "SliderJoint" || shape == "BallJoint"; }
-	bool HasLimits() const { return HasAxis() || shape == "DistanceJoint"; }
-	bool HasMotor() const { return shape == "HingeJoint" || shape == "SliderJoint"; }
+	bool HasAxis() const;
+	bool HasLimits() const;
+	bool HasMotor() const;
 
 private:
 	void Set(const std::string& name, const nlohmann::ordered_json& value);
@@ -56,7 +56,8 @@ public:
 	// Adds the Transform, the Rigidbody and the joint group when they are missing.
 	static JointSettings& Add(GameObject* object, const std::string& shape);
 
-	std::vector<JointSettings> entries;
+	using Entries = std::vector<JointSettings>;
+	Entries entries;
 
 private:
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;

@@ -1,4 +1,5 @@
 #include "AnimationImport.h"
+#include "Tools/NlohmannUtilities.h"
 #include "GameConfig.h"
 #include "Globals.h"
 #include "ProjectCatalog.h"
@@ -17,26 +18,29 @@ namespace Animation
 		namespace fs = std::filesystem;
 		void Require(bool valid)
 		{
-			if (!valid) throw std::runtime_error("Invalid or unsupported glTF 2.0 data");
+			if (!valid)
+				throw std::runtime_error("Invalid or unsupported glTF 2.0 data");
 		}
 
 		double FrameRate(const Json& item)
 		{
 			// glTF timestamps are seconds. Only use an explicit rate supplied by the exporter.
-			const auto extras = item.find("extras");
-			if (extras == item.end() || !extras->is_object()) return 0;
-			for (const auto* key : {"fps", "frameRate", "framesPerSecond"})
+			const nlohmann::ordered_json::const_iterator extras = item.find("extras");
+			if (extras == item.end() || !extras->is_object())
+				return 0;
+			for (const char* key : {"fps", "frameRate", "framesPerSecond"})
 			{
-				const auto value = extras->find(key);
-				if (value == extras->end() || !value->is_number()) continue;
+				const nlohmann::ordered_json::const_iterator value = extras->find(key);
+				if (value == extras->end() || !value->is_number())
+					continue;
 				const double rate = value->get<double>();
-				if (std::isfinite(rate) && rate > 0) return rate;
+				if (std::isfinite(rate) && rate > 0)
+					return rate;
 			}
 			return 0;
 		}
 
-		template<class T>
-		T Number(std::string_view bytes, size_t offset)
+		template<class T> T Number(std::string_view bytes, size_t offset)
 		{
 			Require(offset <= bytes.size() && sizeof(T) <= bytes.size() - offset);
 			T value;
@@ -67,13 +71,14 @@ namespace Animation
 		{
 			if (!uri.starts_with("data:"))
 			{
-				if (reader) return reader(UnescapeUri(uri), image);
-				auto file = fs::weakly_canonical(directory / Projects::FromUtf8(UnescapeUri(uri)));
-				auto relative = file.lexically_relative(fs::weakly_canonical(directory));
+				if (reader)
+					return reader(UnescapeUri(uri), image);
+				std::filesystem::path file = fs::weakly_canonical(directory / Projects::FromUtf8(UnescapeUri(uri)));
+				std::filesystem::path relative = file.lexically_relative(fs::weakly_canonical(directory));
 				Require(!relative.empty() && *relative.begin() != "..");
 				return GameFiles::Read(file);
 			}
-			auto begin = uri.find(";base64,");
+			size_t begin = uri.find(";base64,");
 			Require(begin != std::string::npos);
 			constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 			std::string result;
@@ -81,7 +86,7 @@ namespace Animation
 			int bits = 0;
 			for (size_t i = begin + 8; i < uri.size() && uri[i] != '='; ++i)
 			{
-				auto digit = alphabet.find(uri[i]);
+				size_t digit = alphabet.find(uri[i]);
 				Require(digit < 64);
 				buffer = (buffer << 6) | uint32_t(digit);
 				bits += 6;
@@ -107,11 +112,16 @@ namespace Animation
 				size_t at = index * stride + component * size;
 				switch (type)
 				{
-					case 5120: return std::max(-1.f, Number<int8_t>(bytes, at) / 127.f);
-					case 5121: return Number<uint8_t>(bytes, at) / (normalized ? 255.f : 1.f);
-					case 5122: return std::max(-1.f, Number<int16_t>(bytes, at) / 32767.f);
-					case 5123: return Number<uint16_t>(bytes, at) / (normalized ? 65535.f : 1.f);
-					case 5125: return float(Number<uint32_t>(bytes, at));
+					case 5120:
+						return std::max(-1.f, Number<int8_t>(bytes, at) / 127.f);
+					case 5121:
+						return Number<uint8_t>(bytes, at) / (normalized ? 255.f : 1.f);
+					case 5122:
+						return std::max(-1.f, Number<int16_t>(bytes, at) / 32767.f);
+					case 5123:
+						return Number<uint16_t>(bytes, at) / (normalized ? 65535.f : 1.f);
+					case 5125:
+						return float(Number<uint32_t>(bytes, at));
 					default:
 					{
 						float value = Number<float>(bytes, at);
@@ -138,22 +148,22 @@ namespace Animation
 
 			std::string_view View(int index) const
 			{
-				auto& view = data.at("bufferViews").at(index);
+				const nlohmann::ordered_json& view = data.at("bufferViews").at(index);
 				std::string_view bytes = buffers.at(view.at("buffer").get<size_t>());
-				auto start = view.value("byteOffset", size_t(0));
-				auto length = view.at("byteLength").get<size_t>();
+				uint64_t start = view.value("byteOffset", size_t(0));
+				uint64_t length = view.at("byteLength").get<size_t>();
 				Require(start <= bytes.size() && length <= bytes.size() - start);
 				return bytes.substr(start, length);
 			}
 
 			Values Access(int index) const
 			{
-				auto& a = data.at("accessors").at(index);
+				const nlohmann::ordered_json& a = data.at("accessors").at(index);
 				int view = a.value("bufferView", -1), type = a.at("componentType");
 				Require((type >= 5120 && type <= 5123) || type == 5125 || type == 5126);
 				size_t size = type < 5122 ? 1 : type < 5125 ? 2 : 4;
 				static const std::map<std::string, size_t> widths = {{"SCALAR", 1}, {"VEC2", 2}, {"VEC3", 3}, {"VEC4", 4}, {"MAT4", 16}};
-				auto width = widths.at(a.at("type").get<std::string>());
+				uint64_t width = widths.at(a.at("type").get<std::string>());
 				size_t count = a.at("count");
 				size_t element = size * width;
 				std::string_view bytes;
@@ -168,7 +178,7 @@ namespace Animation
 				if (a.contains("sparse") || view < 0)
 				{
 					Require(count <= (256u << 20) / element);
-					auto& dense = sparseBuffers[index];
+					std::string& dense = sparseBuffers[index];
 					if (dense.empty())
 					{
 						dense.resize(count * element);
@@ -179,11 +189,11 @@ namespace Animation
 						}
 						if (a.contains("sparse"))
 						{
-							auto& sparse = a.at("sparse");
-							auto& indices = sparse.at("indices");
-							auto& values = sparse.at("values");
-							auto ids = View(indices.at("bufferView")).substr(indices.value("byteOffset", size_t(0)));
-							auto changes = View(values.at("bufferView")).substr(values.value("byteOffset", size_t(0)));
+							const nlohmann::ordered_json& sparse = a.at("sparse");
+							const nlohmann::ordered_json& indices = sparse.at("indices");
+							const nlohmann::ordered_json& values = sparse.at("values");
+							std::string_view ids = View(indices.at("bufferView")).substr(indices.value("byteOffset", size_t(0)));
+							std::string_view changes = View(values.at("bufferView")).substr(values.value("byteOffset", size_t(0)));
 							int format = indices.at("componentType");
 							Require(format == 5121 || format == 5123 || format == 5125);
 							size_t n = sparse.at("count");
@@ -191,8 +201,9 @@ namespace Animation
 							size_t next = 0;
 							for (size_t i = 0; i < n; ++i)
 							{
-								size_t id = format == 5121 ? Number<uint8_t>(ids, i) :
-									format == 5123 ? Number<uint16_t>(ids, i * 2) : Number<uint32_t>(ids, i * 4);
+								size_t id = format == 5121 ? Number<uint8_t>(ids, i)
+									: format == 5123	   ? Number<uint16_t>(ids, i * 2)
+														   : Number<uint32_t>(ids, i * 4);
 								Require(id >= next && id < count);
 								std::memcpy(dense.data() + id * element, changes.data() + i * element, element);
 								next = id + 1;
@@ -209,9 +220,8 @@ namespace Animation
 
 			static bool IsLayerExtension(std::string_view name)
 			{
-				return name == "KHR_materials_clearcoat" || name == "KHR_materials_transmission" ||
-					name == "KHR_materials_volume" || name == "KHR_materials_ior" ||
-					name == "KHR_materials_sheen" || name == "KHR_materials_anisotropy";
+				return name == "KHR_materials_clearcoat" || name == "KHR_materials_transmission" || name == "KHR_materials_volume" ||
+					name == "KHR_materials_ior" || name == "KHR_materials_sheen" || name == "KHR_materials_anisotropy";
 			}
 
 			// Optional material extensions may fall back to the core material. Required ones cannot.
@@ -219,8 +229,8 @@ namespace Animation
 			{
 				for (const std::string name : data.value("extensionsRequired", std::vector<std::string>{}))
 				{
-					if (IsLayerExtension(name) || name == "KHR_materials_unlit" ||
-						name == "KHR_materials_emissive_strength" || name == "KHR_texture_transform" || name == "KHR_lights_punctual")
+					if (IsLayerExtension(name) || name == "KHR_materials_unlit" || name == "KHR_materials_emissive_strength" ||
+						name == "KHR_texture_transform" || name == "KHR_lights_punctual")
 					{
 						continue;
 					}
@@ -241,16 +251,19 @@ namespace Animation
 						unsigned size = Number<unsigned>(bytes, pos), tag = Number<unsigned>(bytes, pos + 4);
 						pos += 8;
 						Require(size <= bytes.size() - pos);
-						auto chunk = std::string_view(bytes).substr(pos, size);
-						if (tag == 0x4e4f534a) data = Json::parse(chunk);
-						if (tag == 0x004e4942) bin = chunk;
+						std::string_view chunk = std::string_view(bytes).substr(pos, size);
+						if (tag == 0x4e4f534a)
+							data = Json::parse(chunk);
+						if (tag == 0x004e4942)
+							bin = chunk;
 						pos += size;
 					}
 				}
-				else data = Json::parse(bytes);
+				else
+					data = Json::parse(bytes);
 				Require(data.at("asset").at("version") == "2.0");
 				CheckExtensions();
-				for (auto& b : data.at("buffers"))
+				for (nlohmann::ordered_json& b : data.at("buffers"))
 				{
 					buffers.push_back(b.contains("uri") ? ReadData(directory, b.at("uri"), reader) : std::move(bin));
 					Require(buffers.back().size() >= b.at("byteLength").get<size_t>());
@@ -260,22 +273,28 @@ namespace Animation
 			void AddNode(Rig& rig, int index, int parent, int depth)
 			{
 				Require(depth < 512 && nodes.at(index) < 0);
-				auto& source = data.at("nodes").at(index);
+				nlohmann::ordered_json& source = data.at("nodes").at(index);
 				Pose p;
-				auto vector = [](const Json& v) { return float3(v.at(0), v.at(1), v.at(2)); };
+				auto vector = [](const Json& v)
+				{
+					return float3(v.at(0), v.at(1), v.at(2));
+				};
 				if (source.contains("matrix"))
 				{
 					float4x4 matrix;
-					for (int i = 0; i < 16; ++i) matrix[i % 4][i / 4] = source.at("matrix").at(i);
+					for (int i = 0; i < 16; ++i)
+						matrix[i % 4][i / 4] = source.at("matrix").at(i);
 					matrix.Decompose(p.position, p.rotation, p.scale);
 				}
 				else
 				{
-					if (source.contains("translation")) p.position = vector(source.at("translation"));
-					if (source.contains("scale")) p.scale = vector(source.at("scale"));
+					if (source.contains("translation"))
+						p.position = vector(source.at("translation"));
+					if (source.contains("scale"))
+						p.scale = vector(source.at("scale"));
 					if (source.contains("rotation"))
 					{
-						auto& q = source.at("rotation");
+						nlohmann::ordered_json& q = source.at("rotation");
 						p.rotation = Quat(q.at(0), q.at(1), q.at(2), q.at(3));
 						Require(p.rotation.IsFinite() && p.rotation.LengthSq() > 1e-10f);
 						p.rotation = p.rotation.Normalized();
@@ -284,30 +303,34 @@ namespace Animation
 				int bone = int(rig.bones.size());
 				nodes[index] = bone;
 				rig.bones.push_back({source.value("name", "Node" + std::to_string(index)), parent, p});
-				for (int child : source.value("children", std::vector<int>{})) AddNode(rig, child, bone, depth + 1);
+				for (int child : source.value("children", std::vector<int>{}))
+					AddNode(rig, child, bone, depth + 1);
 			}
 
 			void Bind(Skin& skin, const Json& source, const Json& attributes)
 			{
-				auto& joints = source.at("joints");
-				for (int index : joints) skin.joints.push_back({nodes.at(index)});
+				const nlohmann::ordered_json& joints = source.at("joints");
+				for (int index : joints)
+					skin.joints.push_back({nodes.at(index)});
 				if (source.contains("inverseBindMatrices"))
 				{
-					auto matrices = Access(source.at("inverseBindMatrices"));
+					Animation::Values matrices = Access(source.at("inverseBindMatrices"));
 					for (size_t i = 0; i < joints.size(); ++i)
 					{
-						for (int j = 0; j < 16; ++j) skin.joints[i].inverseBind[j % 4][j / 4] = matrices.Get(i, j);
+						for (int j = 0; j < 16; ++j)
+							skin.joints[i].inverseBind[j % 4][j / 4] = matrices.Get(i, j);
 					}
 				}
 				for (int group = 0; group < 2; ++group)
 				{
-					auto suffix = std::to_string(group);
-					if (!attributes.contains("JOINTS_" + suffix)) break;
-					auto ids = Access(attributes.at("JOINTS_" + suffix));
-					auto weights = Access(attributes.at("WEIGHTS_" + suffix));
+					std::string suffix = std::to_string(group);
+					if (!attributes.contains("JOINTS_" + suffix))
+						break;
+					Animation::Values ids = Access(attributes.at("JOINTS_" + suffix));
+					Animation::Values weights = Access(attributes.at("WEIGHTS_" + suffix));
 					Require(ids.type == 5121 || ids.type == 5123);
-					Require(ids.width == 4 && weights.width == 4 && ids.count == skin.influences.size() &&
-						weights.count == skin.influences.size());
+					Require(
+						ids.width == 4 && weights.width == 4 && ids.count == skin.influences.size() && weights.count == skin.influences.size());
 					for (size_t i = 0; i < skin.influences.size(); ++i)
 					{
 						for (int j = 0; j < 4; ++j)
@@ -318,7 +341,8 @@ namespace Animation
 						}
 					}
 				}
-				for (auto& influence : skin.influences) influence.Normalize();
+				for (Animation::Influence& influence : skin.influences)
+					influence.Normalize();
 			}
 
 			static std::string Target(const Json& mesh, size_t index)
@@ -330,63 +354,76 @@ namespace Animation
 
 			void ReadMap(Model& model, Surface& surface, const Json& info, const std::string& slot)
 			{
-				const auto& texture = data.at("textures").at(info.at("index").get<size_t>());
+				const nlohmann::ordered_json& texture = data.at("textures").at(info.at("index").get<size_t>());
 				if (!texture.contains("source"))
 				{
 					// An extension supplies the image, such as WebP or KTX2. Import the rest of the model.
-					if (!reader) LOG(LOG_TYPE::ATTENTION, "%s uses an unsupported image format. Assign a texture in the material.", slot.c_str());
+					if (!reader)
+						LOG(LOG_TYPE::ATTENTION, "%s uses an unsupported image format. Assign a texture in the material.", slot.c_str());
 					return;
 				}
-				auto& map = surface.maps[slot];
-				if (slot != "albedo") surface.pbr = true;
+				Animation::SurfaceMap& map = surface.maps[slot];
+				if (slot != "albedo")
+					surface.pbr = true;
 				map.image = texture.at("source");
 				Require(map.image >= 0);
 				if (!model.images.contains(map.image))
 				{
-					const auto& image = data.at("images").at(map.image);
-					auto bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView"))) :
-						ReadData(directory, image.at("uri"), reader, map.image);
+					const nlohmann::ordered_json& image = data.at("images").at(map.image);
+					std::string bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView")))
+																	 : ReadData(directory, image.at("uri"), reader, map.image);
 					Require(reader || bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
 					model.images.emplace(map.image, std::move(bytes));
 				}
 				map.uv = info.value("texCoord", 0);
 				if (info.contains("extensions") && info.at("extensions").contains("KHR_texture_transform"))
 				{
-					const auto& transform = info.at("extensions").at("KHR_texture_transform");
+					const nlohmann::ordered_json& transform = info.at("extensions").at("KHR_texture_transform");
 					map.uv = transform.value("texCoord", map.uv);
-					auto offset = transform.value("offset", std::array<float, 2>{0, 0});
-					auto scale = transform.value("scale", std::array<float, 2>{1, 1});
+					std::array<float, 2> offset = transform.value("offset", std::array<float, 2>{0, 0});
+					std::array<float, 2> scale = transform.value("scale", std::array<float, 2>{1, 1});
 					const float angle = transform.value("rotation", 0.f);
 					// Convert the whole transform from glTF's top-left UV convention.
 					map.rotation = -angle;
-					map.transform = float4(scale[0], scale[1], offset[0] - sinf(angle) * scale[1],
-						1 - offset[1] - cosf(angle) * scale[1]);
+					map.transform = float4(scale[0], scale[1], offset[0] - sinf(angle) * scale[1], 1 - offset[1] - cosf(angle) * scale[1]);
 					Require(map.transform.IsFinite());
 					surface.pbr = true;
 				}
-				if (map.uv > 1 || map.uv < 0) throw std::runtime_error(slot + " requires an unsupported UV set");
-				if (map.uv == 1) surface.pbr = true;
+				if (map.uv > 1 || map.uv < 0)
+					throw std::runtime_error(slot + " requires an unsupported UV set");
+				if (map.uv == 1)
+					surface.pbr = true;
 				if (texture.contains("sampler"))
 				{
-					const auto& sampler = data.at("samplers").at(texture.at("sampler").get<size_t>());
+					const nlohmann::ordered_json& sampler = data.at("samplers").at(texture.at("sampler").get<size_t>());
 					const int filter = sampler.value("minFilter", 9987);
 					map.mipmaps = filter != 9728 && filter != 9729;
 					map.nearest = sampler.value("magFilter", 9729) == 9728;
 					auto wrap = [](int mode)
 					{
-						if (mode == 33071) return TextureWrap::Clamp;
-						if (mode == 33648) return TextureWrap::Mirror;
+						if (mode == 33071)
+							return TextureWrap::Clamp;
+						if (mode == 33648)
+							return TextureWrap::Mirror;
 						return TextureWrap::Repeat;
 					};
 					map.sampling.wrapU = wrap(sampler.value("wrapS", 10497));
 					map.sampling.wrapV = wrap(sampler.value("wrapT", 10497));
 					switch (filter)
 					{
-					case 9728:
-					case 9984: map.sampling.minFilter = MinFilter::PointMipPoint; break;
-					case 9985: map.sampling.minFilter = MinFilter::LinearMipPoint; break;
-					case 9986: map.sampling.minFilter = MinFilter::PointMipLinear; break;
-					default: map.sampling.minFilter = MinFilter::LinearMipLinear; break;
+						case 9728:
+						case 9984:
+							map.sampling.minFilter = MinFilter::PointMipPoint;
+							break;
+						case 9985:
+							map.sampling.minFilter = MinFilter::LinearMipPoint;
+							break;
+						case 9986:
+							map.sampling.minFilter = MinFilter::PointMipLinear;
+							break;
+						default:
+							map.sampling.minFilter = MinFilter::LinearMipLinear;
+							break;
 					}
 				}
 			}
@@ -395,7 +432,8 @@ namespace Animation
 			{
 				auto map = [&](const char* key, const char* slot)
 				{
-					if (value.contains(key)) ReadMap(model, surface, value.at(key), slot);
+					if (value.contains(key))
+						ReadMap(model, surface, value.at(key), slot);
 				};
 				auto factor = [&](const char* key)
 				{
@@ -405,12 +443,14 @@ namespace Animation
 				};
 				auto tint = [&](const char* key, float fallback)
 				{
-					const auto rgb = value.value(key, std::array<float, 3>{fallback, fallback, fallback});
-					for (float channel : rgb) Require(channel >= 0 && channel <= 1);
+					const std::array<float, 3> rgb = value.value(key, std::array<float, 3>{fallback, fallback, fallback});
+					for (float channel : rgb)
+						Require(channel >= 0 && channel <= 1);
 					return float3(rgb[0], rgb[1], rgb[2]);
 				};
-				if (!surface.layers) surface.layers.emplace();
-				auto& layer = *surface.layers;
+				if (!surface.layers)
+					surface.layers.emplace();
+				Animation::SurfaceLayers& layer = *surface.layers;
 				surface.pbr = true;
 				if (name == "KHR_materials_clearcoat")
 				{
@@ -466,12 +506,13 @@ namespace Animation
 
 			void ReadSurface(Model& model, int index)
 			{
-				if (model.materials.contains(index)) return;
-				auto& surface = model.materials[index];
-				const auto& source = data.at("materials").at(index);
+				if (model.materials.contains(index))
+					return;
+				Animation::Surface& surface = model.materials[index];
+				const nlohmann::ordered_json& source = data.at("materials").at(index);
 				surface.name = source.value("name", "");
 				surface.doubleSided = source.value("doubleSided", false);
-				auto alpha = source.value("alphaMode", "OPAQUE");
+				std::string alpha = source.value("alphaMode", "OPAQUE");
 				Require(alpha == "OPAQUE" || alpha == "MASK" || alpha == "BLEND");
 				surface.blend = alpha == "BLEND";
 				if (alpha == "MASK")
@@ -481,13 +522,15 @@ namespace Animation
 				}
 				if (source.contains("pbrMetallicRoughness"))
 				{
-					const auto& pbr = source.at("pbrMetallicRoughness");
-					auto color = pbr.value("baseColorFactor", std::array<float, 4>{1, 1, 1, 1});
+					const nlohmann::ordered_json& pbr = source.at("pbrMetallicRoughness");
+					std::array<float, 4> color = pbr.value("baseColorFactor", std::array<float, 4>{1, 1, 1, 1});
 					surface.color = float4(color[0], color[1], color[2], color[3]);
 					surface.metallic = pbr.value("metallicFactor", 1.f);
 					surface.roughness = pbr.value("roughnessFactor", 1.f);
-					if (pbr.contains("metallicFactor") || pbr.contains("roughnessFactor")) surface.pbr = true;
-					if (pbr.contains("baseColorTexture")) ReadMap(model, surface, pbr.at("baseColorTexture"), "albedo");
+					if (pbr.contains("metallicFactor") || pbr.contains("roughnessFactor"))
+						surface.pbr = true;
+					if (pbr.contains("baseColorTexture"))
+						ReadMap(model, surface, pbr.at("baseColorTexture"), "albedo");
 					if (pbr.contains("metallicRoughnessTexture"))
 					{
 						ReadMap(model, surface, pbr.at("metallicRoughnessTexture"), "metallicRoughness");
@@ -495,28 +538,32 @@ namespace Animation
 				}
 				if (source.contains("normalTexture"))
 				{
-					const auto& normal = source.at("normalTexture");
+					const nlohmann::ordered_json& normal = source.at("normalTexture");
 					ReadMap(model, surface, normal, "normalMap");
 					surface.normalScale = normal.value("scale", 1.f);
 				}
 				if (source.contains("occlusionTexture"))
 				{
-					const auto& occlusion = source.at("occlusionTexture");
+					const nlohmann::ordered_json& occlusion = source.at("occlusionTexture");
 					ReadMap(model, surface, occlusion, "occlusionMap");
 					surface.occlusionStrength = occlusion.value("strength", 1.f);
 				}
 				if (source.contains("emissiveFactor") || source.contains("emissiveTexture"))
 				{
-					auto emission = source.value("emissiveFactor", std::array<float, 3>{0, 0, 0});
+					std::array<float, 3> emission = source.value("emissiveFactor", std::array<float, 3>{0, 0, 0});
 					surface.emission = float4(emission[0], emission[1], emission[2], 1);
 					surface.pbr = true;
-					if (source.contains("emissiveTexture")) ReadMap(model, surface, source.at("emissiveTexture"), "emissionMap");
+					if (source.contains("emissiveTexture"))
+						ReadMap(model, surface, source.at("emissiveTexture"), "emissionMap");
 				}
 				if (source.contains("extensions"))
 				{
-					for (const auto& [name, value] : source.at("extensions").items())
+					for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : source.at("extensions").items())
 					{
-						if (name == "KHR_materials_unlit") surface.unlit = true;
+						const std::string& name = nameEntry.key();
+						const nlohmann::ordered_json& value = nameEntry.value();
+						if (name == "KHR_materials_unlit")
+							surface.unlit = true;
 						else if (name == "KHR_materials_emissive_strength")
 						{
 							surface.emission *= value.value("emissiveStrength", 1.f);
@@ -526,44 +573,47 @@ namespace Animation
 						{
 							ReadLayer(model, surface, name, value);
 						}
-						else if (!reader) LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
+						else if (!reader)
+							LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
 					}
 				}
-				if (surface.unlit) surface.pbr = false;
-				Require(surface.color.IsFinite() && surface.emission.IsFinite() && surface.cutoff >= 0 &&
-					surface.metallic >= 0 && surface.metallic <= 1 && surface.roughness >= 0 && surface.roughness <= 1 &&
-					std::isfinite(surface.normalScale) && surface.occlusionStrength >= 0 && surface.occlusionStrength <= 1);
+				if (surface.unlit)
+					surface.pbr = false;
+				Require(surface.color.IsFinite() && surface.emission.IsFinite() && surface.cutoff >= 0 && surface.metallic >= 0 &&
+					surface.metallic <= 1 && surface.roughness >= 0 && surface.roughness <= 1 && std::isfinite(surface.normalScale) &&
+					surface.occlusionStrength >= 0 && surface.occlusionStrength <= 1);
 			}
 
 			void Mesh(Model& result, int index)
 			{
-				auto& node = data.at("nodes").at(index);
-				auto& src = data.at("meshes").at(node.at("mesh").get<size_t>());
-				for (auto& primitive : src.at("primitives"))
+				nlohmann::ordered_json& node = data.at("nodes").at(index);
+				nlohmann::ordered_json& src = data.at("meshes").at(node.at("mesh").get<size_t>());
+				for (nlohmann::ordered_json& primitive : src.at("primitives"))
 				{
 					Require(primitive.value("mode", 4) == 4);
-					auto& part = result.parts.emplace_back();
+					Animation::Part& part = result.parts.emplace_back();
 					part.name = src.value("name", result.rig.bones[nodes.at(index)].name);
 					bool tangentUV1 = false;
 					if (primitive.contains("material"))
 					{
 						part.sourceMaterial = primitive.at("material");
 						ReadSurface(result, part.sourceMaterial);
-						const auto& maps = result.materials.at(part.sourceMaterial).maps;
+						const std::map<std::string, Animation::SurfaceMap>& maps = result.materials.at(part.sourceMaterial).maps;
 						for (const char* slot : {"normalMap", "coatNormalMap", "anisotropyMap"})
 						{
-							if (!maps.contains(slot)) continue;
+							if (!maps.contains(slot))
+								continue;
 							tangentUV1 = maps.at(slot).uv == 1;
 							break;
 						}
 					}
-					auto& mesh = part.mesh;
-					auto& attrs = primitive.at("attributes");
-					auto points = Access(attrs.at("POSITION"));
+					Meshe& mesh = part.mesh;
+					nlohmann::ordered_json& attrs = primitive.at("attributes");
+					Animation::Values points = Access(attrs.at("POSITION"));
 					Require(points.width == 3 && points.count <= UINT32_MAX);
 					auto attribute = [&](const std::string& name, size_t width)
 					{
-						auto values = Access(attrs.at(name));
+						Animation::Values values = Access(attrs.at(name));
 						if (values.count != points.count || values.width != width)
 							throw std::runtime_error(part.name + " has mismatched " + name + " data");
 						return values;
@@ -573,31 +623,32 @@ namespace Animation
 						mesh.vertices[i] = Vertex(points.Vector(i), float3::zero, float2(0, 0));
 					if (attrs.contains("NORMAL"))
 					{
-						auto normals = attribute("NORMAL", 3);
-						for (size_t i = 0; i < points.count; ++i) mesh.vertices[i].normal = normals.Vector(i);
+						Animation::Values normals = attribute("NORMAL", 3);
+						for (size_t i = 0; i < points.count; ++i)
+							mesh.vertices[i].normal = normals.Vector(i);
 					}
 					if (attrs.contains("TEXCOORD_0"))
 					{
-						auto tex = attribute("TEXCOORD_0", 2);
+						Animation::Values tex = attribute("TEXCOORD_0", 2);
 						for (size_t i = 0; i < points.count; ++i)
 							mesh.vertices[i].texCoords = float2(tex.Get(i), 1 - tex.Get(i, 1));
 					}
 					if (attrs.contains("TEXCOORD_1"))
 					{
-						auto tex = attribute("TEXCOORD_1", 2);
+						Animation::Values tex = attribute("TEXCOORD_1", 2);
 						for (size_t i = 0; i < points.count; ++i)
 							mesh.vertices[i].uv1 = float2(tex.Get(i), 1 - tex.Get(i, 1));
 					}
 					if (attrs.contains("COLOR_0"))
 					{
-						auto colors = Access(attrs.at("COLOR_0"));
+						Animation::Values colors = Access(attrs.at("COLOR_0"));
 						Require(colors.count == points.count && (colors.width == 3 || colors.width == 4));
 						for (size_t i = 0; i < points.count; ++i)
 							mesh.vertices[i].color = float4(colors.Vector(i), colors.width == 4 ? colors.Get(i, 3) : 1.f);
 					}
 					if (attrs.contains("TANGENT"))
 					{
-						auto tangents = attribute("TANGENT", 4);
+						Animation::Values tangents = attribute("TANGENT", 4);
 						for (size_t i = 0; i < points.count; ++i)
 						{
 							float sign = tangents.Get(i, 3);
@@ -607,7 +658,7 @@ namespace Animation
 					}
 					if (primitive.contains("indices"))
 					{
-						auto indices = Access(primitive.at("indices"));
+						Animation::Values indices = Access(primitive.at("indices"));
 						Require(indices.type == 5121 || indices.type == 5123 || indices.type == 5125);
 						for (size_t i = 0; i < indices.count; ++i)
 						{
@@ -616,51 +667,61 @@ namespace Animation
 							mesh.indices.push_back(v);
 						}
 					}
-					else for (size_t i = 0; i < points.count; ++i) mesh.indices.push_back(uint32_t(i));
+					else
+						for (size_t i = 0; i < points.count; ++i)
+							mesh.indices.push_back(uint32_t(i));
 					Require(!mesh.indices.empty() && mesh.indices.size() % 3 == 0);
 					if (!attrs.contains("NORMAL"))
 					{
 						for (size_t i = 0; i < mesh.indices.size(); i += 3)
 						{
-							auto& a = mesh.vertices[mesh.indices[i]];
-							auto& b = mesh.vertices[mesh.indices[i + 1]];
-							auto& c = mesh.vertices[mesh.indices[i + 2]];
-							auto normal = (b.position - a.position).Cross(c.position - a.position);
+							Vertex& a = mesh.vertices[mesh.indices[i]];
+							Vertex& b = mesh.vertices[mesh.indices[i + 1]];
+							Vertex& c = mesh.vertices[mesh.indices[i + 2]];
+							float3 normal = (b.position - a.position).Cross(c.position - a.position);
 							a.normal += normal;
 							b.normal += normal;
 							c.normal += normal;
 						}
-						for (auto& vertex : mesh.vertices)
+						for (Vertex& vertex : mesh.vertices)
 						{
-							if (vertex.normal.LengthSq() > 1e-12f) vertex.normal.Normalize();
+							if (vertex.normal.LengthSq() > 1e-12f)
+								vertex.normal.Normalize();
 						}
 					}
 					mesh.numFaces = unsigned(mesh.indices.size() / 3);
 					mesh.localAABB.SetNegativeInfinity();
-					for (auto& v : mesh.vertices) mesh.localAABB.Enclose(v.position);
-					auto& skin = result.rig.skins.emplace_back();
+					for (Vertex& v : mesh.vertices)
+						mesh.localAABB.Enclose(v.position);
+					Animation::Skin& skin = result.rig.skins.emplace_back();
 					skin.node = nodes.at(index);
 					skin.influences.resize(points.count);
-					if (node.contains("skin")) Bind(skin, data.at("skins").at(node.at("skin").get<size_t>()), attrs);
+					if (node.contains("skin"))
+						Bind(skin, data.at("skins").at(node.at("skin").get<size_t>()), attrs);
 					if (primitive.contains("targets"))
 					{
 						size_t shape = 0;
-						for (auto& target : primitive.at("targets"))
+						for (nlohmann::ordered_json& target : primitive.at("targets"))
 						{
-							auto& deltas = skin.shapes[Target(src, shape++)];
+							std::vector<Animation::Delta>& deltas = skin.shapes[Target(src, shape++)];
 							for (std::string key : {"POSITION", "NORMAL", "TANGENT"})
 							{
-								if (!target.contains(key)) continue;
-								auto delta = Access(target.at(key));
+								if (!target.contains(key))
+									continue;
+								Animation::Values delta = Access(target.at(key));
 								Require(delta.count == points.count && delta.width == 3);
 								for (size_t i = 0; i < points.count; ++i)
 								{
 									float3 v = delta.Vector(i);
-									if (v.LengthSq() == 0) continue;
+									if (v.LengthSq() == 0)
+										continue;
 									Delta d{uint32_t(i), float3::zero, float3::zero};
-									if (key == "POSITION") d.position = v;
-									else if (key == "NORMAL") d.normal = v;
-									else d.tangent = v;
+									if (key == "POSITION")
+										d.position = v;
+									else if (key == "NORMAL")
+										d.normal = v;
+									else
+										d.tangent = v;
 									deltas.push_back(d);
 								}
 							}
@@ -673,35 +734,41 @@ namespace Animation
 
 			void Animate(Rig& rig, const Json& animation)
 			{
-				auto base = animation.value("name", "");
-				if (base.empty()) base = "Clip" + std::to_string(rig.clips.size() + 1);
-				auto name = base;
-				for (int i = 2; rig.Find(name); ++i) name = base + "." + std::to_string(i);
-				auto& clip = rig.clips.emplace_back();
+				std::string base = animation.value("name", "");
+				if (base.empty())
+					base = "Clip" + std::to_string(rig.clips.size() + 1);
+				std::string name = base;
+				for (int i = 2; rig.Find(name); ++i)
+					name = base + "." + std::to_string(i);
+				Animation::Clip& clip = rig.clips.emplace_back();
 				clip.name = name;
 				clip.framesPerSecond = FrameRate(animation);
-				if (!clip.framesPerSecond) clip.framesPerSecond = FrameRate(data.at("asset"));
-				if (!clip.framesPerSecond) clip.framesPerSecond = FrameRate(data);
+				if (!clip.framesPerSecond)
+					clip.framesPerSecond = FrameRate(data.at("asset"));
+				if (!clip.framesPerSecond)
+					clip.framesPerSecond = FrameRate(data);
 				std::map<int, size_t> tracks;
 				std::set<std::pair<int, std::string>> channels;
-				for (auto& channel : animation.at("channels"))
+				for (const nlohmann::ordered_json& channel : animation.at("channels"))
 				{
-					auto& target = channel.at("target");
+					const nlohmann::ordered_json& target = channel.at("target");
 					// Extensions animate other properties and leave out the node.
-					if (!target.contains("node")) continue;
+					if (!target.contains("node"))
+						continue;
 					int node = target.at("node");
 					std::map<std::string, std::vector<Key<float>>> shapes;
-					auto& sampler = animation.at("samplers").at(channel.at("sampler").get<size_t>());
-					auto times = Access(sampler.at("input")), output = Access(sampler.at("output"));
-					auto interpolation = sampler.value("interpolation", "LINEAR");
+					const nlohmann::ordered_json& sampler = animation.at("samplers").at(channel.at("sampler").get<size_t>());
+					Animation::Values times = Access(sampler.at("input")), output = Access(sampler.at("output"));
+					std::string interpolation = sampler.value("interpolation", "LINEAR");
 					bool cubic = interpolation == "CUBICSPLINE";
 					Require(cubic || interpolation == "LINEAR" || interpolation == "STEP");
 					size_t factor = cubic ? 3 : 1;
-					auto field = target.at("path").get<std::string>();
+					std::string field = target.at("path").get<std::string>();
 					Require(channels.emplace(node, field).second);
 					Require(times.width == 1 && times.type == 5126);
 					Require(output.count % (times.count * factor) == 0);
-					if (field == "weights") Require(output.width == 1);
+					if (field == "weights")
+						Require(output.width == 1);
 					else
 					{
 						Require(field == "rotation" || field == "translation" || field == "scale");
@@ -712,7 +779,7 @@ namespace Animation
 						tracks[node] = clip.tracks.size();
 						clip.tracks.emplace_back().bone = nodes.at(node);
 					}
-					auto& t = clip.tracks.at(tracks.at(node));
+					Animation::Track& t = clip.tracks.at(tracks.at(node));
 					for (size_t i = 0; i < times.count; ++i)
 					{
 						float time = times.Get(i);
@@ -721,9 +788,11 @@ namespace Animation
 						size_t v = i * factor + (cubic ? 1 : 0);
 						auto add = [&]<class T>(std::vector<Key<T>>& keys, T value, size_t count = 1, size_t shape = 0)
 						{
-							auto& key = keys.emplace_back(Key<T>{time, value});
-							if (interpolation == "STEP") key.mode = Key<T>::Mode::Step;
-							if (!cubic) return;
+							Key<T>& key = keys.emplace_back(Key<T>{time, value});
+							if (interpolation == "STEP")
+								key.mode = Key<T>::Mode::Step;
+							if (!cubic)
+								return;
 							key.mode = Key<T>::Mode::Curve;
 							Require(output.width <= 4);
 							for (size_t axis = 0; axis < output.width; ++axis)
@@ -732,17 +801,19 @@ namespace Animation
 								key.out[axis] = output.Get((v + 1) * count + shape, axis);
 							}
 						};
-						if (field == "translation") add(t.positions, output.Vector(v));
-						else if (field == "scale") add(t.scales, output.Vector(v));
+						if (field == "translation")
+							add(t.positions, output.Vector(v));
+						else if (field == "scale")
+							add(t.scales, output.Vector(v));
 						else if (field == "rotation")
 						{
-							auto q = Quat(output.Get(v), output.Get(v, 1), output.Get(v, 2), output.Get(v, 3));
+							Quat q = Quat(output.Get(v), output.Get(v, 1), output.Get(v, 2), output.Get(v, 3));
 							Require(q.LengthSq() > 1e-10f);
 							add(t.rotations, q.Normalized());
 						}
 						else if (field == "weights")
 						{
-							auto& mesh = data.at("meshes").at(data.at("nodes").at(node).at("mesh").get<size_t>());
+							nlohmann::ordered_json& mesh = data.at("meshes").at(data.at("nodes").at(node).at("mesh").get<size_t>());
 							size_t count = output.count / (times.count * factor);
 							for (size_t j = 0; j < count; ++j)
 								add(shapes[Target(mesh, j)], output.Get(v * count + j), count, j);
@@ -761,44 +832,52 @@ namespace Animation
 		document.reader = reader;
 		document.Load(path);
 		Model model;
-		auto& nodes = document.data.at("nodes");
+		nlohmann::ordered_json& nodes = document.data.at("nodes");
 		document.nodes.assign(nodes.size(), -1);
 		std::vector<bool> child(nodes.size());
-		for (auto& node : nodes)
+		for (nlohmann::ordered_json& node : nodes)
 		{
-			for (int i : node.value("children", std::vector<int>{})) child.at(i) = true;
+			for (int i : node.value("children", std::vector<int>{}))
+				child.at(i) = true;
 		}
 		for (int i = 0; i < int(nodes.size()); ++i)
 		{
-			if (!child[i]) document.AddNode(model.rig, i, -1, 0);
+			if (!child[i])
+				document.AddNode(model.rig, i, -1, 0);
 		}
 		Require(model.rig.bones.size() == nodes.size());
 		for (int i = 0; i < int(nodes.size()); ++i)
 		{
-			if (nodes.at(i).contains("mesh")) document.Mesh(model, i);
+			if (nodes.at(i).contains("mesh"))
+				document.Mesh(model, i);
 		}
 		if (document.data.contains("animations"))
 		{
-			for (auto& animation : document.data.at("animations")) document.Animate(model.rig, animation);
+			for (nlohmann::ordered_json& animation : document.data.at("animations"))
+				document.Animate(model.rig, animation);
 		}
 		std::set<int> joints;
-		for (auto& skin : model.rig.skins)
+		for (Animation::Skin& skin : model.rig.skins)
 		{
-			for (auto& joint : skin.joints) joints.insert(joint.bone);
+			for (Animation::Joint& joint : skin.joints)
+				joints.insert(joint.bone);
 		}
 		std::set<std::string> unique;
 		for (bool joint : {true, false})
 		{
 			for (int i = 0; i < int(model.rig.bones.size()); ++i)
 			{
-				if (joints.contains(i) != joint) continue;
-				auto& name = model.rig.bones[i].name;
-				auto base = name;
-				for (int j = 2; !unique.insert(name).second; ++j) name = base + "." + std::to_string(j);
+				if (joints.contains(i) != joint)
+					continue;
+				std::string& name = model.rig.bones[i].name;
+				std::string base = name;
+				for (int j = 2; !unique.insert(name).second; ++j)
+					name = base + "." + std::to_string(j);
 			}
 		}
 		MirrorX(model.rig);
-		for (Part& part : model.parts) MirrorX(part.mesh);
+		for (Part& part : model.parts)
+			MirrorX(part.mesh);
 		return model;
 	}
 }

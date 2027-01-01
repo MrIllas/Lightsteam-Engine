@@ -25,11 +25,8 @@ namespace AssetVault
 				transform[0][0] = -1;
 				transform[2][3] = -camera->distance;
 				const float4x4 projection(
-					camera->focal * height / width, 0, 0, 0,
-					0, camera->focal, 0, 0,
-					0, 0, scale, scale * camera->nearPlane,
-					0, 0, -1, 0);
-				const auto combined = projection * transform;
+					camera->focal * height / width, 0, 0, 0, 0, camera->focal, 0, 0, 0, 0, scale, scale * camera->nearPlane, 0, 0, -1, 0);
+				const float4x4 combined = projection * transform;
 				std::memcpy(view.view, transform.Transposed().ptr(), sizeof view.view);
 				std::memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
 				std::memcpy(view.viewProjection, combined.Transposed().ptr(), sizeof view.viewProjection);
@@ -37,7 +34,8 @@ namespace AssetVault
 			}
 			else
 			{
-				for (int i = 0; i < 16; i += 5) view.view[i] = 1;
+				for (int i = 0; i < 16; i += 5)
+					view.view[i] = 1;
 				view.view[0] = -1;
 				view.projection[0] = 1.26f;
 				view.projection[5] = 1.26f;
@@ -67,7 +65,7 @@ namespace AssetVault
 
 		Graphics::ObjectData PreviewObject(float yaw, float pitch, float3 center, float span, const ViewportCamera* camera)
 		{
-			auto rotation = float4x4::identity;
+			float4x4 rotation = float4x4::identity;
 			if (camera)
 			{
 				// The view matrix reflects X. Keep the object's rotation proper.
@@ -106,12 +104,13 @@ namespace AssetVault
 			size_t stride = size_t(image.width) * 4;
 			for (int y = 0; y < image.height; ++y)
 			{
-				const auto* row = image.rgba.data() + (image.height - y - 1) * stride;
+				const unsigned char* row = image.rgba.data() + (image.height - y - 1) * stride;
 				std::copy_n(row, stride, pixels.data() + y * stride);
 			}
 			if (opaque)
 			{
-				for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
+				for (size_t i = 3; i < pixels.size(); i += 4)
+					pixels[i] = 255;
 			}
 			return Graphics::CreateTexture(image.width, image.height, pixels.data(), map.nearest, map.mipmaps, linear);
 		}
@@ -124,11 +123,16 @@ namespace AssetVault
 
 	void VaultModelGPU::Clear()
 	{
-		for (auto& [key, texture] : textures) Graphics::Destroy(texture.handle);
-		textures.clear();
-		for (auto& slot : meshes)
+		for (std::pair<const std::pair<int, std::string>, AssetVault::VaultModelGPU::Texture>& keyEntry : textures)
 		{
-			for (auto mesh : slot) Graphics::Destroy(mesh);
+			AssetVault::VaultModelGPU::Texture& texture = keyEntry.second;
+			Graphics::Destroy(texture.handle);
+		}
+		textures.clear();
+		for (std::vector<unsigned int>& slot : meshes)
+		{
+			for (unsigned int mesh : slot)
+				Graphics::Destroy(mesh);
 			slot.clear();
 		}
 		Graphics::Destroy(target);
@@ -140,18 +144,21 @@ namespace AssetVault
 	MaterialDraw VaultModelGPU::Bind(const VaultModel& asset, int id)
 	{
 		static const Animation::Surface fallback;
-		const auto& surface = asset.model.materials.contains(id) ? asset.model.materials.at(id) : fallback;
+		const Animation::Surface& surface = asset.model.materials.contains(id) ? asset.model.materials.at(id) : fallback;
 		Material material("Vault", surface.unlit ? Shader::unlit : Shader::pbr);
 		MeshImporter::SetSurface(material, surface);
 		std::map<std::string, Graphics::TextureBinding> bindings;
 		if (asset.showTextures && asset.textures.contains(id))
 		{
-			for (const auto& [slot, item] : asset.textures.at(id))
+			for (const std::pair<const std::string, AssetVault::ModelMap>& slotEntry : asset.textures.at(id))
 			{
-				if (!item.enabled || !item.picture || !surface.maps.contains(slot) || !material.Has(slot)) continue;
-				const auto& map = surface.maps.at(slot);
+				const std::string& slot = slotEntry.first;
+				const AssetVault::ModelMap& item = slotEntry.second;
+				if (!item.enabled || !item.picture || !surface.maps.contains(slot) || !material.Has(slot))
+					continue;
+				const Animation::SurfaceMap& map = surface.maps.at(slot);
 				const bool linear = slot != "albedo" && slot != "emissionMap";
-				auto& cached = textures[{id, slot}];
+				AssetVault::VaultModelGPU::Texture& cached = textures[{id, slot}];
 				if (cached.picture.lock() != item.picture)
 				{
 					Graphics::Destroy(cached.handle);
@@ -167,13 +174,15 @@ namespace AssetVault
 		return material.PreparePass(ShaderPass::Forward, {}, nullptr, &bindings);
 	}
 
-	Graphics::Handle VaultModelGPU::Render(const VaultModel& asset, const std::vector<std::vector<Vertex>>& posed,
-		int size, float yaw, float pitch, float3 center, float span, const ViewportCamera* camera)
+	Graphics::Handle VaultModelGPU::Render(const VaultModel& asset, const std::vector<std::vector<Vertex>>& posed, int size, float yaw,
+		float pitch, float3 center, float span, const ViewportCamera* camera)
 	{
 		const int width = camera ? camera->width : size;
 		const int height = camera ? camera->height : size;
-		if (failed || !Graphics::Recording() || span <= 0 || !std::isfinite(span)) return 0;
-		if (width < 1 || width > 4096 || height < 1 || height > 4096) return 0;
+		if (failed || !Graphics::Recording() || span <= 0 || !std::isfinite(span))
+			return 0;
+		if (width < 1 || width > 4096 || height < 1 || height > 4096)
+			return 0;
 		struct Draw
 		{
 			Graphics::Handle mesh;
@@ -183,44 +192,54 @@ namespace AssetVault
 		bool started = false;
 		try
 		{
-			auto& slot = meshes.at(Graphics::FrameSlot());
-			for (auto& [key, texture] : textures) texture.used = false;
+			std::vector<unsigned int>& slot = meshes.at(Graphics::FrameSlot());
+			for (std::pair<const std::pair<int, std::string>, AssetVault::VaultModelGPU::Texture>& keyEntry : textures)
+			{
+				AssetVault::VaultModelGPU::Texture& texture = keyEntry.second;
+				texture.used = false;
+			}
 			std::map<int, MaterialDraw> materials;
 			std::vector<Draw> draws;
-			const auto object = PreviewObject(yaw, pitch, center, span, camera);
+			const Graphics::ObjectData object = PreviewObject(yaw, pitch, center, span, camera);
 			for (size_t i = 0; i < asset.model.parts.size(); ++i)
 			{
-				const auto& part = asset.model.parts[i];
-				auto& points = posed.empty() ? part.mesh.vertices : posed.at(i);
-				if (points.empty()) continue;
-				auto id = part.sourceMaterial;
-				if (!materials.contains(id)) materials[id] = Bind(asset, id);
-				auto& material = materials.at(id);
+				const Animation::Part& part = asset.model.parts[i];
+				const std::vector<Vertex>& points = posed.empty() ? part.mesh.vertices : posed.at(i);
+				if (points.empty())
+					continue;
+				int id = part.sourceMaterial;
+				if (!materials.contains(id))
+					materials[id] = Bind(asset, id);
+				MaterialDraw& material = materials.at(id);
 				vertices.clear();
 				vertices.reserve(points.size());
 				float depth = 0;
-				for (auto& vertex : points)
+				for (const Vertex& vertex : points)
 				{
 					vertices.push_back(vertex.Data());
-					if (material.state.blend == Graphics::BlendMode::Opaque) continue;
-					auto p = vertex.position;
-					auto& matrix = object.objectToWorld;
+					if (material.state.blend == Graphics::BlendMode::Opaque)
+						continue;
+					float3 p = vertex.position;
+					const float (&matrix)[16] = object.objectToWorld;
 					depth += p.x * matrix[2] + p.y * matrix[6] + p.z * matrix[10];
 				}
-				if (draws.size() == slot.size()) slot.emplace_back(0);
-				auto& mesh = slot.at(draws.size());
+				if (draws.size() == slot.size())
+					slot.emplace_back(0);
+				unsigned int& mesh = slot.at(draws.size());
 				Graphics::StreamMesh(mesh, vertices, part.mesh.indices);
 				draws.push_back({mesh, material, depth / float(points.size())});
 			}
-			if (draws.empty()) return 0;
+			if (draws.empty())
+				return 0;
 			while (slot.size() > draws.size())
 			{
 				Graphics::Destroy(slot.back());
 				slot.pop_back();
 			}
-			std::erase_if(textures, [](auto& entry)
+			std::erase_if(textures, [](std::pair<const std::pair<int, std::string>, AssetVault::VaultModelGPU::Texture>& entry)
 			{
-				if (entry.second.used) return false;
+				if (entry.second.used)
+					return false;
 				Graphics::Destroy(entry.second.handle);
 				return true;
 			});
@@ -230,19 +249,19 @@ namespace AssetVault
 			});
 			if (width != targetWidth || height != targetHeight)
 			{
-				auto replacement = Graphics::CreateTarget(width, height, false, true);
+				unsigned int replacement = Graphics::CreateTarget(width, height, false, true);
 				Graphics::Destroy(target);
 				target = replacement;
 				targetWidth = width;
 				targetHeight = height;
 			}
-			const auto environment = TextureLease::Builtin("white");
+			const Graphics::TextureBinding environment = TextureLease::Builtin("white");
 			const float clear[4]{};
 			Graphics::BeginTarget(target);
 			started = true;
 			Graphics::Viewport(0, 0, width, height, clear, true);
 			Graphics::SetView(PreviewView(width, height, camera), {}, environment);
-			for (auto& draw : draws)
+			for (Draw& draw : draws)
 			{
 				Graphics::DrawOptions options;
 				options.state = draw.material.state;
@@ -256,7 +275,8 @@ namespace AssetVault
 		}
 		catch (const std::exception& e)
 		{
-			if (started) Graphics::EndTarget();
+			if (started)
+				Graphics::EndTarget();
 			std::fprintf(stderr, "Vault shader preview failed, using CPU preview: %s\n", e.what());
 			Clear();
 			failed = true;

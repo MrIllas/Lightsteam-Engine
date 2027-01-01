@@ -8,7 +8,12 @@ struct SceneGrid;
 
 struct ScenePlacement
 {
-	enum class Target { Surface, Grid, Distance };
+	enum class Target
+	{
+		Surface,
+		Grid,
+		Distance
+	};
 	float3 point, normal;
 	Target target;
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "SceneSettings.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include "Nlohmann/json.hpp"
 #include <unordered_set>
 

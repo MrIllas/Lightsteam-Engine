@@ -7,7 +7,7 @@ class WindowUsages final : public Window
 {
 public:
 	WindowUsages();
-	const char* SettingsKey() const override { return "FindUsages"; }
+	const char* SettingsKey() const override;
 	void Find(const std::string& path);
 	void Update() override;
 

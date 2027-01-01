@@ -22,7 +22,8 @@ bool ModuleNativeWindow::Init()
 
 	nativeWindowProps = NativeWindowProperties::Instance();
 
-	if (app->Offscreen()) return SDL_Init(SDL_INIT_EVENTS);
+	if (app->Offscreen())
+		return SDL_Init(SDL_INIT_EVENTS);
 	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		LOG(LOG_TYPE::ERRO, "SDL_VIDEO could not initialize! SDL_Error: %s\n", SDL_GetError());
@@ -31,7 +32,8 @@ bool ModuleNativeWindow::Init()
 	else
 	{
 		LOG(LOG_TYPE::ENGINE, "INIT: SDL Vulkan window.");
-		if (app->editor) nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS;
+		if (app->editor)
+			nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS;
 		if (const GameConfig* game = app->game)
 		{
 			nativeWindowProps->title = game->product;
@@ -39,13 +41,16 @@ bool ModuleNativeWindow::Init()
 			nativeWindowProps->h = game->height;
 			nativeWindowProps->wMin = 320;
 			nativeWindowProps->hMin = 180;
-			if (game->mode == "Fullscreen") nativeWindowProps->flags |= SDL_WINDOW_FULLSCREEN;
-			else if (game->mode == "Borderless") nativeWindowProps->flags |= SDL_WINDOW_BORDERLESS;
-			else nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE;
+			if (game->mode == "Fullscreen")
+				nativeWindowProps->flags |= SDL_WINDOW_FULLSCREEN;
+			else if (game->mode == "Borderless")
+				nativeWindowProps->flags |= SDL_WINDOW_BORDERLESS;
+			else
+				nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE;
 		}
 		// Create the native window.
-		nativeWindowProps->window = SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w,
-			nativeWindowProps->h, nativeWindowProps->flags);
+		nativeWindowProps->window =
+			SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w, nativeWindowProps->h, nativeWindowProps->flags);
 
 		if (nativeWindowProps->window == NULL)
 		{
@@ -66,7 +71,8 @@ bool ModuleNativeWindow::Init()
 
 UpdateStatus ModuleNativeWindow::PreUpdate()
 {
-	if (app->editor) placement.Capture(nativeWindowProps->window);
+	if (app->editor)
+		placement.Capture(nativeWindowProps->window);
 	return UPDATE_CONTINUE;
 }
 
@@ -82,11 +88,6 @@ bool ModuleNativeWindow::CleanUp()
 	// Quit SDL subsystems
 	SDL_Quit();
 	return true;
-}
-
-void ModuleNativeWindow::SetTitle(const char* title)
-{
-	SDL_SetWindowTitle(nativeWindowProps->window, title);
 }
 
 #pragma region Save/Load Settings
@@ -109,8 +110,10 @@ void ModuleNativeWindow::LoadSettingsData(pugi::xml_node& load)
 	{
 		LOG(LOG_TYPE::ERRO, "Cannot maximize editor window: %s", SDL_GetError());
 	}
-	if (props.fullScreenDesktop) props.ToggleFullscreenDesktop();
-	else if (props.fullscreen) props.ToggleFullscreen();
+	if (props.fullScreenDesktop)
+		props.ToggleFullscreenDesktop();
+	else if (props.fullscreen)
+		props.ToggleFullscreen();
 }
 
 void ModuleNativeWindow::SaveSettingsData(pugi::xml_node& save)

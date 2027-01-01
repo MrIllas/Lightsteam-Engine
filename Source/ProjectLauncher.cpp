@@ -32,8 +32,9 @@ namespace
 			}
 			settings = Projects::FromUtf8(directory) / "ProjectManager.xml";
 			SDL_free(directory);
-			const auto result = config.load_file(settings.c_str());
-			if (result.status == pugi::status_file_not_found) return;
+			const pugi::xml_parse_result result = config.load_file(settings.c_str());
+			if (result.status == pugi::status_file_not_found)
+				return;
 			if (!result || !config.child("Window"))
 			{
 				SDL_Log("Cannot read ProjectManager.xml: %s", result ? "missing Window" : result.description());
@@ -46,7 +47,8 @@ namespace
 
 		void SaveSettings(const ProjectWindow& projects)
 		{
-			if (settings.empty()) return;
+			if (settings.empty())
+				return;
 			placement.Capture(window);
 			pugi::xml_document xml;
 			placement.Save(xml.append_child("Window"));
@@ -70,7 +72,7 @@ namespace
 				throw std::runtime_error(SDL_GetError());
 			}
 
-			const auto flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+			const uint64_t flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 			LoadPlacement();
 			window = SDL_CreateWindow("Lightsteam Engine - Project Manager", placement.width, placement.height, flags);
 			if (!window)
@@ -150,7 +152,7 @@ std::string Projects::LaunchEditor()
 			continue;
 		}
 
-		auto frame = Graphics::BeginFrame();
+		Graphics::Frame frame = Graphics::BeginFrame();
 		ImGui_ImplVulkan_NewFrame();
 		ImGui_ImplSDL3_NewFrame();
 		ImGui::NewFrame();

@@ -1,4 +1,5 @@
 #include "Prefabs.h"
+#include "Tools/NlohmannUtilities.h"
 #include "GameObject.h"
 #include "ScriptRuntime.h"
 #include "ModuleResources.h"
@@ -18,21 +19,21 @@ namespace Prefabs
 
 		void Check(bool valid, const std::string& message)
 		{
-			if (!valid) throw std::runtime_error(message);
+			if (!valid)
+				throw std::runtime_error(message);
 		}
 
-		template<class Visit>
-		void Identities(const Json& rows, Visit visit)
+		template<class Visit> void Identities(const Json& rows, Visit visit)
 		{
-			for (auto& row : rows)
+			for (const nlohmann::ordered_json& row : rows)
 			{
 				visit(row.at("UUID"));
-				for (auto& component : row.at("Components"))
+				for (const nlohmann::ordered_json& component : row.at("Components"))
 				{
 					visit(component.at("UUID"));
 					if (component.contains("Entries"))
 					{
-						for (auto& entry : component.at("Entries"))
+						for (const nlohmann::ordered_json& entry : component.at("Entries"))
 						{
 							visit(entry.at("instanceId"));
 						}
@@ -41,53 +42,61 @@ namespace Prefabs
 			}
 		}
 
-		template<class Visit>
-		void References(Json& row, Visit visit)
+		template<class Visit> void References(Json& row, Visit visit)
 		{
-			auto recurse = [&](auto& self, auto& v) -> void
+			auto recurse = [&](auto& self, nlohmann::ordered_json& v) -> void
 			{
 				if (v.is_array())
 				{
-					for (auto& item : v)
+					for (Json& item : v)
 					{
 						self(self, item);
 					}
 				}
-				if (v.is_string() && v != "") visit(v);
+				if (v.is_string() && v != "")
+					visit(v);
 			};
-			for (auto& component : row.at("Components"))
+			for (nlohmann::ordered_json& component : row.at("Components"))
 			{
 				if (component.at("Type") == ANIMATOR)
 				{
-					for (auto& task : component.at("Animator").at("constraints"))
+					for (nlohmann::ordered_json& task : component.at("Animator").at("constraints"))
 					{
-						if (task.contains("targetNode")) recurse(recurse, task.at("targetNode"));
+						if (task.contains("targetNode"))
+							recurse(recurse, task.at("targetNode"));
 					}
 				}
 				if (component.at("Type") == DIRECTOR)
 				{
-					for (auto& track : component.at("Timeline").at("tracks"))
+					for (nlohmann::ordered_json& track : component.at("Timeline").at("tracks"))
 					{
-						if (track.contains("target")) recurse(recurse, track.at("target"));
-						if (track.contains("source")) recurse(recurse, track.at("source"));
-						if (track.contains("destination")) recurse(recurse, track.at("destination"));
+						if (track.contains("target"))
+							recurse(recurse, track.at("target"));
+						if (track.contains("source"))
+							recurse(recurse, track.at("source"));
+						if (track.contains("destination"))
+							recurse(recurse, track.at("destination"));
 					}
 				}
-				UI::ForEachReference(component, [&](auto& reference) { recurse(recurse, reference); });
+				UI::ForEachReference(component, [&](nlohmann::ordered_json& reference)
+				{
+					recurse(recurse, reference);
+				});
 				if (component.at("Type") == JOINTS)
 				{
-					for (auto& entry : component.at("Entries"))
+					for (nlohmann::ordered_json& entry : component.at("Entries"))
 					{
 						recurse(recurse, entry.at("connected"));
 					}
 				}
 				if (component.at("Type") == SCRIPT)
 				{
-					for (auto& entry : component.at("Entries"))
+					for (nlohmann::ordered_json& entry : component.at("Entries"))
 					{
-						for (auto& field : entry.at("fields"))
+						for (nlohmann::ordered_json& field : entry.at("fields"))
 						{
-							if (field.value("reference", false)) recurse(recurse, field.at("value"));
+							if (field.value("reference", false))
+								recurse(recurse, field.at("value"));
 						}
 					}
 				}
@@ -98,19 +107,21 @@ namespace Prefabs
 		{
 			auto change = [&](Json& value)
 			{
-				auto it = ids.find(value.get<std::string>());
-				if (it != ids.end()) value = it->second;
+				std::map<std::string, std::string>::const_iterator it = ids.find(value.get<std::string>());
+				if (it != ids.end())
+					value = it->second;
 			};
-			for (auto& row : rows)
+			for (nlohmann::ordered_json& row : rows)
 			{
 				change(row.at("UUID"));
-				if (row.contains("Parent_UUID")) change(row.at("Parent_UUID"));
-				for (auto& c : row.at("Components"))
+				if (row.contains("Parent_UUID"))
+					change(row.at("Parent_UUID"));
+				for (nlohmann::ordered_json& c : row.at("Components"))
 				{
 					change(c.at("UUID"));
 					if (c.contains("Entries"))
 					{
-						for (auto& e : c.at("Entries"))
+						for (nlohmann::ordered_json& e : c.at("Entries"))
 						{
 							change(e.at("instanceId"));
 						}
@@ -133,11 +144,12 @@ namespace Prefabs
 				b = (b ^ (a >> 32) ^ c) * 1099511628211ull;
 			}
 			std::string id;
-			for (auto n : {a, b})
+			for (uint64_t n : {a, b})
 			{
 				for (int i = 0; i < 16; ++i)
 				{
-					if (id.size() == 8 || id.size() == 13 || id.size() == 18 || id.size() == 23) id += '-';
+					if (id.size() == 8 || id.size() == 13 || id.size() == 18 || id.size() == 23)
+						id += '-';
 					id += "0123456789abcdef"[n & 15];
 					n >>= 4;
 				}
@@ -151,11 +163,13 @@ namespace Prefabs
 			ids[source.at(0).at("UUID")] = root;
 			Identities(source, [&](const std::string& key)
 			{
-				if (!ids.contains(key)) ids[key] = ChildId(root, key);
+				if (!ids.contains(key))
+					ids[key] = ChildId(root, key);
 			});
 			Json rows = source;
 			Remap(rows, ids);
-			if (!parent.empty()) rows.at(0)["Parent_UUID"] = parent;
+			if (!parent.empty())
+				rows.at(0)["Parent_UUID"] = parent;
 			link["Ids"] = ids;
 			return rows;
 		}
@@ -163,10 +177,10 @@ namespace Prefabs
 		Json Keyed(const Json& list, const char* field)
 		{
 			Json values = Json::object();
-			for (auto& value : list)
+			for (const nlohmann::ordered_json& value : list)
 			{
-				auto& id = value.at(field);
-				auto key = id.is_string() ? id.get<std::string>() : id.dump();
+				const nlohmann::ordered_json& id = value.at(field);
+				std::string key = id.is_string() ? id.get<std::string>() : id.dump();
 				Check(!values.contains(key), "Duplicate prefab key " + key);
 				values[key] = value;
 			}
@@ -176,7 +190,7 @@ namespace Prefabs
 		Json Unkey(const Json& values)
 		{
 			Json list = Json::array();
-			for (auto& value : values)
+			for (const nlohmann::ordered_json& value : values)
 			{
 				list.push_back(value);
 			}
@@ -192,20 +206,28 @@ namespace Prefabs
 		// source snapshot. Arrays of components and entries are keyed before merging.
 		Json Merge(const Json& base, const Json& local, const Json& incoming)
 		{
-			if (local == base) return incoming;
-			if (incoming == base || local == incoming) return local;
-			if (!local.is_object() || !incoming.is_object() || !base.is_object()) return local;
+			if (local == base)
+				return incoming;
+			if (incoming == base || local == incoming)
+				return local;
+			if (!local.is_object() || !incoming.is_object() || !base.is_object())
+				return local;
 			Json result = incoming;
-			for (auto& [key, old] : base.items())
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& keyEntry : base.items())
 			{
-				if (!local.contains(key)) result.erase(key);
+				const std::string& key = keyEntry.key();
+				if (!local.contains(key))
+					result.erase(key);
 			}
-			for (auto& [key, value] : local.items())
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& keyEntry : local.items())
 			{
-				auto old = Get(base, key);
+				const std::string& key = keyEntry.key();
+				const nlohmann::ordered_json& value = keyEntry.value();
+				nlohmann::ordered_json old = Get(base, key);
 				if (!incoming.contains(key))
 				{
-					if (old != value) result[key] = value;
+					if (old != value)
+						result[key] = value;
 				}
 				else if (old != value)
 				{
@@ -217,47 +239,56 @@ namespace Prefabs
 
 		void Update(Json& rows, const std::string& root, const Json& source)
 		{
-			auto local = Subtree(rows, root);
-			auto& head = local.at(0);
-			auto link = head.at("Prefab");
+			nlohmann::ordered_json local = Subtree(rows, root);
+			nlohmann::ordered_json& head = local.at(0);
+			nlohmann::ordered_json link = head.at("Prefab");
 			head.erase("Prefab");
-			const auto parent = head.value("Parent_UUID", "");
-			auto before = Properties(Localized(link, link.at("Base"), parent, root));
-			auto now = Properties(local);
-			auto next = Properties(Localized(link, source, parent, root));
-			auto incoming = next;
+			const std::string parent = head.value("Parent_UUID", "");
+			nlohmann::ordered_json before = Properties(Localized(link, link.at("Base"), parent, root));
+			nlohmann::ordered_json now = Properties(local);
+			nlohmann::ordered_json next = Properties(Localized(link, source, parent, root));
+			nlohmann::ordered_json incoming = next;
 			Keys referenced;
-			for (auto& row : rows)
+			for (nlohmann::ordered_json& row : rows)
 			{
-				References(row, [&](const std::string& id) { referenced.insert(id); });
+				References(row, [&](const std::string& id)
+				{
+					referenced.insert(id);
+				});
 			}
 
 			// Keep an edited or referenced descendant and its parent chain if a
 			// source edit removes that branch. Unmodified siblings may still go.
 			Keys keep;
-			for (auto& [id, row] : now.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : now.items())
 			{
+				const std::string& id = idEntry.key();
+				nlohmann::ordered_json& row = idEntry.value();
 				bool modified = !before.contains(id) || before.at(id) != row;
 				bool used = referenced.contains(id);
-				for (auto& c : row.at("Components"))
+				for (nlohmann::ordered_json& c : row.at("Components"))
 				{
 					used |= referenced.contains(c.at("UUID").get<std::string>());
 					if (c.contains("Entries"))
 					{
-						for (auto& entry : c.at("Entries"))
+						for (nlohmann::ordered_json& entry : c.at("Entries"))
 						{
 							used |= referenced.contains(entry.at("instanceId").get<std::string>());
 						}
 					}
 				}
-				if (!modified && !used) continue;
-				for (auto n = id; now.contains(n) && keep.insert(n).second; n = now.at(n).value("Parent_UUID", ""))
+				if (!modified && !used)
+					continue;
+				for (std::string n = id; now.contains(n) && keep.insert(n).second; n = now.at(n).value("Parent_UUID", ""))
 				{
 				}
 			}
-			for (auto& [id, old] : before.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : before.items())
 			{
-				if (!now.contains(id)) next.erase(id);
+				const std::string& id = idEntry.key();
+				nlohmann::ordered_json& old = idEntry.value();
+				if (!now.contains(id))
+					next.erase(id);
 				else if (!incoming.contains(id))
 				{
 					if (keep.contains(id))
@@ -266,17 +297,24 @@ namespace Prefabs
 						link["Warning"] = "Source removed an edited or referenced object. Kept it as a local override.";
 					}
 				}
-				else next[id] = Merge(old, now.at(id), incoming.at(id));
+				else
+					next[id] = Merge(old, now.at(id), incoming.at(id));
 			}
-			for (auto& [id, row] : now.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : now.items())
 			{
-				if (!before.contains(id)) next[id] = row;
+				const std::string& id = idEntry.key();
+				nlohmann::ordered_json& row = idEntry.value();
+				if (!before.contains(id))
+					next[id] = row;
 			}
 
 			// A deleted inherited branch suppresses later additions under that branch.
-			for (auto& [id, row] : incoming.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : incoming.items())
 			{
-				if (!now.contains(id) && id != root && !next.contains(row.value("Parent_UUID", ""))) next.erase(id);
+				const std::string& id = idEntry.key();
+				nlohmann::ordered_json& row = idEntry.value();
+				if (!now.contains(id) && id != root && !next.contains(row.value("Parent_UUID", "")))
+					next.erase(id);
 			}
 
 			link["Base"] = source;
@@ -292,13 +330,16 @@ namespace Prefabs
 			std::map<std::string, Json> cache;
 
 		public:
-			explicit Resolver(const Reader& reader) : readAsset(reader) {}
+			explicit Resolver(const Reader& reader) : readAsset(reader)
+			{
+			}
 
 			const Json& GetAsset(const std::string& id)
 			{
-				if (auto it = cache.find(id); it != cache.end()) return it->second;
+				if (std::map<std::string, nlohmann::ordered_json>::iterator it = cache.find(id); it != cache.end())
+					return it->second;
 				Check(stack.insert(id).second, "Circular prefab dependency: " + id);
-				auto rows = readAsset(id);
+				nlohmann::ordered_json rows = readAsset(id);
 				Validate(rows);
 				RefreshLinks(rows, true);
 				Validate(rows);
@@ -309,27 +350,35 @@ namespace Prefabs
 			void RefreshLinks(Json& rows, bool strict)
 			{
 				std::vector<std::string> roots;
-				for (auto& row : rows)
+				for (nlohmann::ordered_json& row : rows)
 				{
-					if (row.contains("Prefab")) roots.push_back(row.at("UUID"));
+					if (row.contains("Prefab"))
+						roots.push_back(row.at("UUID"));
 				}
-				for (auto& root : roots)
+				for (std::string& root : roots)
 				{
-					auto pos = std::ranges::find_if(rows, [&](auto& r) { return r.at("UUID") == root; });
-					if (pos == rows.end() || !pos->contains("Prefab")) continue;
+					nlohmann::ordered_json::iterator pos = std::ranges::find_if(rows, [&](nlohmann::ordered_json& r)
+					{
+						return r.at("UUID") == root;
+					});
+					if (pos == rows.end() || !pos->contains("Prefab"))
+						continue;
 					try
 					{
-						auto& link = pos->at("Prefab");
+						nlohmann::ordered_json& link = pos->at("Prefab");
 						Check(link.at("Ids").is_object() && link.at("Base").is_array() && !link.at("Base").empty(),
 							"Invalid prefab instance metadata on " + root);
-						auto id = link.at("Asset").get<std::string>();
-						auto& source = GetAsset(id);
-						if (link.at("Base") != source) Update(rows, root, source);
-						else (*pos)["Prefab"].erase("Missing");
+						std::string id = link.at("Asset").get<std::string>();
+						const nlohmann::ordered_json& source = GetAsset(id);
+						if (link.at("Base") != source)
+							Update(rows, root, source);
+						else
+							(*pos)["Prefab"].erase("Missing");
 					}
 					catch (const std::exception& e)
 					{
-						if (strict || !pos->at("Prefab").is_object()) throw;
+						if (strict || !pos->at("Prefab").is_object())
+							throw;
 						stack.clear();
 						(*pos)["Prefab"]["Missing"] = e.what();
 					}
@@ -342,20 +391,27 @@ namespace Prefabs
 	{
 		if (row.contains("Editor") && row.at("Editor").contains("componentNames"))
 		{
-			auto& names = row.at("Editor").at("componentNames");
+			nlohmann::ordered_json& names = row.at("Editor").at("componentNames");
 			Json remapped = Json::object();
-			for (const auto& [id, name] : names.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : names.items())
 			{
-				if (ids.contains(id)) remapped[ids.at(id)] = name;
+				const std::string& id = idEntry.key();
+				nlohmann::ordered_json& name = idEntry.value();
+				if (ids.contains(id))
+					remapped[ids.at(id)] = name;
 			}
 			names = std::move(remapped);
 		}
-		if (!row.contains("Prefab")) return;
-		auto root = row.at("UUID").get<std::string>();
-		if (ids.contains(root)) root = ids.at(root);
-		for (auto& [key, value] : row.at("Prefab").at("Ids").items())
+		if (!row.contains("Prefab"))
+			return;
+		std::string root = row.at("UUID").get<std::string>();
+		if (ids.contains(root))
+			root = ids.at(root);
+		for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : row.at("Prefab").at("Ids").items())
 		{
-			auto it = ids.find(value.get<std::string>());
+			const std::string& key = keyEntry.key();
+			nlohmann::ordered_json& value = keyEntry.value();
+			std::map<std::string, std::string>::const_iterator it = ids.find(value.get<std::string>());
 			value = it != ids.end() ? it->second : ChildId(root, key);
 		}
 	}
@@ -363,11 +419,12 @@ namespace Prefabs
 	void Detach(GameObject* object, GameObject* newParent)
 	{
 		Keys moved;
-		for (auto* p = object->parent; p; p = p->parent)
+		for (GameObject* p = object->parent; p; p = p->parent)
 		{
-			if (!p->prefab.contains("Ids")) continue;
+			if (!p->prefab.contains("Ids"))
+				continue;
 			bool inside = false;
-			for (auto* q = newParent; q; q = q->parent)
+			for (GameObject* q = newParent; q; q = q->parent)
 			{
 				if (q == p)
 				{
@@ -375,14 +432,19 @@ namespace Prefabs
 					break;
 				}
 			}
-			if (inside) break;
+			if (inside)
+				break;
 			if (moved.empty())
 			{
-				Identities(Scripts::Snapshot(object), [&](const std::string& id) { moved.insert(id); });
+				Identities(Scripts::Snapshot(object), [&](const std::string& id)
+				{
+					moved.insert(id);
+				});
 			}
-			for (auto& id : p->prefab.at("Ids"))
+			for (nlohmann::ordered_json& id : p->prefab.at("Ids"))
 			{
-				if (moved.contains(id.get<std::string>())) id = LS_UUID::Generate();
+				if (moved.contains(id.get<std::string>()))
+					id = LS_UUID::Generate();
 			}
 		}
 	}
@@ -400,14 +462,15 @@ namespace Prefabs
 		{
 			References(row, [&](const std::string& id)
 			{
-				Check(owned.contains(id), row.value("Name", "") + " references an object outside this prefab (" + id + "). Clear or reassign that field first.");
+				Check(owned.contains(id),
+					row.value("Name", "") + " references an object outside this prefab (" + id + "). Clear or reassign that field first.");
 			});
 		}
 	}
 
 	void StripLinks(Json& rows)
 	{
-		for (auto& row : rows)
+		for (nlohmann::ordered_json& row : rows)
 		{
 			row.erase("Prefab");
 			row.erase("Editor");
@@ -416,10 +479,11 @@ namespace Prefabs
 
 	Json Read(const std::string& id)
 	{
-		auto* resource = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+		Resource* resource = ResourceProperties::Instance()->Find<Resource>(id.c_str());
 		Check(resource && resource->GetType() == RESOURCE_TYPE::PREFAB, "Missing prefab " + id);
-		auto file = resource->GetAssetsFile();
-		auto data = file.empty() ? GameFiles::Load(resource->GetProjectFile()) : GameFiles::Read(std::filesystem::path(reinterpret_cast<const char8_t*>(file.c_str())));
+		std::string file = resource->GetAssetsFile();
+		std::string data = file.empty() ? GameFiles::Load(resource->GetProjectFile())
+										: GameFiles::Read(std::filesystem::path(reinterpret_cast<const char8_t*>(file.c_str())));
 		return Json::parse(data).at("GameObjects");
 	}
 
@@ -430,7 +494,7 @@ namespace Prefabs
 
 	Json Load(const std::string& id)
 	{
-		auto rows = Resolve(id);
+		nlohmann::ordered_json rows = Resolve(id);
 		StripLinks(rows);
 		return rows;
 	}
@@ -443,15 +507,15 @@ namespace Prefabs
 	Json CreateInstance(const std::string& id, const Json& source, const std::string& parent)
 	{
 		Json link = {{"Asset", id}, {"Base", source}, {"Ids", Json::object()}};
-		auto rows = Localized(link, source, parent, LS_UUID::Generate());
+		nlohmann::ordered_json rows = Localized(link, source, parent, LS_UUID::Generate());
 		rows.at(0)["Prefab"] = std::move(link);
 		return rows;
 	}
 
 	Json Baseline(const Json& root)
 	{
-		auto link = root.at("Prefab");
-		auto rows = Localized(link, link.at("Base"), root.value("Parent_UUID", ""), root.at("UUID"));
+		nlohmann::ordered_json link = root.at("Prefab");
+		nlohmann::ordered_json rows = Localized(link, link.at("Base"), root.value("Parent_UUID", ""), root.at("UUID"));
 		if (root.contains("Editor") && root.at("Editor").contains("folder"))
 		{
 			rows.at(0)["Editor"]["folder"] = root.at("Editor").at("folder");
@@ -461,16 +525,19 @@ namespace Prefabs
 
 	Json SourceFor(Json& local)
 	{
-		auto& root = local.at(0);
-		auto link = root.contains("Prefab") ? root.at("Prefab") : Json{{"Ids", Json::object()}};
+		nlohmann::ordered_json& root = local.at(0);
+		nlohmann::ordered_json link = root.contains("Prefab") ? root.at("Prefab") : Json{{"Ids", Json::object()}};
 		Ids inverse, ids;
-		for (auto& [key, value] : link.at("Ids").items())
+		for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : link.at("Ids").items())
 		{
+			const std::string& key = keyEntry.key();
+			nlohmann::ordered_json& value = keyEntry.value();
 			inverse[value.get<std::string>()] = key;
 		}
 		Identities(local, [&](const std::string& id)
 		{
-			if (!inverse.contains(id)) inverse[id] = LS_UUID::Generate();
+			if (!inverse.contains(id))
+				inverse[id] = LS_UUID::Generate();
 			ids[inverse[id]] = id;
 		});
 		Json source = local;
@@ -479,13 +546,15 @@ namespace Prefabs
 		if (source.at(0).contains("Editor"))
 		{
 			source.at(0)["Editor"].erase("folder");
-			if (source.at(0)["Editor"].empty()) source.at(0).erase("Editor");
+			if (source.at(0)["Editor"].empty())
+				source.at(0).erase("Editor");
 		}
-		for (auto& row : source)
+		for (nlohmann::ordered_json& row : source)
 		{
-			for (auto& c : row.at("Components"))
+			for (nlohmann::ordered_json& c : row.at("Components"))
 			{
-				if (c.at("Type") == CAMERA) c["Main_camera"] = false;
+				if (c.at("Type") == CAMERA)
+					c["Main_camera"] = false;
 			}
 		}
 		Remap(source, inverse);
@@ -502,7 +571,7 @@ namespace Prefabs
 	{
 		Json result = Json::array();
 		Keys ids{root};
-		for (auto& row : rows)
+		for (const nlohmann::ordered_json& row : rows)
 		{
 			if (row.at("UUID") == root || ids.contains(row.value("Parent_UUID", "")))
 			{
@@ -516,23 +585,24 @@ namespace Prefabs
 
 	void Replace(Json& rows, const std::string& root, const Json& replacement)
 	{
-		auto branch = Subtree(rows, root);
+		nlohmann::ordered_json branch = Subtree(rows, root);
 		Keys ids;
-		for (auto& item : branch)
+		for (nlohmann::ordered_json& item : branch)
 		{
 			ids.insert(item.at("UUID"));
 		}
 		Json result = Json::array();
-		for (auto& row : rows)
+		for (nlohmann::ordered_json& row : rows)
 		{
 			if (row.at("UUID") == root)
 			{
-				for (auto& item : replacement)
+				for (const nlohmann::ordered_json& item : replacement)
 				{
 					result.push_back(item);
 				}
 			}
-			else if (!ids.contains(row.at("UUID").get<std::string>())) result.push_back(row);
+			else if (!ids.contains(row.at("UUID").get<std::string>()))
+				result.push_back(row);
 		}
 		SceneFormat::Validate({{"GameObjects", result}}, false);
 		rows = std::move(result);
@@ -540,11 +610,12 @@ namespace Prefabs
 
 	Json Properties(Json rows)
 	{
-		for (auto& row : rows)
+		for (nlohmann::ordered_json& row : rows)
 		{
-			for (auto& c : row.at("Components"))
+			for (nlohmann::ordered_json& c : row.at("Components"))
 			{
-				if (c.contains("Entries")) c["Entries"] = Keyed(c.at("Entries"), "instanceId");
+				if (c.contains("Entries"))
+					c["Entries"] = Keyed(c.at("Entries"), "instanceId");
 			}
 			row["Components"] = Keyed(row.at("Components"), "Type");
 		}
@@ -554,21 +625,25 @@ namespace Prefabs
 	Json Hierarchy(Json fields, const std::string& root)
 	{
 		std::map<std::string, std::vector<std::string>> children;
-		for (auto& [id, row] : fields.items())
+		for (const NlohmannUtilities::Item<nlohmann::ordered_json>& idEntry : fields.items())
 		{
-			if (id != root) children[row.at("Parent_UUID")].push_back(id);
+			const std::string& id = idEntry.key();
+			nlohmann::ordered_json& row = idEntry.value();
+			if (id != root)
+				children[row.at("Parent_UUID")].push_back(id);
 		}
 		Json result = Json::array();
 		auto visit = [&](auto& self, const std::string& id) -> void
 		{
-			auto& row = fields.at(id);
+			nlohmann::ordered_json& row = fields.at(id);
 			row["Components"] = Unkey(row.at("Components"));
-			for (auto& c : row.at("Components"))
+			for (nlohmann::ordered_json& c : row.at("Components"))
 			{
-				if (c.contains("Entries")) c["Entries"] = Unkey(c.at("Entries"));
+				if (c.contains("Entries"))
+					c["Entries"] = Unkey(c.at("Entries"));
 			}
 			result.push_back(row);
-			for (auto& child : children[id])
+			for (std::string& child : children[id])
 			{
 				self(self, child);
 			}

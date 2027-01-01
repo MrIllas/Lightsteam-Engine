@@ -6,6 +6,7 @@
 class WindowSettings : public Window
 {
 	friend class CommandPalette;
+
 public:
 	using Window::Window;
 	void Update() final;
@@ -27,8 +28,8 @@ protected:
 	std::vector<Category> categories;
 	static Setting Toggle(const char* label, bool& value, std::function<void()> changed);
 	void OpenCategory(const char* label);
-	virtual bool DrawStatus() { return true; }
-	virtual bool PageEnabled(const Category&) const { return true; }
+	virtual bool DrawStatus();
+	virtual bool PageEnabled(const Category&) const;
 
 private:
 	void DrawSettings();

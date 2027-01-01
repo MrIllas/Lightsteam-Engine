@@ -13,42 +13,26 @@ namespace Ember
 
 		constexpr std::string_view noFlatPhysics =
 			"There is no 2D physics. Use Rigidbody with Constraints to lock an axis, and the 3D colliders and callbacks.";
-		constexpr std::string_view noMaterials =
-			"There is no physics material. Set Friction and Bounciness on each collider.";
+		constexpr std::string_view noMaterials = "There is no physics material. Set Friction and Bounciness on each collider.";
 		constexpr std::string_view otherJoints =
 			"Use FixedJoint, HingeJoint, SliderJoint, DistanceJoint (with SpringFrequency for a spring) or BallJoint.";
-		constexpr std::string_view noCoroutines =
-			"There are no coroutines. Accumulate WorldTime.DeltaTime in WorldUpdate.";
-		constexpr std::string_view noAxes =
-			"There are no input axes. Use Input.GetKey with keys such as Key.W.";
+		constexpr std::string_view noCoroutines = "There are no coroutines. Accumulate WorldTime.DeltaTime in WorldUpdate.";
+		constexpr std::string_view noAxes = "There are no input axes. Use Input.GetKey with keys such as Key.W.";
 
 		// Corrections that share the same advice must stay adjacent.
-		constexpr Correction corrections[] =
-			{
-				{"UnityEngine", "This is Lightsteam, not Unity. Replace UnityEngine namespaces with `using Lightsteam;`."},
-				{"MonoBehaviour", "Inherit from Behaviour instead of MonoBehaviour. Callbacks need override."},
-				{"KeyCode", "Use Key instead of KeyCode, for example Input.GetKey(Key.W)."},
-				{"GetAxis", noAxes},
-				{"GetAxisRaw", noAxes},
-				{"Rigidbody2D", noFlatPhysics},
-				{"Collider2D", noFlatPhysics},
-				{"Collision2D", noFlatPhysics},
-				{"PhysicMaterial", noMaterials},
-				{"PhysicsMaterial", noMaterials},
-				{"SpringJoint", otherJoints},
-				{"ConfigurableJoint", otherJoints},
-				{"CharacterJoint", otherJoints},
-				{"StartCoroutine", noCoroutines},
-				{"WaitForSeconds", noCoroutines},
-				{"Animation", "Use Animator with Play, CrossFade, SetFloat and SetTrigger. Read Animator.Clips for exact names."},
-				{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
-				{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
-				{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."},
-				{"LogError", "Use Debug.Error instead of Debug.LogError."},
-				{"time", "Use WorldTime.Elapsed instead of Time.time."},
-				{"timeScale", "Use WorldTime.Scale instead of Time.timeScale."},
-				{"normalized", "Call Normalized() instead of reading normalized."},
-				{"magnitude", "Call Length() instead of reading magnitude."}};
+		constexpr Correction corrections[] = {
+			{"UnityEngine", "This is Lightsteam, not Unity. Replace UnityEngine namespaces with `using Lightsteam;`."},
+			{"MonoBehaviour", "Inherit from Behaviour instead of MonoBehaviour. Callbacks need override."},
+			{"KeyCode", "Use Key instead of KeyCode, for example Input.GetKey(Key.W)."}, {"GetAxis", noAxes}, {"GetAxisRaw", noAxes},
+			{"Rigidbody2D", noFlatPhysics}, {"Collider2D", noFlatPhysics}, {"Collision2D", noFlatPhysics}, {"PhysicMaterial", noMaterials},
+			{"PhysicsMaterial", noMaterials}, {"SpringJoint", otherJoints}, {"ConfigurableJoint", otherJoints}, {"CharacterJoint", otherJoints},
+			{"StartCoroutine", noCoroutines}, {"WaitForSeconds", noCoroutines},
+			{"Animation", "Use Animator with Play, CrossFade, SetFloat and SetTrigger. Read Animator.Clips for exact names."},
+			{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
+			{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
+			{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."}, {"LogError", "Use Debug.Error instead of Debug.LogError."},
+			{"time", "Use WorldTime.Elapsed instead of Time.time."}, {"timeScale", "Use WorldTime.Scale instead of Time.timeScale."},
+			{"normalized", "Call Normalized() instead of reading normalized."}, {"magnitude", "Call Length() instead of reading magnitude."}};
 
 		bool MissingLowercaseMember(std::string_view errors)
 		{
@@ -180,13 +164,15 @@ namespace Ember
 
 	std::string EngineGuide(const Harness& harness)
 	{
-		if (harness.engineGuide.empty()) return std::string(engineGuide);
+		if (harness.engineGuide.empty())
+			return std::string(engineGuide);
 		return "\n" + harness.engineGuide + "\n";
 	}
 
 	std::string ProjectGuide(const Harness& harness)
 	{
-		if (harness.projectGuide.empty()) return std::string(projectGuide);
+		if (harness.projectGuide.empty())
+			return std::string(projectGuide);
 		return " " + harness.projectGuide + " ";
 	}
 
@@ -197,16 +183,19 @@ namespace Ember
 
 	std::string WorkGuide(const Harness& harness, bool autoTesting)
 	{
-		const auto testing = autoTesting ? testingGuide : untestedGuide;
-		if (!harness.workGuide.empty()) return harness.workGuide + " " + std::string(testing);
+		const std::string_view testing = autoTesting ? testingGuide : untestedGuide;
+		if (!harness.workGuide.empty())
+			return harness.workGuide + " " + std::string(testing);
 		return std::string(workGuideStart) + std::string(testing) + std::string(workGuideEnd);
 	}
 
 	std::string ExtraRules(const Harness& harness)
 	{
-		if (harness.engineGuide.empty() && harness.projectGuide.empty() && harness.workGuide.empty() && harness.rules.empty()) return {};
+		if (harness.engineGuide.empty() && harness.projectGuide.empty() && harness.workGuide.empty() && harness.rules.empty())
+			return {};
 		std::string text;
-		if (!harness.rules.empty()) text += "\n" + harness.rules;
+		if (!harness.rules.empty())
+			text += "\n" + harness.rules;
 		return text + std::string(safetyRules);
 	}
 

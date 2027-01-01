@@ -22,17 +22,17 @@ namespace Ember
 	// Usage fields are optional. A missing, null or fractional count is left out.
 	std::optional<uint64_t> Count(const nlohmann::json& data, const char* field);
 	std::string ProviderError(const nlohmann::json& data, const char* fallback);
-	inline constexpr auto goUsagePath = "/inference/go/v1/usage";
+	inline constexpr const char* goUsagePath = "/inference/go/v1/usage";
 	const char* PlanUsagePath(Provider provider);
 	PlanUsage ReadPlanUsage(Provider provider, const std::string& body);
 	struct GoEntitlementError : std::runtime_error
 	{
 		using std::runtime_error::runtime_error;
 	};
-	OpenCodeRoute CheckOpenCodePlan(const std::string& model, const std::function<std::string(const std::string&)>& get,
-		std::optional<PlanUsage>& plan);
-	std::string GenerationPath(Provider provider, OpenCodeRoute route = OpenCodeRoute::Unchecked,
-		ImageRoute image = ImageRoute::Unknown, bool edit = false);
+	OpenCodeRoute CheckOpenCodePlan(
+		const std::string& model, const std::function<std::string(const std::string&)>& get, std::optional<PlanUsage>& plan);
+	std::string GenerationPath(
+		Provider provider, OpenCodeRoute route = OpenCodeRoute::Unchecked, ImageRoute image = ImageRoute::Unknown, bool edit = false);
 	std::string Encode(const Profile& profile, const Request& request);
 
 	// One decoder per request. HTTP reads can end in the middle of any SSE line or UTF-8 character.

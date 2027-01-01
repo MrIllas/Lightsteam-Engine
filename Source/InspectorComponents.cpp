@@ -1,4 +1,5 @@
 #include "AudioEditor.h"
+#include "Tools/NlohmannUtilities.h"
 #include "BakedLightingEditor.h"
 #include "BakedLighting.h"
 #include "UIEditor.h"
@@ -39,9 +40,10 @@ namespace Inspector
 			}
 			else if (node.editorData.contains("componentNames"))
 			{
-				auto& names = node.editorData.at("componentNames");
+				nlohmann::ordered_json& names = node.editorData.at("componentNames");
 				names.erase(id);
-				if (names.empty()) node.editorData.erase("componentNames");
+				if (names.empty())
+					node.editorData.erase("componentNames");
 			}
 		}
 
@@ -50,14 +52,17 @@ namespace Inspector
 		{
 			std::vector<std::string> result;
 			std::map<std::string, size_t> ordinals;
-			for (const auto& entry : entries)
+			for (const nlohmann::ordered_json& entry : entries)
 			{
 				std::string kind = entry.at(type == SCRIPT ? "className" : "shape");
-				if (type == SCRIPT) kind += "/" + entry.value("assetId", "");
-				const auto alias = InstanceName(node, entry.at("instanceId"));
-				auto key = std::to_string(type) + "/" + kind;
-				if (alias.empty()) key += "/#" + std::to_string(ordinals[kind]++);
-				else key += "/@" + alias;
+				if (type == SCRIPT)
+					kind += "/" + entry.value("assetId", "");
+				const std::string alias = InstanceName(node, entry.at("instanceId"));
+				std::string key = std::to_string(type) + "/" + kind;
+				if (alias.empty())
+					key += "/#" + std::to_string(ordinals[kind]++);
+				else
+					key += "/@" + alias;
 				result.push_back(std::move(key));
 			}
 			return result;
@@ -65,23 +70,29 @@ namespace Inspector
 
 		void Check(const Authoring::Result& result)
 		{
-			if (!result.ok) throw std::runtime_error(result.Message());
+			if (!result.ok)
+				throw std::runtime_error(result.Message());
 		}
 
 		void OpenScript(const std::string& id)
 		{
-			for (auto& [path, doc] : Authoring::GetProject().Buffers())
+			for (const std::pair<const std::string, Authoring::Document>& pathEntry : Authoring::GetProject().Buffers())
+			{
+				const std::string& path = pathEntry.first;
+				const Authoring::Document& doc = pathEntry.second;
 				if (doc.id == id)
 				{
 					ScriptUI::Open(path);
 					return;
 				}
+			}
 		}
 
-		template <class T> void Replace(std::vector<T>& list, const Json& value)
+		template<class T> void Replace(std::vector<T>& list, const Json& value)
 		{
-			auto it = std::ranges::find(list, value.at("instanceId").get<std::string>(), &T::instanceId);
-			if (it == list.end()) throw std::runtime_error("Entry no longer exists");
+			typename std::vector<T>::iterator it = std::ranges::find(list, value.at("instanceId").get<std::string>(), &T::instanceId);
+			if (it == list.end())
+				throw std::runtime_error("Entry no longer exists");
 			*it = value.get<T>();
 		}
 
@@ -90,20 +101,25 @@ namespace Inspector
 		std::map<std::string, std::string> Bindings(GameObject& object, std::map<std::string, std::string>* source = nullptr)
 		{
 			std::map<std::string, std::string> result;
-			if (auto* controller = object.GetComponent(CHARACTER_CONTROLLER)) result["controller"] = controller->uuid;
-			for (auto type : {SCRIPT, JOINTS, COLLIDERS, AUDIO_SOURCE})
+			if (Component* controller = object.GetComponent(CHARACTER_CONTROLLER))
+				result["controller"] = controller->uuid;
+			for (CO_TYPE type : {SCRIPT, JOINTS, COLLIDERS, AUDIO_SOURCE})
 			{
-				auto* group = object.GetComponent(type);
-				if (!group) continue;
-				auto data = group->Save();
-				const auto& entries = data.at("Entries");
-				auto keys = EntryKeys(object, type, entries);
+				Component* group = object.GetComponent(type);
+				if (!group)
+					continue;
+				nlohmann::ordered_json data = group->Save();
+				const nlohmann::ordered_json& entries = data.at("Entries");
+				std::vector<std::string> keys = EntryKeys(object, type, entries);
 				for (size_t i = 0; i < entries.size(); ++i)
 				{
-					const auto& key = keys[i];
-					if (source) (*source)[entries[i].at("instanceId")] = key;
-					if (result.contains(key)) result[key].clear();
-					else result[key] = entries[i].at("instanceId");
+					const std::string& key = keys[i];
+					if (source)
+						(*source)[entries[i].at("instanceId")] = key;
+					if (result.contains(key))
+						result[key].clear();
+					else
+						result[key] = entries[i].at("instanceId");
 				}
 			}
 			return result;
@@ -111,20 +127,24 @@ namespace Inspector
 
 		MaterialSlot& SlotFor(GameObject& node, CO_TYPE type)
 		{
-			if (type == PARTICLE_EMITTER) return node.GetComponent<ComponentParticleEmitter>(type)->materialSlot;
+			if (type == PARTICLE_EMITTER)
+				return node.GetComponent<ComponentParticleEmitter>(type)->materialSlot;
 			return node.GetComponent<ComponentMeshRenderer>(type)->Slot();
 		}
 
 		Json Pasted(const Clip& copy, GameObject* destination, const std::string& id)
 		{
-			auto data = copy.value;
+			nlohmann::ordered_json data = copy.value;
 			if (copy.type == SCRIPT)
 			{
-				for (auto& [field, record] : data["fields"].items())
+				for (const NlohmannUtilities::Item<nlohmann::ordered_json>& fieldEntry : data["fields"].items())
+				{
+					nlohmann::ordered_json& record = fieldEntry.value();
 					if (record.value("reference", false))
 					{
 						copy.Remap(record["value"], *destination, id);
 					}
+				}
 			}
 			data[copy.kind.empty() ? "UUID" : "instanceId"] = id;
 			return data;
@@ -133,9 +153,11 @@ namespace Inspector
 
 	std::string InstanceName(const GameObject& node, const std::string& id)
 	{
-		if (!node.editorData.contains("componentNames")) return {};
-		const auto& names = node.editorData.at("componentNames");
-		if (!names.contains(id) || !names.at(id).is_string()) return {};
+		if (!node.editorData.contains("componentNames"))
+			return {};
+		const nlohmann::ordered_json& names = node.editorData.at("componentNames");
+		if (!names.contains(id) || !names.at(id).is_string())
+			return {};
 		return names.at(id).get<std::string>();
 	}
 
@@ -145,21 +167,27 @@ namespace Inspector
 	{
 		if (type == SCRIPT)
 		{
-			auto bindings = Bindings(node, &references);
-			for (auto& [id, key] : references)
+			std::map<std::string, std::string> bindings = Bindings(node, &references);
+			for (std::pair<const std::string, std::string>& idEntry : references)
 			{
-				if (bindings.at(key).empty()) key.clear();
+				std::string& key = idEntry.second;
+				if (bindings.at(key).empty())
+					key.clear();
 			}
-			if (bindings.contains("controller")) references[bindings.at("controller")] = "controller";
+			if (bindings.contains("controller"))
+				references[bindings.at("controller")] = "controller";
 		}
 		if ((type == MESH_RENDERER || type == PARTICLE_EMITTER) && property.empty() && ScriptUI::Scene().Playing())
 		{
-			auto& slot = SlotFor(node, type);
-			if (auto surface = slot.GetSharedMaterial()) material = surface->Save();
+			MaterialSlot& slot = SlotFor(node, type);
+			if (std::shared_ptr<Material> surface = slot.GetSharedMaterial())
+				material = surface->Save();
 			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(slot.MaterialId().c_str()))
 			{
-				if (type == PARTICLE_EMITTER) value["Burst"]["material"] = "";
-				else value["Material Uuid"] = "";
+				if (type == PARTICLE_EMITTER)
+					value["Burst"]["material"] = "";
+				else
+					value["Material Uuid"] = "";
 			}
 		}
 	}
@@ -167,18 +195,20 @@ namespace Inspector
 	void Clip::Remap(Json& v, GameObject& node, const std::string& id) const
 	{
 		if (v.is_array())
-			for (auto& item : v)
+			for (nlohmann::ordered_json& item : v)
 				Remap(item, node, id);
-		if (!v.is_string()) return;
+		if (!v.is_string())
+			return;
 		if (v == owner)
 			v = node.uuid;
 		else if (v == instance)
 			v = id;
 		else if (node.uuid != owner && references.contains(v.get<std::string>()))
 		{
-			const auto& key = references.at(v.get<std::string>());
-			auto targets = Bindings(node);
-			if (!targets.contains(key) || targets.at(key).empty()) throw std::runtime_error(node.name + " has no matching component for a copied reference.");
+			const std::string& key = references.at(v.get<std::string>());
+			std::map<std::string, std::string> targets = Bindings(node);
+			if (!targets.contains(key) || targets.at(key).empty())
+				throw std::runtime_error(node.name + " has no matching component for a copied reference.");
 			v = targets.at(key);
 		}
 	}
@@ -230,8 +260,8 @@ namespace Inspector
 				result["Camera"] = Camera{}.Settings();
 				break;
 			case REFLECTION_PROBE:
-				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f},
-					{"priority", 0}, {"captureMode", 0}, {"captureSize", 128}, {"refreshFrames", 1}, {"planeTolerance", .08f}};
+				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f}, {"priority", 0},
+					{"captureMode", 0}, {"captureSize", 128}, {"refreshFrames", 1}, {"planeTolerance", .08f}};
 				break;
 			case LIGHT:
 				result["Light"] = LightSettings{}.Save();
@@ -270,15 +300,22 @@ namespace Inspector
 				result["fields"] = Json::object();
 				break;
 			case AUDIO_SOURCE:
-				if (Entry()) result = Audio::Source();
+				if (Entry())
+					result = Audio::Source();
 				break;
-			case MUSIC_PLAYER: result["Audio"] = Audio::Player(); break;
-			case AUDIO_LISTENER: result["Audio"] = {{"overrideCamera", false}}; break;
+			case MUSIC_PLAYER:
+				result["Audio"] = Audio::Player();
+				break;
+			case AUDIO_LISTENER:
+				result["Audio"] = {{"overrideCamera", false}};
+				break;
 			case COLLIDERS:
-				if (Entry()) result = ColliderSettings{Id(0), kind}.Describe();
+				if (Entry())
+					result = ColliderSettings{Id(0), kind}.Describe();
 				break;
 			case JOINTS:
-				if (Entry()) result = ComponentJoints::Initial(kind).Save();
+				if (Entry())
+					result = ComponentJoints::Initial(kind).Save();
 				break;
 			default:
 				break;
@@ -295,14 +332,18 @@ namespace Inspector
 
 	void Objects::Keep(const Section* part)
 	{
-		if (!play) return;
+		if (!play)
+			return;
 		using State = InspectorPlay::State;
 		bool on = false, off = false, unavailable = false;
-		auto type = part ? part->type : NONE;
-		auto key = [&](size_t i) { return part && part->Entry() ? part->Id(i) : std::string{}; };
+		CO_TYPE type = part ? part->type : NONE;
+		auto key = [&](size_t i)
+		{
+			return part && part->Entry() ? part->Id(i) : std::string{};
+		};
 		for (size_t i = 0; i < nodes.size(); ++i)
 		{
-			auto state = play->Get(*nodes[i], type, key(i));
+			InspectorPlay::State state = play->Get(*nodes[i], type, key(i));
 			unavailable |= state == State::Unavailable;
 			on |= state == State::On || state == State::Mixed;
 			off |= state == State::Off || state == State::Mixed;
@@ -313,24 +354,36 @@ namespace Inspector
 			for (size_t i = 0; i < nodes.size(); ++i)
 				play->Set(*nodes[i], type, key(i), value);
 		const char* hint = "Keep node properties and every component on each selected node. Resets on Stop.";
-		if (unavailable) hint = "Keep applies only to unlocked objects and components from the original scene.";
-		else if (part) hint = "Bring the final values of this component back to the scene when Play stops.";
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", hint);
+		if (unavailable)
+			hint = "Keep applies only to unlocked objects and components from the original scene.";
+		else if (part)
+			hint = "Bring the final values of this component back to the scene when Play stops.";
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", hint);
 		ImGui::EndDisabled();
 	}
 
 	void Objects::AttachDrop()
 	{
-		auto* window = ImGui::GetCurrentWindow();
-		if (!ImGui::BeginDragDropTargetCustom(window->InnerRect, ImGui::GetID("DropScript"))) return;
-		if (auto* p = ImGui::AcceptDragDropPayload("ScriptPath"))
+		ImGuiWindow* window = ImGui::GetCurrentWindow();
+		if (!ImGui::BeginDragDropTargetCustom(window->InnerRect, ImGui::GetID("DropScript")))
+			return;
+		if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("ScriptPath"))
 		{
 			panel.dropScript = static_cast<const char*>(p->Data);
 			std::vector<std::string> options;
-			for (auto& [name, info] : Types().items())
-				if (info.at("path") == panel.dropScript) options.push_back(name);
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : Types().items())
+			{
+				const std::string& name = nameEntry.key();
+				const nlohmann::ordered_json& info = nameEntry.value();
+				if (info.at("path") == panel.dropScript)
+					options.push_back(name);
+			}
 			if (options.size() == 1)
-				pending = [this, name = options.front()] { Add(SCRIPT, name); };
+				pending = [this, name = options.front()]
+				{
+					Add(SCRIPT, name);
+				};
 			else
 				panel.addMenu.Open();
 		}
@@ -341,13 +394,24 @@ namespace Inspector
 	{
 		AddMenu::Entries entries;
 		const std::function<void(CO_TYPE, const std::string&, const std::string&, const std::string&, const std::string&)> option =
-			[this, &entries](CO_TYPE type, const std::string& category, const std::string& name, const std::string& tip, const std::string& kind)
+			[this, &entries](
+				CO_TYPE type, const std::string& category, const std::string& name, const std::string& tip, const std::string& kind)
 		{
 			AddMenu::Entry entry{std::to_string(type) + ":" + kind, name, category, ComponentIcon(type), tip};
 			const bool repeats = !kind.empty();
-			if (!repeats && std::ranges::all_of(nodes, [type](GameObject* node) { return node->GetComponent(type); }))
+			if (!repeats &&
+				std::ranges::all_of(nodes, [type](GameObject* node)
+			{
+				return node->GetComponent(type);
+			}))
 				entry.unavailable = nodes.size() == 1 ? "This node already has it." : "Every selected node already has it.";
-			entry.add = [this, type, kind] { pending = [this, type, kind] { Add(type, kind); }; };
+			entry.add = [this, type, kind]
+			{
+				pending = [this, type, kind]
+				{
+					Add(type, kind);
+				};
+			};
 			entries.push_back(entry);
 		};
 		// A dropped script file lists only its own classes.
@@ -357,9 +421,11 @@ namespace Inspector
 		{
 			const std::string& name = type.key();
 			const std::string path = type->value("path", "");
-			if (!dropped || path == panel.dropScript) option(SCRIPT, dropped ? "" : "Scripts", name, path, name);
+			if (!dropped || path == panel.dropScript)
+				option(SCRIPT, dropped ? "" : "Scripts", name, path, name);
 		}
-		if (dropped) return entries;
+		if (dropped)
+			return entries;
 
 		option(TRANSFORM, "", "Transform", "Local position, rotation and scale", "");
 		option(ANIMATOR, "Animation", "Animator", "Play and blend animation clips", "");
@@ -378,7 +444,8 @@ namespace Inspector
 			option(JOINTS, "Physics/Joints", Label(shape), "Constrain motion relative to a body or the world", shape);
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint", "");
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material", "");
-		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i) option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "", "");
+		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
+			option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "", "");
 
 		AddMenu::Entry script{"NewScript", "New script", "", ComponentIcon(SCRIPT), "Create a script in Assets and add it"};
 		script.form = [this](const std::string& query, bool opening)
@@ -391,13 +458,21 @@ namespace Inspector
 
 	void Objects::PasteMenu()
 	{
-		if (!ImGui::BeginPopupContextItem("Paste component")) return;
+		if (!ImGui::BeginPopupContextItem("Paste component"))
+			return;
 		const Clip& copy = panel.component;
 		const bool copied = copy.type != NONE;
-		const bool available = copied && (!copy.kind.empty() ||
-			std::ranges::any_of(nodes, [&copy](GameObject* node) { return !node->GetComponent(copy.type); }));
+		const bool available = copied &&
+			(!copy.kind.empty() ||
+				std::ranges::any_of(nodes, [&copy](GameObject* node)
+		{
+			return !node->GetComponent(copy.type);
+		}));
 		if (ImGui::MenuItem("Paste Component as New", nullptr, false, available))
-			pending = [this] { Add(panel.component.type, panel.component.kind, &panel.component); };
+			pending = [this]
+			{
+				Add(panel.component.type, panel.component.kind, &panel.component);
+			};
 		if (!available && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", copied ? "Every selected node already has this component." : "Copy a component first.");
 		ImGui::EndPopup();
@@ -405,9 +480,11 @@ namespace Inspector
 
 	void Objects::CheckScriptPaste(const std::string& kind, const Json& value, const Json& objects) const
 	{
-		const auto& schema = Types().at(kind).at("fields");
-		for (const auto& [key, field] : value.at("fields").items())
+		const nlohmann::ordered_json& schema = Types().at(kind).at("fields");
+		for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& keyEntry : value.at("fields").items())
 		{
+			const std::string& key = keyEntry.key();
+			const nlohmann::ordered_json& field = keyEntry.value();
 			if (!schema.contains(key) || schema.at(key).at("type") != field.at("type"))
 			{
 				throw std::runtime_error("Field no longer matches the compiled script: " + key);
@@ -418,18 +495,23 @@ namespace Inspector
 
 	void Objects::Add(CO_TYPE type, std::string kind, const Clip* copy)
 	{
-		if (playing || locked) return;
+		if (playing || locked)
+			return;
 		for (size_t index = 0; index < nodes.size(); ++index)
 		{
-			auto* o = nodes[index];
-			if (!o->parent) continue;
+			GameObject* o = nodes[index];
+			if (!o->parent)
+				continue;
 			std::string id;
 			if (type == AUDIO_SOURCE)
 			{
-				if (!o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
-				auto* sources = o->GetComponent<ComponentAudio>(type);
-				if (!sources) sources = static_cast<ComponentAudio*>(o->CreateComponent(type));
-				else sources->settings.push_back(Audio::Source());
+				if (!o->GetComponent(TRANSFORM))
+					o->CreateComponent(TRANSFORM);
+				ComponentAudio* sources = o->GetComponent<ComponentAudio>(type);
+				if (!sources)
+					sources = static_cast<ComponentAudio*>(o->CreateComponent(type));
+				else
+					sources->settings.push_back(Audio::Source());
 				id = sources->settings.back().at("instanceId");
 			}
 			else if (type == COLLIDERS)
@@ -438,17 +520,19 @@ namespace Inspector
 				id = ComponentJoints::Add(o, kind).instanceId;
 			else if (type == SCRIPT)
 			{
-				auto result = project.Attach(scene, o->uuid, kind);
+				Authoring::Result result = project.Attach(scene, o->uuid, kind);
 				Check(result);
 				id = result.data.at("instanceId");
 			}
 			else
 			{
-				if (o->GetComponent(type)) continue;
+				if (o->GetComponent(type))
+					continue;
 				if (!UI::IsType(type) && type != TRANSFORM && !o->GetComponent(TRANSFORM))
 					o->CreateComponent(TRANSFORM);
 				Component* component = UI::IsType(type) ? UI::Attach(o, type) : o->CreateComponent(type);
-				if (!component) throw std::runtime_error("Unable to attach the component to " + o->name);
+				if (!component)
+					throw std::runtime_error("Unable to attach the component to " + o->name);
 				id = component->uuid;
 			}
 			if (copy)
@@ -456,7 +540,7 @@ namespace Inspector
 				Section added{type, kind, kind};
 				try
 				{
-					auto value = Pasted(*copy, o, id);
+					nlohmann::ordered_json value = Pasted(*copy, o, id);
 					if (type == SCRIPT)
 					{
 						CheckScriptPaste(kind, value, Scripts::Snapshot(scene.Authored()));
@@ -471,9 +555,10 @@ namespace Inspector
 						project.ChangeScript(scene, id, Authoring::Change::Remove);
 					else if (type == AUDIO_SOURCE)
 					{
-						auto& entries = o->GetComponent<ComponentAudio>(type)->settings;
+						nlohmann::ordered_json& entries = o->GetComponent<ComponentAudio>(type)->settings;
 						entries.erase(entries.size() - 1);
-						if (entries.empty()) o->DeleteComponent(type);
+						if (entries.empty())
+							o->DeleteComponent(type);
 					}
 					else if (type == COLLIDERS)
 						o->GetComponent<ComponentColliders>(type)->entries.pop_back();
@@ -488,20 +573,25 @@ namespace Inspector
 			{
 				std::string alias = copy->alias;
 				int suffix = 2;
-				const auto& names = o->editorData;
+				const nlohmann::ordered_json& names = o->editorData;
 				while (names.contains("componentNames") &&
-					std::ranges::any_of(names.at("componentNames"), [&](const Json& value) { return value == alias; }))
+					std::ranges::any_of(names.at("componentNames"), [&](const Json& value)
+				{
+					return value == alias;
+				}))
 				{
 					alias = copy->alias + " " + std::to_string(suffix++);
 				}
 				SetName(*o, id, alias);
 			}
-			if (navigation && index == 0) Navigate(id);
+			if (navigation && index == 0)
+				Navigate(id);
 		}
 		if (navigation && kind.empty() && nodes.front()->GetComponent(type))
 			Navigate(nodes.front()->GetComponent(type)->uuid);
 		panel.filter.clear();
-		if (navigation && type != SCRIPT) navigation->scriptsOnly = false;
+		if (navigation && type != SCRIPT)
+			navigation->scriptsOnly = false;
 	}
 
 	void Objects::ExecutePending()
@@ -515,7 +605,8 @@ namespace Inspector
 		// Adding a behaviour can also add required components. Save only the selected
 		// nodes and restore changes in place so unrelated scene pointers stay valid.
 		std::vector<Json> before;
-		for (auto* object : nodes) before.push_back(object->Save());
+		for (GameObject* object : nodes)
+			before.push_back(object->Save());
 		try
 		{
 			pending();
@@ -524,26 +615,32 @@ namespace Inspector
 		{
 			for (size_t i = 0; i < nodes.size(); ++i)
 			{
-				auto* object = nodes[i];
-				const auto& saved = before[i];
-				if (object->Save() == saved) continue;
+				GameObject* object = nodes[i];
+				const nlohmann::ordered_json& saved = before[i];
+				if (object->Save() == saved)
+					continue;
 				object->editorData = saved.value("Editor", Json{});
 				std::set<CO_TYPE> original;
-				for (const auto& data : saved.at("Components"))
+				for (const nlohmann::ordered_json& data : saved.at("Components"))
 				{
-					const auto type = data.at("Type").get<CO_TYPE>();
+					const CO_TYPE type = data.at("Type").get<CO_TYPE>();
 					original.insert(type);
-					auto* component = object->GetComponent(type);
-					if (component && component->Save() == data) continue;
-					if (!component) component = object->CreateComponent(type);
+					Component* component = object->GetComponent(type);
+					if (component && component->Save() == data)
+						continue;
+					if (!component)
+						component = object->CreateComponent(type);
 					component->Load({data});
 				}
 				std::vector<CO_TYPE> added;
-				for (auto& [type, component] : object->components)
+				for (std::pair<const CO_TYPE, Component*>& typeEntry : object->components)
 				{
-					if (!original.contains(type)) added.push_back(type);
+					const CO_TYPE& type = typeEntry.first;
+					if (!original.contains(type))
+						added.push_back(type);
 				}
-				for (auto type : added) object->DeleteComponent(type);
+				for (CO_TYPE type : added)
+					object->DeleteComponent(type);
 			}
 			throw;
 		}
@@ -551,25 +648,27 @@ namespace Inspector
 
 	void Objects::Assign(Section& part, size_t i, Json value)
 	{
-		auto* node = nodes.at(i);
-		auto* c = node->GetComponent(part.type);
+		GameObject* node = nodes.at(i);
+		Component* c = node->GetComponent(part.type);
 		if (part.type == SCRIPT)
 		{
-			if (playing) throw std::runtime_error("Use live field editing during Play.");
+			if (playing)
+				throw std::runtime_error("Use live field editing during Play.");
 			Replace(static_cast<ComponentScript*>(c)->entries, value);
 		}
 		else if (part.type == AUDIO_SOURCE && part.Entry())
 		{
-			auto* entry = static_cast<ComponentAudio*>(c)->Find(value.at("instanceId"));
-			if (!entry) throw std::runtime_error("Missing AudioSource");
+			nlohmann::ordered_json* entry = static_cast<ComponentAudio*>(c)->Find(value.at("instanceId"));
+			if (!entry)
+				throw std::runtime_error("Missing AudioSource");
 			*entry = value;
 		}
 		else if (part.type == COLLIDERS && part.Entry())
 			Replace(static_cast<ComponentColliders*>(c)->entries, value);
 		else if (part.type == JOINTS && part.Entry())
 		{
-			auto target = value.value("connected", "");
-			auto* root = SceneProperties::Instance()->root;
+			std::string target = value.value("connected", "");
+			GameObject* root = SceneProperties::Instance()->root;
 			if (!target.empty() && (!Scripts::Find(root, target) || node->uuid == target || root->uuid == target))
 				throw std::runtime_error("Choose another object in this scene for the joint.");
 			Replace(static_cast<ComponentJoints*>(c)->entries, value);
@@ -581,41 +680,46 @@ namespace Inspector
 		}
 		else if (part.type == MESH_RENDERER)
 		{
-			auto* m = static_cast<ComponentMeshRenderer*>(c);
-			auto mesh = value.value("Mesh Uuid", ""), material = value.value("Material Uuid", "");
-			auto* pool = ResourceProperties::Instance();
-			auto* target = pool->Find<ResourceMesh>(mesh.c_str());
-			if (!mesh.empty() && !target) throw std::runtime_error("Missing mesh");
+			ComponentMeshRenderer* m = static_cast<ComponentMeshRenderer*>(c);
+			std::string mesh = value.value("Mesh Uuid", ""), material = value.value("Material Uuid", "");
+			ResourceProperties* pool = ResourceProperties::Instance();
+			ResourceMesh* target = pool->Find<ResourceMesh>(mesh.c_str());
+			if (!mesh.empty() && !target)
+				throw std::runtime_error("Missing mesh");
 			if (!material.empty() && material != m->MaterialId() && !pool->Find<ResourceMaterial>(material.c_str()))
 				throw std::runtime_error("Missing material");
 			m->SetLods(value.value("lods", Json::array()));
-			if (!value.contains("Lightmap")) m->lightmap.reset();
+			if (!value.contains("Lightmap"))
+				m->lightmap.reset();
 			else if (!m->lightmap || m->lightmap->Save() != value.at("Lightmap"))
 				m->lightmap = std::make_unique<BakedSurface>(value.at("Lightmap"));
 			if (!m->properties.values.empty() || value.contains("MaterialOverrides"))
-				m->properties.Load(value.value("MaterialOverrides", Json::object()),
-					value.value("MaterialOverrideSemantics", Json::object()));
+				m->properties.Load(value.value("MaterialOverrides", Json::object()), value.value("MaterialOverrideSemantics", Json::object()));
 			m->SetRenderOptions(value);
 			m->active = value.at("Active");
-			if (m->Resource() != target || mesh.empty()) m->AssignMesh(mesh);
-			if (m->MaterialId() != material) m->AssignMaterial(material);
+			if (m->Resource() != target || mesh.empty())
+				m->AssignMesh(mesh);
+			if (m->MaterialId() != material)
+				m->AssignMaterial(material);
 			m->SetNormals(Debug_Normals(value.at("Normals").get<int>()), value.at("Normals_Magnitude"));
 		}
 		else
 			c->Load({value});
-		if (playing) Physics::Invalidate();
+		if (playing)
+			Physics::Invalidate();
 	}
 
 	void Objects::Action(Section part, const std::string& action)
 	{
-		auto type = part.type;
+		CO_TYPE type = part.type;
 		std::vector<Json> prepared;
 		if (action == "Paste")
 		{
-			if (type == SCRIPT) snapshot = Scripts::Snapshot(scene.Authored());
+			if (type == SCRIPT)
+				snapshot = Scripts::Snapshot(scene.Authored());
 			for (size_t i = 0; i < nodes.size(); ++i)
 			{
-				auto value = Pasted(panel.component, nodes[i], part.Id(i));
+				nlohmann::ordered_json value = Pasted(panel.component, nodes[i], part.Id(i));
 				if (type == SCRIPT)
 				{
 					CheckScriptPaste(part.kind, value, snapshot);
@@ -627,36 +731,44 @@ namespace Inspector
 		}
 		for (size_t i = 0; i < nodes.size(); ++i)
 		{
-			auto* node = nodes[i];
-			auto* c = node->GetComponent(type);
-			auto id = part.Id(i);
+			GameObject* node = nodes[i];
+			Component* c = node->GetComponent(type);
+			std::string id = part.Id(i);
 			if (action == "Remove")
 			{
 				if (!part.Entry())
 					node->DeleteComponent(type);
 				else if (type == AUDIO_SOURCE)
 				{
-					auto& entries = static_cast<ComponentAudio*>(c)->settings.get_ref<Json::array_t&>();
-					std::erase_if(entries, [&](auto& e) { return e.at("instanceId") == id; });
-					if (entries.empty()) node->DeleteComponent(type);
+					std::vector<nlohmann::ordered_json>& entries = static_cast<ComponentAudio*>(c)->settings.get_ref<Json::array_t&>();
+					std::erase_if(entries, [&](nlohmann::ordered_json& e)
+					{
+						return e.at("instanceId") == id;
+					});
+					if (entries.empty())
+						node->DeleteComponent(type);
 				}
 				else if (type == SCRIPT)
 					Check(project.ChangeScript(scene, id, Authoring::Change::Remove));
 				else
 				{
-					auto erase = [&](auto& entries)
+					auto erase = [&]<class Entries>(Entries& entries)
 					{
-						std::erase_if(entries, [&](auto& item) { return item.instanceId == id; });
+						std::erase_if(entries, [&](const typename Entries::value_type& item)
+						{
+							return item.instanceId == id;
+						});
 						return entries.empty();
 					};
 					bool empty = type == COLLIDERS ? erase(static_cast<ComponentColliders*>(c)->entries)
 												   : erase(static_cast<ComponentJoints*>(c)->entries);
-					if (empty) node->DeleteComponent(type);
+					if (empty)
+						node->DeleteComponent(type);
 				}
 				SetName(*node, id, "");
 				continue;
 			}
-			auto value = action == "Reset" ? part.Defaults() : std::move(prepared[i]);
+			nlohmann::ordered_json value = action == "Reset" ? part.Defaults() : std::move(prepared[i]);
 			value[part.Entry() ? "instanceId" : "UUID"] = id;
 			if (type == SCRIPT)
 			{
@@ -671,19 +783,21 @@ namespace Inspector
 
 	void Objects::Menu(Section& part)
 	{
-		auto type = part.type;
-		auto id = part.Id(0);
+		CO_TYPE type = part.type;
+		std::string id = part.Id(0);
 		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS || type == AUDIO_SOURCE);
 		auto item = [](const char* label, bool enabled, const char* why)
 		{
 			bool selected = ImGui::MenuItem(label, nullptr, false, enabled);
-			if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why);
+			if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("%s", why);
 			return selected;
 		};
 		if (!locked)
 		{
 			const bool enabled = part.data.front().at(part.Entry() ? "enabled" : "Active");
-			if (ImGui::MenuItem(enabled ? "Disable" : "Enable")) SetEnabled(part, !enabled);
+			if (ImGui::MenuItem(enabled ? "Disable" : "Enable"))
+				SetEnabled(part, !enabled);
 			if (ImGui::MenuItem("Rename...", nullptr, false, !playing && nodes.size() == 1))
 			{
 				panel.renameId = id;
@@ -694,11 +808,13 @@ namespace Inspector
 		}
 		if (type == SCRIPT)
 		{
-			if (ImGui::MenuItem("Open Source")) OpenScript(part.data[0].at("assetId"));
+			if (ImGui::MenuItem("Open Source"))
+				OpenScript(part.data[0].at("assetId"));
 			if (!locked && !playing && ImGui::BeginMenu("Reassign"))
 			{
-				for (auto& [name, info] : Types().items())
+				for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : Types().items())
 				{
+					const std::string& name = nameEntry.key();
 					if (ImGui::MenuItem(name.c_str()))
 					{
 						pending = [this, part, name]
@@ -712,7 +828,7 @@ namespace Inspector
 			}
 			if (!locked && !playing)
 			{
-				for (auto action : {Authoring::Change::Up, Authoring::Change::Down})
+				for (Authoring::Change action : {Authoring::Change::Up, Authoring::Change::Down})
 					if (ImGui::MenuItem(action == Authoring::Change::Up ? "Move Up" : "Move Down"))
 						pending = [this, part, action]
 						{
@@ -724,15 +840,23 @@ namespace Inspector
 		}
 		bool editable = !locked && !playing;
 		if (item("Reset", editable && !group, "Reset individual entries in Edit mode."))
-			pending = [this, part] { Action(part, "Reset"); };
+			pending = [this, part]
+			{
+				Action(part, "Reset");
+			};
 		if (item("Copy Component", !group, "Copy an individual entry."))
 			panel.component = Clip(part, *nodes.front(), part.data.front());
 		const bool same = type == panel.component.type && part.kind == panel.component.kind;
 		if (item("Paste Component Values", same && editable, "Copy a compatible component and stop Play."))
-			pending = [this, part] { Action(part, "Paste"); };
-		if (item("Paste Component as New", same && editable && part.Entry(),
-				 "This component cannot repeat or the clipboard is incompatible."))
-			pending = [this] { Add(panel.component.type, panel.component.kind, &panel.component); };
+			pending = [this, part]
+			{
+				Action(part, "Paste");
+			};
+		if (item("Paste Component as New", same && editable && part.Entry(), "This component cannot repeat or the clipboard is incompatible."))
+			pending = [this]
+			{
+				Add(panel.component.type, panel.component.kind, &panel.component);
+			};
 		if (item("Duplicate", part.Entry() && editable, "Only scripts, colliders and joints can repeat."))
 			pending = [this, part]
 			{
@@ -741,39 +865,49 @@ namespace Inspector
 					Clip copy(part, *nodes[i], part.data[i], {}, i);
 					std::vector<GameObject*> one{nodes[i]};
 					Objects single{panel, scene, column, one};
-					if (i == 0) single.navigation = navigation;
+					if (i == 0)
+						single.navigation = navigation;
 					single.Add(part.type, part.kind, &copy);
 				}
 			};
-		bool required = std::ranges::any_of(nodes, [&](auto* o)
+		bool required = std::ranges::any_of(nodes, [&](GameObject* o)
 		{
-			if (type == RIGIDBODY) return o->GetComponent(JOINTS) != nullptr;
+			if (type == RIGIDBODY)
+				return o->GetComponent(JOINTS) != nullptr;
 			return type == TRANSFORM &&
-				   std::ranges::any_of(o->components, [](auto& x) { return x.first != TRANSFORM && x.first != SCRIPT; });
+				std::ranges::any_of(o->components, [](std::pair<const CO_TYPE, Component*>& x)
+			{
+				return x.first != TRANSFORM && x.first != SCRIPT;
+			});
 		});
 		ImGui::Separator();
 		std::string why = "Another component requires this one, or Play is running.";
 		if (editable && !required && !Types().empty())
 		{
-			auto rows = Scripts::Snapshot(scene.Authored());
+			nlohmann::ordered_json rows = Scripts::Snapshot(scene.Authored());
 			if (project.Validate(rows).ok)
 			{
 				std::set<std::string> removing;
 				for (size_t i = 0; i < nodes.size(); ++i)
 					removing.insert(part.Id(i));
-				for (auto& row : rows)
+				for (nlohmann::ordered_json& row : rows)
 				{
-					auto& list = row.at("Components").get_ref<Json::array_t&>();
+					std::vector<nlohmann::ordered_json>& list = row.at("Components").get_ref<Json::array_t&>();
 					std::erase_if(list, [&](Json& c)
 					{
-						if (c.at("Type") != type) return false;
-						if (!part.Entry()) return removing.contains(c.at("UUID"));
-						auto& entries = c.at("Entries").get_ref<Json::array_t&>();
-						auto count = std::erase_if(entries, [&](const Json& e) { return removing.contains(e.at("instanceId")); });
+						if (c.at("Type") != type)
+							return false;
+						if (!part.Entry())
+							return removing.contains(c.at("UUID"));
+						std::vector<nlohmann::ordered_json>& entries = c.at("Entries").get_ref<Json::array_t&>();
+						size_t count = std::erase_if(entries, [&](const Json& e)
+						{
+							return removing.contains(e.at("instanceId"));
+						});
 						return count && entries.empty();
 					});
 				}
-				auto check = project.Validate(rows);
+				Authoring::Result check = project.Validate(rows);
 				if (!check.ok)
 				{
 					required = true;
@@ -781,46 +915,57 @@ namespace Inspector
 				}
 			}
 		}
-		if (item("Remove Component", editable && !required, why.c_str())) pending = [this, part] { Action(part, "Remove"); };
+		if (item("Remove Component", editable && !required, why.c_str()))
+			pending = [this, part]
+			{
+				Action(part, "Remove");
+			};
 	}
 
 	void Objects::BuildDirectory()
 	{
-		auto& first = *nodes.front();
-		if (!playing && nodes.size() == 1) sources = PrefabEditor::Sources(first);
+		GameObject& first = *nodes.front();
+		if (!playing && nodes.size() == 1)
+			sources = PrefabEditor::Sources(first);
 		if (playing && first.GetComponent(SCRIPT) && Scripts::Running())
 		{
-			auto ids = Json::array();
-			for (auto* node : nodes)
-				if (auto* group = node->GetComponent<ComponentScript>(SCRIPT))
-					for (auto& e : group->entries)
+			nlohmann::ordered_json ids = Json::array();
+			for (GameObject* node : nodes)
+				if (ComponentScript* group = node->GetComponent<ComponentScript>(SCRIPT))
+					for (ScriptEntry& e : group->entries)
 						ids.push_back(e.instanceId);
 			live = Scripts::Invoke({{"op", "inspect"}, {"ids", ids}});
 		}
-		for (auto& [type, component] : first.components)
+		for (std::pair<const CO_TYPE, Component*>& typeEntry : first.components)
 		{
+			const CO_TYPE& type = typeEntry.first;
+			Component*& component = typeEntry.second;
 			std::vector<Json> parts;
-			for (auto* object : nodes)
+			for (GameObject* object : nodes)
 			{
-				auto* match = object->GetComponent(type);
-				if (!match) break;
-				auto data = match->Save();
+				Component* match = object->GetComponent(type);
+				if (!match)
+					break;
+				nlohmann::ordered_json data = match->Save();
 				if (type == MESH_RENDERER)
 				{
-					for (auto key : {"Material Uuid", "Mesh Uuid", "Model Uuid"})
+					for (const char* key : {"Material Uuid", "Mesh Uuid", "Model Uuid"})
 					{
-						if (!data.contains(key)) data[key] = "";
+						if (!data.contains(key))
+							data[key] = "";
 					}
 				}
 				parts.push_back(std::move(data));
 			}
-			if (parts.size() != nodes.size()) continue;
+			if (parts.size() != nodes.size())
+				continue;
 			std::vector<std::string> path{first.uuid, "Components", std::to_string(type)};
 			if (type != SCRIPT && type != COLLIDERS && type != JOINTS && type != AUDIO_SOURCE)
 			{
-				auto title = Label(ComponentTypeToString(type));
-				auto alias = InstanceName(first, component->uuid);
-				if (!alias.empty() && parts.size() == 1) title = alias + " (" + title + ")";
+				std::string title = Label(ComponentTypeToString(type));
+				std::string alias = InstanceName(first, component->uuid);
+				if (!alias.empty() && parts.size() == 1)
+					title = alias + " (" + title + ")";
 				Section part{type, title, {}, std::move(parts)};
 				part.overridden = PrefabEditor::Property(sources, path, false);
 				sections.push_back(std::move(part));
@@ -831,14 +976,14 @@ namespace Inspector
 			for (size_t i = 0; i < parts.size(); ++i)
 				keys.push_back(EntryKeys(*nodes[i], type, parts[i].at("Entries")));
 			std::map<std::string, int> counts;
-			const auto& samples = parts.front().at("Entries");
+			const nlohmann::ordered_json& samples = parts.front().at("Entries");
 			for (size_t index = 0; index < samples.size(); ++index)
 			{
-				auto& sample = samples[index];
-				const auto& key = keys.front()[index];
+				const nlohmann::ordered_json& sample = samples[index];
+				const std::string& key = keys.front()[index];
 				std::string kind = sample.at(type == SCRIPT ? "className" : "shape");
-				auto title = type == SCRIPT ? kind : Label(kind);
-				const auto alias = InstanceName(first, sample.at("instanceId"));
+				std::string title = type == SCRIPT ? kind : Label(kind);
+				const std::string alias = InstanceName(first, sample.at("instanceId"));
 				if (!alias.empty())
 				{
 					title = alias + " (" + (type == SCRIPT ? "C# " : "") + title + ")";
@@ -854,7 +999,7 @@ namespace Inspector
 					size_t match = index;
 					if (nodes.size() > 1)
 					{
-						auto count = std::ranges::count(keys[i], key);
+						std::ptrdiff_t count = std::ranges::count(keys[i], key);
 						if (count != 1)
 						{
 							ambiguous |= count > 1;
@@ -863,18 +1008,24 @@ namespace Inspector
 						match = std::ranges::find(keys[i], key) - keys[i].begin();
 					}
 					Json data = parts[i].at("Entries").at(match);
-					if (type == COLLIDERS) data = data.get<ColliderSettings>().Describe();
-					const auto instance = data.at("instanceId").get<std::string>();
+					if (type == COLLIDERS)
+						data = data.get<ColliderSettings>().Describe();
+					const std::string instance = data.at("instanceId").get<std::string>();
 					if (type == SCRIPT && live.contains(instance))
 					{
-						const auto& info = live.at(instance);
+						const nlohmann::ordered_json& info = live.at(instance);
 						data["enabled"] = info.at("enabled");
-						if (info.at("failed") == true && i == 0) part.title += " (faulted)";
+						if (info.at("failed") == true && i == 0)
+							part.title += " (faulted)";
 						if (!part.missing)
 						{
-							for (const auto& [field, schema] : Types().at(kind).at("fields").items())
+							for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& fieldEntry :
+								Types().at(kind).at("fields").items())
 							{
-								if (!info.at("values").contains(field)) continue;
+								const std::string& field = fieldEntry.key();
+								const nlohmann::ordered_json& schema = fieldEntry.value();
+								if (!info.at("values").contains(field))
+									continue;
 								data["fields"][field] = {{"type", schema.at("type")}, {"value", info.at("values").at(field)},
 									{"reference", Authoring::Project::IsReferenceField(schema)}};
 							}
@@ -882,8 +1033,9 @@ namespace Inspector
 					}
 					part.data.push_back(std::move(data));
 				}
-				if (part.data.size() != nodes.size()) continue;
-				auto entryPath = path;
+				if (part.data.size() != nodes.size())
+					continue;
+				std::vector<std::string> entryPath = path;
 				entryPath.insert(entryPath.end(), {"Entries", part.Id(0)});
 				part.overridden = PrefabEditor::Property(sources, entryPath, false);
 				sections.push_back(std::move(part));
@@ -893,8 +1045,12 @@ namespace Inspector
 
 	void Objects::Rename()
 	{
-		if (panel.renameId.empty()) return;
-		auto it = std::ranges::find_if(sections, [&](const Section& part) { return part.Id(0) == panel.renameId; });
+		if (panel.renameId.empty())
+			return;
+		std::vector<Inspector::Section>::iterator it = std::ranges::find_if(sections, [&](const Section& part)
+		{
+			return part.Id(0) == panel.renameId;
+		});
 		if (it == sections.end() || locked || playing || nodes.size() != 1)
 		{
 			panel.renameId.clear();
@@ -911,15 +1067,16 @@ namespace Inspector
 			return;
 		}
 		ImGui::TextUnformatted("Component display name");
-		if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-		bool apply = ImGui::InputTextWithHint("##Alias", "Default name", &panel.renameText,
-			ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		bool apply = ImGui::InputTextWithHint(
+			"##Alias", "Default name", &panel.renameText, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
 		apply |= ImGui::Button("Apply");
 		ImGui::SameLine();
 		bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
 		if (apply)
 		{
-			auto name = panel.renameText;
+			std::string name = panel.renameText;
 			name.erase(0, name.find_first_not_of(" \t"));
 			name.erase(name.find_last_not_of(" \t") + 1);
 			SetName(*nodes.front(), panel.renameId, name);
@@ -934,15 +1091,16 @@ namespace Inspector
 
 	void Objects::SetEnabled(Section& part, bool enabled)
 	{
-		auto key = part.Entry() ? "enabled" : "Active";
+		const char* key = part.Entry() ? "enabled" : "Active";
 		auto set = [&](size_t i, bool value)
 		{
-			if (!part.Entry()) nodes[i]->GetComponent(part.type)->active = value;
+			if (!part.Entry())
+				nodes[i]->GetComponent(part.type)->active = value;
 			else if (playing && part.type == SCRIPT)
 				Scripts::Invoke({{"op", "editInspector"}, {"id", part.Id(i)}, {"enabled", value}});
 			else
 			{
-				auto changed = part.data[i];
+				nlohmann::ordered_json changed = part.data[i];
 				changed[key] = value;
 				Assign(part, i, std::move(changed));
 			}
@@ -950,9 +1108,12 @@ namespace Inspector
 		size_t applied = 0;
 		try
 		{
-			for (; applied < nodes.size(); ++applied) set(applied, enabled);
-			for (auto& data : part.data) data[key] = enabled;
-			if (playing) Physics::Invalidate();
+			for (; applied < nodes.size(); ++applied)
+				set(applied, enabled);
+			for (nlohmann::ordered_json& data : part.data)
+				data[key] = enabled;
+			if (playing)
+				Physics::Invalidate();
 		}
 		catch (const std::exception& e)
 		{
@@ -967,14 +1128,15 @@ namespace Inspector
 
 	void Objects::Details(Section& part, bool all)
 	{
-		const auto type = part.type;
-		auto& first = part.data.front();
+		const CO_TYPE type = part.type;
+		nlohmann::ordered_json& first = part.data.front();
 		drewSection = true;
 		ImGui::PushID(part.Id(0).c_str());
 		if (part.missing)
 		{
 			ImGui::TextWrapped("Missing script %s. Reassign or compile it to edit its fields.", part.kind.c_str());
-			if (ImGui::Button("Reassign or remove...")) ImGui::OpenPopup("Recovery");
+			if (ImGui::Button("Reassign or remove..."))
+				ImGui::OpenPopup("Recovery");
 			if (ImGui::BeginPopup("Recovery"))
 			{
 				Menu(part);
@@ -982,8 +1144,12 @@ namespace Inspector
 			}
 			if (ImGui::CollapsingHeader("Inspect stored values"))
 			{
-				for (const auto& [key, record] : first.at("fields").items())
+				for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : first.at("fields").items())
+				{
+					const std::string& key = keyEntry.key();
+					nlohmann::ordered_json& record = keyEntry.value();
 					ImGui::TextWrapped("%s   %s", key.c_str(), record.at("value").dump().c_str());
+				}
 			}
 		}
 		else
@@ -991,16 +1157,21 @@ namespace Inspector
 			ImGui::BeginDisabled(locked);
 			if (Audio::IsAudio(type))
 			{
-				auto data = part.Entry() ? first : first.at("Audio");
-				auto old = data;
+				nlohmann::ordered_json data = part.Entry() ? first : first.at("Audio");
+				nlohmann::ordered_json old = data;
 				AudioEditor::Fields(type, data, nodes.front());
 				if (data != old)
 				{
 					for (size_t i = 0; i < nodes.size(); ++i)
 					{
-						auto& dest = part.Entry() ? part.data[i] : part.data[i].at("Audio");
-						for (auto& [k, v] : data.items())
-							if (!old.contains(k) || v != old.at(k)) dest[k] = v;
+						nlohmann::ordered_json& dest = part.Entry() ? part.data[i] : part.data[i].at("Audio");
+						for (const NlohmannUtilities::Item<nlohmann::ordered_json>& kEntry : data.items())
+						{
+							const std::string& k = kEntry.key();
+							nlohmann::ordered_json& v = kEntry.value();
+							if (!old.contains(k) || v != old.at(k))
+								dest[k] = v;
+						}
 						Assign(part, i, part.data[i]);
 					}
 				}
@@ -1012,7 +1183,7 @@ namespace Inspector
 			if (type == MESH_RENDERER)
 			{
 				std::vector<ComponentMeshRenderer*> meshes;
-				for (auto* o : nodes)
+				for (GameObject* o : nodes)
 					meshes.push_back(o->GetComponent<ComponentMeshRenderer>(type));
 				try
 				{

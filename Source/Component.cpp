@@ -1,7 +1,7 @@
 #include "Component.h"
+#include "ComponentScript.h"
 
 #include "GameObject.h"
-
 
 Component::Component(GameObject* owner, std::string uuid)
 {
@@ -40,7 +40,6 @@ void Component::Disable()
 
 #pragma region Save/Load
 
-
 nlohmann::ordered_json Component::Save()
 {
 	nlohmann::JsonData data;
@@ -76,23 +75,40 @@ const char* ComponentTypeToString(CO_TYPE type)
 {
 	switch (type)
 	{
-		case TRANSFORM: return "Transform";
-		case MESH_RENDERER: return "Mesh Renderer";
-		case CAMERA: return "Camera";
-		case TESTING: return "Testing";
-		case SCRIPT: return "Script";
-		case COLLIDERS: return "Colliders";
-		case LIGHT: return "Light";
-		case REFLECTION_PROBE: return "Reflection Probe";
-		case RIGIDBODY: return "Rigidbody";
-		case CHARACTER_CONTROLLER: return "Character Controller";
-		case JOINTS: return "Joints";
-		case AUDIO_SOURCE: return "AudioSource";
-		case AUDIO_LISTENER: return "AudioListener";
-		case MUSIC_PLAYER: return "MusicPlayer";
-		case ANIMATOR: return "Animator";
-		case DIRECTOR: return "Director";
-		case PARTICLE_EMITTER: return "Particle Emitter";
+		case TRANSFORM:
+			return "Transform";
+		case MESH_RENDERER:
+			return "Mesh Renderer";
+		case CAMERA:
+			return "Camera";
+		case TESTING:
+			return "Testing";
+		case SCRIPT:
+			return "Script";
+		case COLLIDERS:
+			return "Colliders";
+		case LIGHT:
+			return "Light";
+		case REFLECTION_PROBE:
+			return "Reflection Probe";
+		case RIGIDBODY:
+			return "Rigidbody";
+		case CHARACTER_CONTROLLER:
+			return "Character Controller";
+		case JOINTS:
+			return "Joints";
+		case AUDIO_SOURCE:
+			return "AudioSource";
+		case AUDIO_LISTENER:
+			return "AudioListener";
+		case MUSIC_PLAYER:
+			return "MusicPlayer";
+		case ANIMATOR:
+			return "Animator";
+		case DIRECTOR:
+			return "Director";
+		case PARTICLE_EMITTER:
+			return "Particle Emitter";
 		case UI_CANVAS:
 			return "Canvas";
 		case UI_CANVASSCALER:
@@ -163,6 +179,23 @@ const char* ComponentTypeToString(CO_TYPE type)
 			return "DistanceScaler";
 		case UI_LISTVIEW:
 			return "ListView";
-		default: return "Unknown";
+		default:
+			return "Unknown";
 	}
+}
+
+ComponentScript::ComponentScript(GameObject* owner, std::string id) : Component(owner, id)
+{
+	type = SCRIPT;
+}
+
+nlohmann::ordered_json ComponentScript::SaveUnique(nlohmann::JsonData data)
+{
+	data.data["Entries"] = entries;
+	return data.data;
+}
+
+void ComponentScript::LoadUnique(nlohmann::JsonData data)
+{
+	data.data.at("Entries").get_to(entries);
 }

@@ -30,19 +30,20 @@ namespace
 	// register with the open scene even when their owner is a temporary object.
 	std::unique_ptr<GameObject> Load(const fs::path& file, bool project, Camera& camera)
 	{
-		auto data = Json::parse(GameFiles::Read(file));
-		auto& objects = data.at("GameObjects");
-		if (project) Prefabs::Refresh(objects, false);
+		nlohmann::ordered_json data = Json::parse(GameFiles::Read(file));
+		nlohmann::ordered_json& objects = data.at("GameObjects");
+		if (project)
+			Prefabs::Refresh(objects, false);
 		SceneFormat::Validate(data, true);
 		std::string selected;
-		for (auto& node : objects)
+		for (nlohmann::ordered_json& node : objects)
 		{
-			auto& parts = node.at("Components").get_ref<Json::array_t&>();
-			for (const auto& part : parts)
+			std::vector<nlohmann::ordered_json>& parts = node.at("Components").get_ref<Json::array_t&>();
+			for (const nlohmann::ordered_json& part : parts)
 			{
 				if (part.at("Type") == MESH_RENDERER && part.value("Active", true))
 				{
-					const auto id = part.value("Mesh Uuid", "");
+					const std::string id = part.value("Mesh Uuid", "");
 					if (!id.empty() && !ResourceProperties::Instance()->Find<ResourceMesh>(id.c_str()))
 						throw std::runtime_error("Missing scene mesh");
 				}
@@ -55,18 +56,19 @@ namespace
 			std::erase_if(parts, [](const Json& part)
 			{
 				int type = part.at("Type");
-				return type != TRANSFORM && type != LIGHT && type != REFLECTION_PROBE &&
-					type != MESH_RENDERER && type != ANIMATOR;
+				return type != TRANSFORM && type != LIGHT && type != REFLECTION_PROBE && type != MESH_RENDERER && type != ANIMATOR;
 			});
 		}
 		if (selected.empty() || camera.options.mode == CameraOptions::Mode::Texture)
 			throw std::runtime_error("No active main camera");
-		auto root = SceneFormat::Instantiate(objects, false);
-		auto* owner = Scripts::Find(root.get(), selected);
-		auto* transform = owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-		if (!transform) throw std::runtime_error("Missing main camera transform");
-		for (auto* parent = owner; parent; parent = parent->parent)
-			if (!parent->active) throw std::runtime_error("Inactive main camera");
+		std::unique_ptr<GameObject> root = SceneFormat::Instantiate(objects, false);
+		GameObject* owner = Scripts::Find(root.get(), selected);
+		ComponentTransform* transform = owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+		if (!transform)
+			throw std::runtime_error("Missing main camera transform");
+		for (GameObject* parent = owner; parent; parent = parent->parent)
+			if (!parent->active)
+				throw std::runtime_error("Inactive main camera");
 		camera.SyncTransform(*transform);
 		camera.options.rect = float4(0, 0, 1, 1);
 		return root;
@@ -76,12 +78,14 @@ namespace
 	{
 		GameTime::PreviewTime still(0);
 		Camera camera;
-		auto root = Load(path, project, camera);
+		std::unique_ptr<GameObject> root = Load(path, project, camera);
 		RenderScene scene;
 		Renderer::Collect(root.get(), scene);
-		if (!root->lighting.empty() && !scene.lighting) throw std::runtime_error("Missing scene lighting");
-		if (!root->postProcessing.empty() && !scene.effects) throw std::runtime_error("Missing scene post-processing");
-		auto target = Graphics::CreateTarget(width, height);
+		if (!root->lighting.empty() && !scene.lighting)
+			throw std::runtime_error("Missing scene lighting");
+		if (!root->postProcessing.empty() && !scene.effects)
+			throw std::runtime_error("Missing scene post-processing");
+		unsigned int target = Graphics::CreateTarget(width, height);
 		try
 		{
 			Graphics::BeginTarget(target);
@@ -112,7 +116,11 @@ ScenePreviews::~ScenePreviews()
 
 void ScenePreviews::Clear()
 {
-	for (auto& [key, entry] : entries) Graphics::Destroy(entry.image.handle);
+	for (std::pair<const std::string, ScenePreviews::Entry>& keyEntry : entries)
+	{
+		ScenePreviews::Entry& entry = keyEntry.second;
+		Graphics::Destroy(entry.image.handle);
+	}
 	entries.clear();
 	Graphics::Destroy(pending.target);
 	pending = {};
@@ -131,15 +139,16 @@ ScenePreviews::Image ScenePreviews::Project(const std::string& path, bool saved)
 {
 	try
 	{
-		auto& entry = entries[path];
+		ScenePreviews::Entry& entry = entries[path];
 		entry.lastUse = frame;
 		const double now = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0;
 		if (saved || entry.path.empty() || now >= entry.nextCheck)
 		{
 			entry.nextCheck = now + .5;
 			entry.path = path;
-			const auto version = AssetVault::Version(Projects::FromUtf8(path));
-			if (saved || version != entry.version || entry.resources != Resource::Changes()) Request(entry, version);
+			const std::string version = AssetVault::Version(Projects::FromUtf8(path));
+			if (saved || version != entry.version || entry.resources != Resource::Changes())
+				Request(entry, version);
 		}
 		return entry.image;
 	}
@@ -151,7 +160,7 @@ ScenePreviews::Image ScenePreviews::Project(const std::string& path, bool saved)
 
 ScenePreviews::Image ScenePreviews::Vault(const fs::path& root, const std::string& path, const std::string& version)
 {
-	auto& entry = entries[Ember::Utf8(root) + "/" + path];
+	ScenePreviews::Entry& entry = entries[Ember::Utf8(root) + "/" + path];
 	entry.lastUse = frame;
 	if (entry.version != version || (!entry.image.handle && entry.resources != Resource::Changes()))
 	{
@@ -165,45 +174,57 @@ ScenePreviews::Image ScenePreviews::Vault(const fs::path& root, const std::strin
 void ScenePreviews::Record()
 {
 	++frame;
-	std::erase_if(entries, [&](auto& item)
+	std::erase_if(entries, [&](std::pair<const std::string, ScenePreviews::Entry>& item)
 	{
-		auto& entry = item.second;
-		if (entry.requested || pending.key == item.first || entry.lastUse + 1 >= frame) return false;
-		if (entry.root.empty() && entry.lastUse + 120 >= frame && entries.size() <= 32) return false;
+		Entry& entry = item.second;
+		if (entry.requested || pending.key == item.first || entry.lastUse + 1 >= frame)
+			return false;
+		if (entry.root.empty() && entry.lastUse + 120 >= frame && entries.size() <= 32)
+			return false;
 		Graphics::Destroy(entry.image.handle);
 		return true;
 	});
-	if (pending.target || !Graphics::Recording() || !GameTime::IsStopped()) return;
+	if (pending.target || !Graphics::Recording() || !GameTime::IsStopped())
+		return;
 	// Issue at most one thumbnail render per frame, outside the user's camera stack.
-	for (auto& [key, entry] : entries)
+	for (std::pair<const std::string, ScenePreviews::Entry>& keyEntry : entries)
 	{
-		if (!entry.requested) continue;
+		const std::string& key = keyEntry.first;
+		ScenePreviews::Entry& entry = keyEntry.second;
+		if (!entry.requested)
+			continue;
 		entry.requested = false;
 		try
 		{
 			const bool project = entry.root.empty();
-			if (project && !FileSystemProperties::Instance()->CanUserRead(entry.path)) continue;
-			auto path = project ? Projects::FromUtf8(entry.path) : AssetVault::CheckedPath(entry.root, entry.path);
-			if (AssetVault::Version(path) != entry.version) continue;
+			if (project && !FileSystemProperties::Instance()->CanUserRead(entry.path))
+				continue;
+			std::filesystem::path path = project ? Projects::FromUtf8(entry.path) : AssetVault::CheckedPath(entry.root, entry.path);
+			if (AssetVault::Version(path) != entry.version)
+				continue;
 			if (!project)
 			{
-				auto cache = AssetVault::Thumbnail(entry.root, entry.path, entry.version);
+				std::filesystem::path cache = AssetVault::Thumbnail(entry.root, entry.path, entry.version);
 				if (fs::exists(cache))
 				{
 					try
 					{
-						auto picture = Ember::LoadPicture(cache, width);
-						auto handle = Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data());
+						Ember::Picture picture = Ember::LoadPicture(cache, width);
+						unsigned int handle = Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data());
 						entry.image = {handle, picture.width, picture.height};
 						break;
 					}
-					catch (const std::exception&) {}
+					catch (const std::exception&)
+					{
+					}
 				}
 			}
-			auto target = Render(path, project);
+			Graphics::Handle target = Render(path, project);
 			entry.resources = Resource::Changes();
-			if (project) entry.image = {target, width, height, true};
-			else pending = {target, entry.root, key, entry.path, entry.version};
+			if (project)
+				entry.image = {target, width, height, true};
+			else
+				pending = {target, entry.root, key, entry.path, entry.version};
 		}
 		catch (const std::exception&)
 		{
@@ -216,9 +237,10 @@ void ScenePreviews::Record()
 
 void ScenePreviews::Finish()
 {
-	if (!pending.target || Graphics::Recording()) return;
-	auto job = std::exchange(pending, Capture{});
-	auto found = entries.find(job.key);
+	if (!pending.target || Graphics::Recording())
+		return;
+	ScenePreviews::Capture job = std::exchange(pending, Capture{});
+	std::map<std::string, ScenePreviews::Entry>::iterator found = entries.find(job.key);
 	try
 	{
 		if (found != entries.end() && found->second.version == job.version &&
@@ -226,11 +248,13 @@ void ScenePreviews::Finish()
 		{
 			Ember::Picture picture;
 			picture.rgba = Graphics::CaptureCamera(job.target, picture.width, picture.height);
-			auto& entry = found->second;
+			ScenePreviews::Entry& entry = found->second;
 			entry.image = {Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data()), picture.width, picture.height};
 			GameFiles::Replace(AssetVault::Thumbnail(job.root, job.path, job.version), picture.Png());
 		}
 	}
-	catch (const std::exception&) {}
+	catch (const std::exception&)
+	{
+	}
 	Graphics::Destroy(job.target);
 }

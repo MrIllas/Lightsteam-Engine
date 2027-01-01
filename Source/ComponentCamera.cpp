@@ -20,7 +20,8 @@ ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Componen
 		isMainCamera = true;
 		camInstance->mainCameraId = int(camInstance->gameCameras.size());
 	}
-	else isMainCamera = false;
+	else
+		isMainCamera = false;
 
 	// Includes camera to the list of game cameras.
 	camInstance->gameCameras.emplace_back(this);
@@ -28,20 +29,23 @@ ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Componen
 
 ComponentCamera::~ComponentCamera()
 {
-	auto& cameras = camInstance->gameCameras;
-	auto found = std::find(cameras.begin(), cameras.end(), this);
+	std::vector<ComponentCamera*>& cameras = camInstance->gameCameras;
+	std::vector<ComponentCamera*>::iterator found = std::find(cameras.begin(), cameras.end(), this);
 	if (found != cameras.end())
 	{
-		auto& active = camInstance->mainCameraId;
-		if (found - cameras.begin() < active) --active;
+		int& active = camInstance->mainCameraId;
+		if (found - cameras.begin() < active)
+			--active;
 		cameras.erase(found);
-		if (cameras.empty()) active = -1;
+		if (cameras.empty())
+			active = -1;
 		else if (isMainCamera)
 		{
 			active = -1;
-			for (auto* candidate : cameras)
+			for (ComponentCamera* candidate : cameras)
 			{
-				if (!candidate->Eligible()) continue;
+				if (!candidate->Eligible())
+					continue;
 				candidate->MakeMain();
 				break;
 			}
@@ -51,12 +55,14 @@ ComponentCamera::~ComponentCamera()
 
 void ComponentCamera::MakeMain()
 {
-	if (!Eligible()) throw std::runtime_error("Choose an active screen camera");
+	if (!Eligible())
+		throw std::runtime_error("Choose an active screen camera");
 	for (size_t i = 0; i < camInstance->gameCameras.size(); ++i)
 	{
-		auto* c = camInstance->gameCameras[i];
+		ComponentCamera* c = camInstance->gameCameras[i];
 		c->isMainCamera = c == this;
-		if (c == this) camInstance->mainCameraId = int(i);
+		if (c == this)
+			camInstance->mainCameraId = int(i);
 	}
 }
 
@@ -68,9 +74,10 @@ void ComponentCamera::ApplySettings(const nlohmann::ordered_json& data)
 	const std::string oldTarget = camera.options.target;
 	camera.Configure(data);
 	// A Render Texture shows up inside the picture of another camera, which adds the effects there.
-	if (oldMode != CameraOptions::Mode::Texture && camera.options.mode == CameraOptions::Mode::Texture &&
-		!data.contains("postProcessing")) camera.options.postProcessing = false;
-	if (camera.options.mode != oldMode || camera.options.target != oldTarget) camera.picking.reset();
+	if (oldMode != CameraOptions::Mode::Texture && camera.options.mode == CameraOptions::Mode::Texture && !data.contains("postProcessing"))
+		camera.options.postProcessing = false;
+	if (camera.options.mode != oldMode || camera.options.target != oldTarget)
+		camera.picking.reset();
 }
 
 bool ComponentCamera::Eligible() const
@@ -80,17 +87,19 @@ bool ComponentCamera::Eligible() const
 
 bool ComponentCamera::ActiveInScene() const
 {
-	if (!active || !owner || !owner->GetComponent<ComponentTransform>(TRANSFORM)) return false;
-	for (auto* node = owner; node; node = node->parent)
+	if (!active || !owner || !owner->GetComponent<ComponentTransform>(TRANSFORM))
+		return false;
+	for (GameObject* node = owner; node; node = node->parent)
 	{
-		if (!node->active) return false;
+		if (!node->active)
+			return false;
 	}
 	return true;
 }
 
 void ComponentCamera::SyncTransform()
 {
-	if (auto t = owner->GetComponent<ComponentTransform>(TRANSFORM))
+	if (ComponentTransform* t = owner->GetComponent<ComponentTransform>(TRANSFORM))
 	{
 		camera.SyncTransform(*t);
 	}
@@ -98,15 +107,16 @@ void ComponentCamera::SyncTransform()
 
 void ComponentCamera::ApplyIsometricPreset()
 {
-	auto* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
-	if (!transform) return;
-	ApplySettings({{"projection", 1}, {"pixelZoom", 1.f},
-		{"smoothPan", true}, {"snapDuringTurns", false}});
-	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(35.26439f));
+	ComponentTransform* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
+	if (!transform)
+		return;
+	ApplySettings({{"projection", 1}, {"pixelZoom", 1.f}, {"smoothPan", true}, {"snapDuringTurns", false}});
+	Quat rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(35.26439f));
 	if (owner->parent)
 	{
-		auto* parent = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
-		if (parent) rotation = parent->GetWorldRotation().Conjugated() * rotation;
+		ComponentTransform* parent = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
+		if (parent)
+			rotation = parent->GetWorldRotation().Conjugated() * rotation;
 	}
 	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(rotation);
 	SyncTransform();
@@ -128,8 +138,9 @@ nlohmann::ordered_json ComponentCamera::SaveUnique(nlohmann::JsonData data)
 
 void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 {
-	const auto settings = data.data.find("Camera");
-	if (settings != data.data.end()) camera.Configure(*settings);
+	const nlohmann::ordered_json::iterator settings = data.data.find("Camera");
+	if (settings != data.data.end())
+		camera.Configure(*settings);
 	if (!data.GetBool("Main_camera"))
 	{
 		if (isMainCamera && camera.options.mode == CameraOptions::Mode::Texture)
@@ -140,9 +151,10 @@ void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 		return;
 	}
 
-	auto& cameras = camInstance->gameCameras;
-	auto& active = camInstance->mainCameraId;
-	if (size_t(active) < cameras.size()) cameras[active]->isMainCamera = false;
+	std::vector<ComponentCamera*>& cameras = camInstance->gameCameras;
+	int& active = camInstance->mainCameraId;
+	if (size_t(active) < cameras.size())
+		cameras[active]->isMainCamera = false;
 	active = static_cast<int>(std::find(cameras.begin(), cameras.end(), this) - cameras.begin());
 	isMainCamera = true;
 }

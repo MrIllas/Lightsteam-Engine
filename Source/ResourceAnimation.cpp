@@ -26,7 +26,8 @@ bool ResourceAnimation::IsClip() const
 
 std::shared_ptr<const Animation::Rig> ResourceAnimation::Take()
 {
-	if (takeLoaded || !IsClip()) return take;
+	if (takeLoaded || !IsClip())
+		return take;
 	takeLoaded = true;
 	try
 	{

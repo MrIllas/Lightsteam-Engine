@@ -14,12 +14,23 @@
 #include <thread>
 #include <vector>
 
-enum class BackgroundJobPolicy { Cancel, Finish };
-enum class BackgroundJobStatus { Running, Cancelling, Completed, Cancelled, Failed };
+enum class BackgroundJobPolicy
+{
+	Cancel,
+	Finish
+};
+enum class BackgroundJobStatus
+{
+	Running,
+	Cancelling,
+	Completed,
+	Cancelled,
+	Failed
+};
 
 struct BackgroundJobCancelled : std::runtime_error
 {
-	BackgroundJobCancelled() : std::runtime_error("Background job cancelled") {}
+	BackgroundJobCancelled();
 };
 
 struct BackgroundJobInfo
@@ -31,14 +42,17 @@ struct BackgroundJobInfo
 };
 
 // Keep the worker with its owner so borrowed resources outlive every access.
-template<typename T>
-class BackgroundJob
+template<typename T> class BackgroundJob
 {
 	friend class BackgroundJobManager;
+
 public:
 	BackgroundJob() = default;
 	BackgroundJob(BackgroundJob&&) noexcept = default;
-	~BackgroundJob() { Reset(); }
+	~BackgroundJob()
+	{
+		Reset();
+	}
 
 	BackgroundJob& operator=(BackgroundJob&& other) noexcept
 	{
@@ -52,14 +66,27 @@ public:
 		return *this;
 	}
 
-	bool Valid() const { return result.valid(); }
-	bool Ready() const { return Valid() && result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
-	bool CancellationRequested() const { return cancel.stop_requested(); }
-	void Cancel() { cancel.request_stop(); }
+	bool Valid() const
+	{
+		return result.valid();
+	}
+	bool Ready() const
+	{
+		return Valid() && result.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+	}
+	bool CancellationRequested() const
+	{
+		return cancel.stop_requested();
+	}
+	void Cancel()
+	{
+		cancel.request_stop();
+	}
 
 	void Wait()
 	{
-		if (worker.joinable()) worker.join();
+		if (worker.joinable())
+			worker.join();
 	}
 
 	T Get()
@@ -70,7 +97,8 @@ public:
 
 	void Reset()
 	{
-		if (Valid() && !Ready()) Cancel();
+		if (Valid() && !Ready())
+			Cancel();
 		Wait();
 		result = {};
 		cancel = std::stop_source(std::nostopstate);
@@ -91,30 +119,31 @@ public:
 	void Shutdown();
 
 	template<typename Function>
-	auto Start(std::string name, Function function, BackgroundJobPolicy policy = BackgroundJobPolicy::Cancel)
+	BackgroundJob<std::invoke_result_t<Function&, std::stop_token>> Start(
+		std::string name, Function function, BackgroundJobPolicy policy = BackgroundJobPolicy::Cancel)
 	{
 		using Result = std::invoke_result_t<Function&, std::stop_token>;
 		BackgroundJob<Result> job;
-		if (policy == BackgroundJobPolicy::Cancel) job.cancel = std::stop_source();
-		std::packaged_task<Result(std::stop_token)> task(
-			[function = std::move(function)](std::stop_token stop) mutable -> Result
+		if (policy == BackgroundJobPolicy::Cancel)
+			job.cancel = std::stop_source();
+		std::packaged_task<Result(std::stop_token)> task([function = std::move(function)](std::stop_token stop) mutable -> Result
+		{
+			try
 			{
-				try
-				{
-					auto run = std::move(function);
-					return run(stop);
-				}
-				catch (const BackgroundJobCancelled&)
-				{
-					ReportCancelled();
-					throw;
-				}
-				catch (...)
-				{
-					ReportFailure();
-					throw;
-				}
-			});
+				Function run = std::move(function);
+				return run(stop);
+			}
+			catch (const BackgroundJobCancelled&)
+			{
+				ReportCancelled();
+				throw;
+			}
+			catch (...)
+			{
+				ReportFailure();
+				throw;
+			}
+		});
 		job.result = task.get_future();
 		job.worker = Launch(std::move(name), job.cancel, std::move(task));
 		return job;

@@ -105,8 +105,12 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 	}
 	// The panel can have an add menu of its own.
 	ImGui::PushID("Panels");
-	if (openPanels) panelMenu.Open();
-	panelMenu.Draw([this] { return addable(*this); });
+	if (openPanels)
+		panelMenu.Open();
+	panelMenu.Draw([this]
+	{
+		return addable(*this);
+	});
 	ImGui::PopID();
 	return true;
 }
@@ -145,8 +149,7 @@ bool Window::DrawLock(bool& locked, bool canLock)
 			const ImVec2 corner = node->Pos;
 			ImDrawList* draw = ImGui::GetWindowDrawList();
 			draw->PushClipRect(corner, {corner.x + size, corner.y + size});
-			draw->AddTriangleFilled(corner, {corner.x + size, corner.y}, {corner.x, corner.y + size},
-				ImGui::GetColorU32(ImGuiCol_TextLink));
+			draw->AddTriangleFilled(corner, {corner.x + size, corner.y}, {corner.x, corner.y + size}, ImGui::GetColorU32(ImGuiCol_TextLink));
 			draw->PopClipRect();
 		}
 		return false;
@@ -174,4 +177,51 @@ bool Window::DrawLock(bool& locked, bool canLock)
 	}
 	ImGui::DockNodeEndAmendTabBar();
 	return clicked;
+}
+
+void Window::Start()
+{
+}
+
+void Window::Update()
+{
+}
+
+Window::Window(bool enabled)
+{
+	name = "NONE";
+	this->enabled = enabled;
+}
+
+bool Window::HasOptions() const
+{
+	return false;
+}
+
+void Window::DrawOptions()
+{
+}
+
+void Window::DockTo(ImGuiID node)
+{
+	dockTo = node;
+}
+
+bool Window::Backdrop() const
+{
+	return false;
+}
+
+bool Window::Unsaved() const
+{
+	return false;
+}
+
+void Window::ResetLayout()
+{
+}
+
+const char* Window::SettingsKey() const
+{
+	return name.c_str();
 }

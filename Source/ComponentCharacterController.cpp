@@ -1,4 +1,5 @@
 #include "ComponentCharacterController.h"
+#include "Tools/NlohmannUtilities.h"
 #include "NumberField.h"
 
 #include "ImGui/imgui.h"
@@ -14,20 +15,29 @@ nlohmann::ordered_json CharacterSettings::Save() const
 void CharacterSettings::Set(const std::string& name, const nlohmann::ordered_json& value)
 {
 	using namespace SettingValues;
-	if (name == "center") center = ToVector(name, value);
-	else if (name == "radius") radius = ToNumber(name, value, 0.01f, 1000);
-	else if (name == "height") height = ToNumber(name, value, 0.02f, 1000);
-	else if (name == "slopeLimit") slopeLimit = ToNumber(name, value, 0, 89);
-	else if (name == "stepOffset") stepOffset = ToNumber(name, value, 0, 1000);
-	else if (name == "pushForce") pushForce = ToNumber(name, value, 0, 1e9f);
-	else throw std::runtime_error("Unknown character setting '" + name + "'. Use center, radius, height, slopeLimit, stepOffset or pushForce.");
+	if (name == "center")
+		center = ToVector(name, value);
+	else if (name == "radius")
+		radius = ToNumber(name, value, 0.01f, 1000);
+	else if (name == "height")
+		height = ToNumber(name, value, 0.02f, 1000);
+	else if (name == "slopeLimit")
+		slopeLimit = ToNumber(name, value, 0, 89);
+	else if (name == "stepOffset")
+		stepOffset = ToNumber(name, value, 0, 1000);
+	else if (name == "pushForce")
+		pushForce = ToNumber(name, value, 0, 1e9f);
+	else
+		throw std::runtime_error("Unknown character setting '" + name + "'. Use center, radius, height, slopeLimit, stepOffset or pushForce.");
 }
 
 void CharacterSettings::Load(const nlohmann::ordered_json& data)
 {
 	CharacterSettings next;
-	for (auto& [name, value] : data.items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : data.items())
 	{
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& value = nameEntry.value();
 		next.Set(name, value);
 	}
 	*this = next;
@@ -46,7 +56,7 @@ ComponentCharacterController::ComponentCharacterController(GameObject* owner, st
 
 void ComponentCharacterController::UpdateGUI()
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
 	ImGui::DragNumbers("Center", &settings.center.x, 3, 0.01f);
 	ImGui::DragNumber("Radius", &settings.radius, 0.01f, 0.01f, 1000, " m", clamp);
 	ImGui::DragNumber("Height", &settings.height, 0.01f, 0.02f, 1000, " m", clamp);

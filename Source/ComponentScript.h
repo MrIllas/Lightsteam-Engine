@@ -12,14 +12,10 @@ struct ScriptEntry
 class ComponentScript final : public Component
 {
 public:
-	ComponentScript(GameObject* owner, std::string id) : Component(owner, id) { type = SCRIPT; }
+	ComponentScript(GameObject* owner, std::string id);
 	std::vector<ScriptEntry> entries;
 
 private:
-	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override
-	{
-		data.data["Entries"] = entries;
-		return data.data;
-	}
-	void LoadUnique(nlohmann::JsonData data) override { data.data.at("Entries").get_to(entries); }
+	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
+	void LoadUnique(nlohmann::JsonData data) override;
 };

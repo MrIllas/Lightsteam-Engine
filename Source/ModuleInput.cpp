@@ -51,11 +51,14 @@ UpdateStatus ModuleInput::PreUpdate()
 {
 	if (app->Offscreen())
 	{
-		if (!Scripts::syntheticInput) return UPDATE_CONTINUE;
+		if (!Scripts::syntheticInput)
+			return UPDATE_CONTINUE;
 		uint8_t keys[MAX_KEYS]{}, buttons[MAX_MOUSE_BUTTONS + 1]{};
 		Scripts::ReadSyntheticInput(keys, buttons, mouseZ);
-		for (int i = 0; i < MAX_KEYS; ++i) keyboard[i] = KEY_STATE(keys[i]);
-		for (int i = 0; i < MAX_MOUSE_BUTTONS; ++i) mouseButtons[i] = KEY_STATE(buttons[i + 1]);
+		for (int i = 0; i < MAX_KEYS; ++i)
+			keyboard[i] = KEY_STATE(keys[i]);
+		for (int i = 0; i < MAX_MOUSE_BUTTONS; ++i)
+			mouseButtons[i] = KEY_STATE(buttons[i + 1]);
 		return UPDATE_CONTINUE;
 	}
 	SDL_PumpEvents();
@@ -131,7 +134,8 @@ UpdateStatus ModuleInput::PreUpdate()
 	SDL_Event e;
 	while (SDL_PollEvent(&e))
 	{
-		if (ImGui::GetCurrentContext()) ImGui_ImplSDL3_ProcessEvent(&e);
+		if (ImGui::GetCurrentContext())
+			ImGui_ImplSDL3_ProcessEvent(&e);
 		if (app->ui)
 			app->ui->Handle(e);
 
@@ -150,7 +154,8 @@ UpdateStatus ModuleInput::PreUpdate()
 				quit = true;
 				break;
 			case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-				if (e.window.windowID == mainWindow) quit = true;
+				if (e.window.windowID == mainWindow)
+					quit = true;
 				break;
 			case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 				if (e.window.windowID == mainWindow)
@@ -163,7 +168,8 @@ UpdateStatus ModuleInput::PreUpdate()
 				{
 					float x = 0, y = 0;
 					SDL_GetGlobalMouseState(&x, &y);
-					if (!chatDrop || !chatDrop(e.drop.data, x, y)) app->fileSystem->DragAndDrop(e.drop.data);
+					if (!chatDrop || !chatDrop(e.drop.data, x, y))
+						app->fileSystem->DragAndDrop(e.drop.data);
 				}
 				break;
 		}
@@ -185,14 +191,44 @@ bool ModuleInput::CleanUp()
 	return true;
 }
 
-#pragma region Save/Load Settings
-
-void ModuleInput::LoadSettingsData(pugi::xml_node& load)
+KEY_STATE ModuleInput::GetKey(int id) const
 {
+	return keyboard[id];
 }
 
-void ModuleInput::SaveSettingsData(pugi::xml_node& save)
+KEY_STATE ModuleInput::GetGameKey(int id) const
 {
+	if (reservedKeys[id] || (editorSpace && id == SDL_SCANCODE_SPACE))
+		return KEY_IDLE;
+	return keyboard[id];
 }
 
-#pragma endregion Save& Load of Settings
+KEY_STATE ModuleInput::GetMouseButton(int id) const
+{
+	return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouseButtons[id - 1] : KEY_IDLE;
+}
+
+float ModuleInput::GetMouseX() const
+{
+	return mouseX;
+}
+
+float ModuleInput::GetMouseY() const
+{
+	return mouseY;
+}
+
+float ModuleInput::GetMouseZ() const
+{
+	return mouseZ;
+}
+
+float ModuleInput::GetMouseXMotion() const
+{
+	return mouseXMotion;
+}
+
+float ModuleInput::GetMouseYMotion() const
+{
+	return mouseYMotion;
+}

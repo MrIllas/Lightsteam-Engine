@@ -34,7 +34,8 @@ struct TexelProbe
 				origin[axis] = float(std::floor(double(eye[axis]) / cell + .5) * cell);
 		}
 		spacing = cell;
-		if (quad) return;
+		if (quad)
+			return;
 		const Graphics::VertexData corners[] = {{{-1, -1, 0}}, {{1, -1, 0}}, {{1, 1, 0}}, {{-1, 1, 0}}};
 		const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
 		quad = Graphics::CreateMesh(corners, 4, indices, 6);
@@ -50,7 +51,7 @@ namespace TexelSplatting
 
 	bool Active(const Camera& camera)
 	{
-		const auto state = State(camera);
+		const TexelSplatting::Status state = State(camera);
 		return state == Status::Captured || state == Status::Reused;
 	}
 
@@ -70,11 +71,12 @@ namespace TexelSplatting
 			{
 				Write(face.frustum.pos[axis]);
 			}
-			for (const auto& item : scene.items)
+			for (const RenderItem& item : scene.items)
 			{
-				auto* mesh = item.component;
-				auto material = mesh->GetSharedMaterial();
-				if (!Append(*material, mesh->properties, ShaderPass::Forward)) return false;
+				ComponentMeshRenderer* mesh = item.component;
+				std::shared_ptr<Material> material = mesh->GetSharedMaterial();
+				if (!Append(*material, mesh->properties, ShaderPass::Forward))
+					return false;
 				Write(mesh->uuid);
 				Write(item.Geometry());
 				Write(material->State().cull);
@@ -86,23 +88,26 @@ namespace TexelSplatting
 
 	bool Enabled(const Camera& camera)
 	{
-		return camera.Pipeline() == GraphicsPipeline::Polyx && camera.drawMode == DrawMode::Shaded &&
-			camera.options.polyx.texelSplatting;
+		return camera.Pipeline() == GraphicsPipeline::Polyx && camera.drawMode == DrawMode::Shaded && camera.options.polyx.texelSplatting;
 	}
 
 	bool Eligible(const RenderItem& item)
 	{
-		auto* renderer = item.component;
-		const auto& settings = renderer->polyx;
-		if (item.revealBlocker || item.visualPose || renderer->skinIndex >= 0) return false;
-		if (!settings.isStatic) return false;
-		for (auto* object = renderer->owner; object; object = object->parent)
+		ComponentMeshRenderer* renderer = item.component;
+		const PolyxMeshSettings& settings = renderer->polyx;
+		if (item.revealBlocker || item.visualPose || renderer->skinIndex >= 0)
+			return false;
+		if (!settings.isStatic)
+			return false;
+		for (GameObject* object = renderer->owner; object; object = object->parent)
 		{
-			if (object->GetComponent(ANIMATOR) || object->GetComponent(RIGIDBODY) || object->GetComponent(CHARACTER_CONTROLLER)) return false;
+			if (object->GetComponent(ANIMATOR) || object->GetComponent(RIGIDBODY) || object->GetComponent(CHARACTER_CONTROLLER))
+				return false;
 		}
-		auto material = renderer->GetSharedMaterial();
+		std::shared_ptr<Material> material = renderer->GetSharedMaterial();
 		if (!material || !material->GetShader() || material->Transparent() || !material->State().depthWrite ||
-			material->HasFeature(ShaderFeature::Decal)) return false;
+			material->HasFeature(ShaderFeature::Decal))
+			return false;
 		return material->GetShader()->HasPass(ShaderPass::Forward);
 	}
 
@@ -110,7 +115,7 @@ namespace TexelSplatting
 	{
 		// Match FaceDirection in Polyx/TexelSplat.shader. Atlas row zero is the bottom row.
 		const float3 directions[] = {float3::unitX, -float3::unitX, float3::unitY, -float3::unitY, float3::unitZ, -float3::unitZ};
-		auto& f = face.frustum;
+		CameraLens& f = face.frustum;
 		f.verticalFov = f.horizontalFov = math::DegToRad(90.f);
 		std::vector<size_t> visible;
 		const float empty[4]{};
@@ -118,29 +123,33 @@ namespace TexelSplatting
 		{
 			f.front = directions[i];
 			f.up = float3::unitY;
-			if (i == 2) f.up = -float3::unitZ;
-			if (i == 3) f.up = float3::unitZ;
+			if (i == 2)
+				f.up = -float3::unitZ;
+			if (i == 3)
+				f.up = float3::unitZ;
 			Graphics::Viewport(i % 3 * resolution, (1 - i / 3) * resolution, resolution, resolution, empty, true);
 			Renderer::Cull(face, scene.items, visible);
-			if (!visible.empty()) Renderer::Draw(face, {float(resolution), float(resolution)}, scene, visible);
+			if (!visible.empty())
+				Renderer::Draw(face, {float(resolution), float(resolution)}, scene, visible);
 		}
 	}
 
 	void Reproject(const Projection& projection, Shader& shader, const Graphics::ViewData& view)
 	{
-		if (ProjectGraphicsPipeline() != GraphicsPipeline::Polyx || !projection.atlas) return;
+		if (ProjectGraphicsPipeline() != GraphicsPipeline::Polyx || !projection.atlas)
+			return;
 		const int resolution = int(projection.uniforms[3]);
 		std::vector<uint8_t> bytes(sizeof(projection.uniforms));
 		memcpy(bytes.data(), projection.uniforms, bytes.size());
 		std::vector<Graphics::TextureBinding> textures;
-		for (const auto& texture : shader.Program().textures)
+		for (const Graphics::TextureField& texture : shader.Program().textures)
 		{
 			bool eye = texture.name == "eyeDepth" || texture.name == "eyeColor";
-			auto target = eye && projection.eye ? projection.eye : projection.atlas;
+			Graphics::Handle target = eye && projection.eye ? projection.eye : projection.atlas;
 			bool depth = texture.name == "eyeDepth" || texture.name == "atlasDepth";
 			textures.push_back({target, false, depth});
 		}
-		auto material = Graphics::BindMaterial(shader.Handle(), bytes, textures);
+		Graphics::MaterialBinding material = Graphics::BindMaterial(shader.Handle(), bytes, textures);
 		Graphics::DrawOptions options;
 		options.state.cull = Graphics::CullMode::Off;
 		options.instances = uint32_t(6 * resolution * resolution);
@@ -153,10 +162,10 @@ namespace TexelSplatting
 		// The backend owns one atlas per frame slot. A different view using that slot
 		// invalidates its old contents even when its dimensions and handle are unchanged.
 		static std::weak_ptr<TexelProbe> writers[Graphics::framesInFlight];
-		auto slot = Graphics::FrameSlot();
-		auto& probe = *owner.probe;
-		auto& image = probe.images[slot];
-		auto& previous = probe.signatures[slot];
+		uint32_t slot = Graphics::FrameSlot();
+		TexelProbe& probe = *owner.probe;
+		unsigned int& image = probe.images[slot];
+		std::string& previous = probe.signatures[slot];
 		Signature signature;
 		signature.bytes.reserve(previous.size());
 		const bool reusable = signature.Record(face, scene);
@@ -167,8 +176,9 @@ namespace TexelSplatting
 		}
 
 		writers[slot].reset();
-		auto atlas = Graphics::BeginProbe(3 * resolution, 2 * resolution);
-		if (!atlas) return 0;
+		unsigned int atlas = Graphics::BeginProbe(3 * resolution, 2 * resolution);
+		if (!atlas)
+			return 0;
 		try
 		{
 			Capture(face, scene, resolution);
@@ -191,11 +201,14 @@ namespace TexelSplatting
 
 	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& source, const RenderScene& scene, bool depth)
 	{
-		if (!Enabled(owner) || !Enabled(raster)) return {};
-		if (!owner.probe) owner.probe = std::make_shared<TexelProbe>();
-		auto& probe = *owner.probe;
+		if (!Enabled(owner) || !Enabled(raster))
+			return {};
+		if (!owner.probe)
+			owner.probe = std::make_shared<TexelProbe>();
+		TexelProbe& probe = *owner.probe;
 		probe.status = depth ? Status::Unsupported : Status::NoDepth;
-		if (!depth) return {};
+		if (!depth)
+			return {};
 
 		// A face can see surfaces outside the display frustum. Keep the two
 		// visibility sets separate, including their depth and material ownership.
@@ -203,19 +216,22 @@ namespace TexelSplatting
 		// those poses so the probe matches eye depth. Perspective corrections depend
 		// on the eye position, so keep its probe in the original world space.
 		const bool orthographic = raster.frustum.type == OrthographicFrustum;
-		const auto& world = orthographic ? scene : source;
+		const RenderScene& world = orthographic ? scene : source;
 		RenderScene captured;
 		for (size_t i = 0; i < scene.items.size(); ++i)
 		{
-			const auto& item = scene.items[i];
-			auto* object = item.component->owner;
-			if (object && !(uint32_t(raster.options.mask) & (1u << object->layer))) continue;
-			if (!Eligible(item)) continue;
-			auto& surface = captured.items.emplace_back(world.items.at(i));
+			const RenderItem& item = scene.items[i];
+			GameObject* object = item.component->owner;
+			if (object && !(uint32_t(raster.options.mask) & (1u << object->layer)))
+				continue;
+			if (!Eligible(item))
+				continue;
+			RenderItem& surface = captured.items.emplace_back(world.items.at(i));
 			if (!orthographic && item.lod)
 			{
 				surface.lod = item.lod;
-				surface.bounds.Enclose(MathGeoLibUtilities::AffineBounds(surface.PaddedBounds(surface.lod->mesh.localAABB), surface.pose.Transposed()));
+				surface.bounds.Enclose(
+					MathGeoLibUtilities::AffineBounds(surface.PaddedBounds(surface.lod->mesh.localAABB), surface.pose.Transposed()));
 			}
 		}
 		if (captured.items.empty())
@@ -223,7 +239,7 @@ namespace TexelSplatting
 			probe.status = Status::NoStaticMeshes;
 			return {};
 		}
-		const auto& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
+		const PolyxQuality& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
 		probe.Update(raster.frustum.pos, quality.probeSpacing);
 		int resolution = quality.probeResolution;
 		Camera face;
@@ -243,30 +259,33 @@ namespace TexelSplatting
 		{
 			// An off-axis corner of a wide, shallow view can lie beyond the
 			// display far distance along a cube face's axis.
-			const auto& f = raster.frustum;
+			const CameraLens& f = raster.frustum;
 			face.frustum.farPlaneDistance = std::hypot(f.orthographicWidth * .5f, f.orthographicHeight * .5f, f.farPlaneDistance);
 		}
 		face.frustum.farPlaneDistance += quality.probeSpacing;
-		auto atlas = Atlas(owner, face, captured, resolution);
-		if (!atlas) return {};
-		return {atlas, probe.quad, {probe.origin.x, probe.origin.y, probe.origin.z, float(resolution),
-			face.frustum.nearPlaneDistance, face.frustum.farPlaneDistance, probe.origin.Distance(raster.frustum.pos), 0}};
+		Graphics::Handle atlas = Atlas(owner, face, captured, resolution);
+		if (!atlas)
+			return {};
+		return {atlas, probe.quad,
+			{probe.origin.x, probe.origin.y, probe.origin.z, float(resolution), face.frustum.nearPlaneDistance, face.frustum.farPlaneDistance,
+				probe.origin.Distance(raster.frustum.pos), 0}};
 	}
 
 	// Shade through the display camera so derivatives, lighting, vertex movement
 	// and cutouts all come from the material's actual forward program. Keep the
 	// entire scene available to shadows, including dynamic casters.
-	static Graphics::Handle CaptureEye(Camera& camera, float2 size, const RenderScene& scene,
-		const std::vector<size_t>& visible)
+	static Graphics::Handle CaptureEye(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
 	{
 		std::vector<size_t> participating;
 		participating.reserve(visible.size());
-		for (auto index : visible)
+		for (uint64_t index : visible)
 		{
-			if (Eligible(scene.items[index])) participating.push_back(index);
+			if (Eligible(scene.items[index]))
+				participating.push_back(index);
 		}
-		auto image = Graphics::BeginEyeCapture(int(size.x), int(size.y));
-		if (!image) return 0;
+		unsigned int image = Graphics::BeginEyeCapture(int(size.x), int(size.y));
+		if (!image)
+			return 0;
 		try
 		{
 			Graphics::Viewport(0, 0, int(size.x), int(size.y), nullptr, true);
@@ -289,15 +308,16 @@ namespace TexelSplatting
 			owner.probe.reset();
 			return;
 		}
-		auto* shader = ShaderManager::Find(Shader::splat);
-		auto projection = Prepare(owner, raster, source, scene, depth && shader);
+		Shader* shader = ShaderManager::Find(Shader::splat);
+		TexelSplatting::Projection projection = Prepare(owner, raster, source, scene, depth && shader);
 		if (!shader)
 		{
 			owner.probe->status = Status::Unsupported;
 			return;
 		}
-		if (!projection.atlas) return;
-		auto view = Renderer::DescribeView(raster, size, scene);
+		if (!projection.atlas)
+			return;
+		Graphics::ViewData view = Renderer::DescribeView(raster, size, scene);
 		projection.eye = CaptureEye(raster, size, scene, visible);
 		if (!projection.eye)
 		{

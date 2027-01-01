@@ -21,57 +21,28 @@ public:
 	ModuleInput(Application* app, bool startEnabled = true);
 	~ModuleInput();
 
-	bool Init();
+	bool Init() override;
 	std::function<bool(const char*, float, float)> chatDrop;
-	UpdateStatus PreUpdate();
-	bool CleanUp();
+	UpdateStatus PreUpdate() override;
+	bool CleanUp() override;
 
-	void SaveSettingsData(pugi::xml_node& save) override;
-
-	void LoadSettingsData(pugi::xml_node& load) override;
-
-	KEY_STATE GetKey(int id) const
-	{
-		return keyboard[id];
-	}
+	KEY_STATE GetKey(int id) const;
 
 	// The host reserves shortcuts for the full press, including the release frame.
 	bool reservedKeys[SDL_SCANCODE_COUNT]{};
-	KEY_STATE GetGameKey(int id) const
-	{
-		if (reservedKeys[id] || (editorSpace && id == SDL_SCANCODE_SPACE)) return KEY_IDLE;
-		return keyboard[id];
-	}
+	KEY_STATE GetGameKey(int id) const;
 
-	KEY_STATE GetMouseButton(int id) const
-	{
-		return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouseButtons[id - 1] : KEY_IDLE;
-	}
+	KEY_STATE GetMouseButton(int id) const;
 
-	float GetMouseX() const
-	{
-		return mouseX;
-	}
+	float GetMouseX() const;
 
-	float GetMouseY() const
-	{
-		return mouseY;
-	}
+	float GetMouseY() const;
 
-	float GetMouseZ() const
-	{
-		return mouseZ;
-	}
+	float GetMouseZ() const;
 
-	float GetMouseXMotion() const
-	{
-		return mouseXMotion;
-	}
+	float GetMouseXMotion() const;
 
-	float GetMouseYMotion() const
-	{
-		return mouseYMotion;
-	}
+	float GetMouseYMotion() const;
 
 private:
 	KEY_STATE* keyboard = nullptr;

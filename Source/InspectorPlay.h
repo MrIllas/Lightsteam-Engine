@@ -15,8 +15,8 @@ public:
 	static InspectorPlay* Current(ModuleScene& scene);
 	const Json& Types() const;
 	bool Any() const;
-	const auto& Items() const { return keep; }
-	bool Captured() const { return captured; }
+	const std::map<std::string, Authoring::KeepItem>& Items() const;
+	bool Captured() const;
 	void Remove(const std::string& key);
 	void RemoveObject(const std::string& object);
 

@@ -49,8 +49,8 @@ private:
 
 	// Assets, in AnimationEditor.cpp. The document holds the edits by clip key. Clips that are not in it
 	// still have the edits that they were opened with.
-	bool HasClip() const { return !open.asset.empty(); }
-	bool CanEdit() const { return HasClip() && writable; }
+	bool HasClip() const;
+	bool CanEdit() const;
 	void Select(const ClipSource& clip);
 	void LoadClip(const ClipSource& clip);
 	void SetModel(const std::string& id);
@@ -75,7 +75,7 @@ private:
 	void Hold(const std::string& target, const Animation::Pose& pose);
 	void HoldShape(const std::string& target, float weight);
 	void Release();
-	bool Holding() const { return !heldPoses.empty() || !heldShapes.empty(); }
+	bool Holding() const;
 	void Key();
 	void AddEvent();
 	void DeleteKeys();
@@ -121,7 +121,7 @@ private:
 	ClipSource open;
 	bool writable = false;
 	Animation::Rig source; // The clip without edits.
-	Animation::Rig take;   // The clip that shows, with the edits and the poses that are not keyed yet.
+	Animation::Rig take; // The clip that shows, with the edits and the poses that are not keyed yet.
 	std::vector<ClipTrack> tracks;
 	Json events = Json::array();
 	bool editChanged = false, poseChanged = false;

@@ -45,18 +45,18 @@ namespace CurveEditor
 		std::vector<Key> ReadKeys(const Json& curve)
 		{
 			std::vector<Key> keys;
-			for (const auto& key : curve.at("Keys"))
+			for (const nlohmann::ordered_json& key : curve.at("Keys"))
 			{
-				keys.push_back({key.at("Time").get<float>(), key.at("Value").get<float>(),
-					key.at("InTangent").get<float>(), key.at("OutTangent").get<float>()});
+				keys.push_back({key.at("Time").get<float>(), key.at("Value").get<float>(), key.at("InTangent").get<float>(),
+					key.at("OutTangent").get<float>()});
 			}
 			return keys;
 		}
 
 		void WriteKeys(const std::vector<Key>& keys, Json& curve)
 		{
-			auto list = Json::array();
-			for (const auto& key : keys)
+			nlohmann::ordered_json list = Json::array();
+			for (const CurveEditor::Key& key : keys)
 			{
 				list.push_back({{"Time", key.time}, {"Value", key.value}, {"InTangent", key.in}, {"OutTangent", key.out}});
 			}
@@ -72,7 +72,8 @@ namespace CurveEditor
 
 		Range Fit(const std::vector<Key>& keys)
 		{
-			if (keys.empty()) return {};
+			if (keys.empty())
+				return {};
 			Range range{{keys.front().time, keys.front().value}, {keys.front().time, keys.front().value}};
 			auto include = [&](ImVec2 point)
 			{
@@ -82,12 +83,16 @@ namespace CurveEditor
 			for (size_t i = 0; i < keys.size(); ++i)
 			{
 				include({keys[i].time, keys[i].value});
-				if (i + 1 == keys.size()) break;
-				const auto [first, second] = Handles(keys[i], keys[i + 1]);
+				if (i + 1 == keys.size())
+					break;
+				const std::pair<ImVec2, ImVec2> firstPair = Handles(keys[i], keys[i + 1]);
+				const ImVec2& first = firstPair.first;
+				const ImVec2& second = firstPair.second;
 				include(first);
 				include(second);
 			}
-			if (range.high.x - range.low.x < smallestSpan) range.high.x = range.low.x + 1;
+			if (range.high.x - range.low.x < smallestSpan)
+				range.high.x = range.low.x + 1;
 			if (range.high.y - range.low.y < smallestSpan)
 			{
 				range.low.y -= .5f;
@@ -117,17 +122,20 @@ namespace CurveEditor
 
 			void Draw(const std::vector<Key>& keys, const ImRect& frame) const
 			{
-				if (keys.empty()) return;
-				auto* list = ImGui::GetWindowDrawList();
+				if (keys.empty())
+					return;
+				ImDrawList* list = ImGui::GetWindowDrawList();
 				const ImU32 color = ImGui::GetColorU32(ImGuiCol_PlotLines);
-				const auto first = ToScreen({keys.front().time, keys.front().value});
-				const auto last = ToScreen({keys.back().time, keys.back().value});
+				const ImVec2 first = ToScreen({keys.front().time, keys.front().value});
+				const ImVec2 last = ToScreen({keys.back().time, keys.back().value});
 				list->PushClipRect(frame.Min, frame.Max, true);
 				list->AddLine({frame.Min.x, first.y}, first, color);
 				list->AddLine(last, {frame.Max.x, last.y}, color);
 				for (size_t i = 0; i + 1 < keys.size(); ++i)
 				{
-					const auto [a, b] = Handles(keys[i], keys[i + 1]);
+					const std::pair<ImVec2, ImVec2> aPair = Handles(keys[i], keys[i + 1]);
+					const ImVec2& a = aPair.first;
+					const ImVec2& b = aPair.second;
 					list->AddBezierCubic(ToScreen({keys[i].time, keys[i].value}), ToScreen(a), ToScreen(b),
 						ToScreen({keys[i + 1].time, keys[i + 1].value}), color, 1.5f);
 				}
@@ -148,15 +156,18 @@ namespace CurveEditor
 			};
 			const int last = int(keys.size()) - 1;
 			float tangent = 0;
-			if (index > 0 && index < last) tangent = (slope(index - 1, index) + slope(index, index + 1)) / 2;
-			else if (index > 0) tangent = slope(index - 1, index);
-			else if (index < last) tangent = slope(index, index + 1);
+			if (index > 0 && index < last)
+				tangent = (slope(index - 1, index) + slope(index, index + 1)) / 2;
+			else if (index > 0)
+				tangent = slope(index - 1, index);
+			else if (index < last)
+				tangent = slope(index, index + 1);
 			keys[index].in = keys[index].out = tangent;
 		}
 
 		int Insert(std::vector<Key>& keys, const Key& key)
 		{
-			const auto place = std::ranges::upper_bound(keys, key.time, {}, &Key::time);
+			const std::vector<CurveEditor::Key>::iterator place = std::ranges::upper_bound(keys, key.time, {}, &Key::time);
 			return int(std::distance(keys.begin(), keys.insert(place, key)));
 		}
 
@@ -167,7 +178,8 @@ namespace CurveEditor
 			for (int i = 0; i < int(keys.size()); ++i)
 			{
 				const float distance = ImLengthSqr(plot.ToScreen({keys[i].time, keys[i].value}) - mouse);
-				if (distance > best) continue;
+				if (distance > best)
+					continue;
 				best = distance;
 				nearest = i;
 			}
@@ -182,9 +194,11 @@ namespace CurveEditor
 			ImGui::InvisibleButton("##canvas", frame.GetSize(), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 			const bool hovered = ImGui::IsItemHovered();
 			const ImVec2 mouse = ImGui::GetMousePos();
-			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) selection.dragging = false;
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				selection.dragging = false;
 			// A view that refits during a drag would move the key away from the mouse.
-			if (!selection.dragging) selection.view = Fit(keys);
+			if (!selection.dragging)
+				selection.view = Fit(keys);
 			ImRect area = frame;
 			area.Expand(-unit);
 			const Plot plot(area, selection.view);
@@ -215,13 +229,15 @@ namespace CurveEditor
 				const int i = selection.key;
 				const ImVec2 point = plot.ToCurve(mouse);
 				keys[i].time = point.x;
-				if (i > 0) keys[i].time = (std::max)(keys[i].time, keys[i - 1].time);
-				if (i + 1 < int(keys.size())) keys[i].time = (std::min)(keys[i].time, keys[i + 1].time);
+				if (i > 0)
+					keys[i].time = (std::max)(keys[i].time, keys[i - 1].time);
+				if (i + 1 < int(keys.size()))
+					keys[i].time = (std::min)(keys[i].time, keys[i + 1].time);
 				keys[i].value = point.y;
 				changed = true;
 			}
 
-			auto* list = ImGui::GetWindowDrawList();
+			ImDrawList* list = ImGui::GetWindowDrawList();
 			list->AddRectFilled(frame.Min, frame.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
 			for (int i = 0; i <= 4; ++i)
 			{
@@ -233,7 +249,7 @@ namespace CurveEditor
 			plot.Draw(keys, frame);
 			for (int i = 0; i < int(keys.size()); ++i)
 			{
-				const auto color = i == selection.key ? ImGuiCol_PlotLinesHovered : ImGuiCol_Text;
+				const ImGuiCol_ color = i == selection.key ? ImGuiCol_PlotLinesHovered : ImGuiCol_Text;
 				list->AddCircleFilled(plot.ToScreen({keys[i].time, keys[i].value}), keyRadius, ImGui::GetColorU32(color));
 			}
 			return changed;
@@ -291,12 +307,12 @@ namespace CurveEditor
 		bool WrapField(const char* label, const Json& choices, const char* property, Json& curve)
 		{
 			bool changed = false;
-			const auto current = curve.at(property).get<std::string>();
+			const std::string current = curve.at(property).get<std::string>();
 			if (ImGui::BeginCombo(label, current.c_str()))
 			{
-				for (const auto& choice : choices)
+				for (const nlohmann::ordered_json& choice : choices)
 				{
-					const auto name = choice.get<std::string>();
+					const std::string name = choice.get<std::string>();
 					if (ImGui::Selectable(name.c_str(), name == current))
 					{
 						curve[property] = name;
@@ -338,8 +354,8 @@ namespace CurveEditor
 			}
 			return changed;
 		}
-		auto keys = ReadKeys(value);
-		const auto& choices = shape.at("choices");
+		std::vector<CurveEditor::Key> keys = ReadKeys(value);
+		const nlohmann::ordered_json& choices = shape.at("choices");
 		value.at("PreWrapMode").get_ref<const std::string&>();
 		value.at("PostWrapMode").get_ref<const std::string&>();
 

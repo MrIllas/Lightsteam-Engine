@@ -4,7 +4,7 @@
 
 void WindowProjectSettings::DrawForwardQuality(StandardQuality& quality)
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
 	if (ImGui::CollapsingHeader("Resolution and anti-aliasing", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		if (ImGui::SliderFloat("Render scale", &quality.renderScale, .5f, 1.f, "%.2f", clamp))
@@ -32,7 +32,8 @@ void WindowProjectSettings::DrawForwardQuality(StandardQuality& quality)
 	{
 		const char* caps[] = {"Per light", "128", "256", "512", "1024"};
 		int limit = 0;
-		while (limit < 4 && quality.shadowResolution > (64 << limit)) ++limit;
+		while (limit < 4 && quality.shadowResolution > (64 << limit))
+			++limit;
 		if (ImGui::Combo("Shadow limit", &limit, caps, IM_ARRAYSIZE(caps)))
 		{
 			quality.shadowResolution = limit ? 64 << limit : 0;
@@ -40,7 +41,8 @@ void WindowProjectSettings::DrawForwardQuality(StandardQuality& quality)
 		}
 		if (ImGui::DragFloat("Shadow range", &quality.shadowDistance, .5f, 0, 1e6f, "%.1f m", clamp))
 		{
-			if (quality.shadowDistance < .1f) quality.shadowDistance = 0;
+			if (quality.shadowDistance < .1f)
+				quality.shadowDistance = 0;
 			dirty = true;
 		}
 		ImGui::SetItemTooltip("Zero keeps each light's shadow distance.");

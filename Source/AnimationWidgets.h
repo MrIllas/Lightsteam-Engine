@@ -25,24 +25,25 @@ namespace AnimationWidgets
 	std::vector<std::string> Bones(const Animation::Rig& rig);
 	bool KeyTime(Json& keys, size_t index, const char* label, float limit);
 
-	template<class F>
-	void Rows(Json& data, const char* key, const char* title, F edit)
+	template<class F> void Rows(Json& data, const char* key, const char* title, F edit)
 	{
-		if (!data.contains(key)) return;
-		auto& rows = data.at(key);
+		if (!data.contains(key))
+			return;
+		Json& rows = data.at(key);
 		ImGui::PushID(key);
 		for (size_t i = 0; i < rows.size(); ++i)
 		{
-			auto& row = rows.at(i);
+			Json& row = rows.at(i);
 			ImGui::PushID(int(i));
 			bool remove = false;
-			auto label = row.value("clip", row.value("bone", row.value("to", row.value("kind", ""))));
+			std::string label = row.value("clip", row.value("bone", row.value("to", row.value("kind", ""))));
 			if (ImGui::TreeNode("##row", "%s %zu   %s", title, i + 1, label.c_str()))
 			{
 				edit(row);
 				remove = ImGui::SmallButton("Remove");
 				ImGui::SameLine();
-				if (ImGui::SmallButton("Up") && i > 0) std::swap(rows[i], rows[i - 1]);
+				if (ImGui::SmallButton("Up") && i > 0)
+					std::swap(rows[i], rows[i - 1]);
 				ImGui::TreePop();
 			}
 			ImGui::PopID();

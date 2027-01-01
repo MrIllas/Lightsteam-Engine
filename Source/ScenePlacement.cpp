@@ -15,26 +15,29 @@
 
 ScenePlacement ScenePlacement::Trace(GameObject& root, const Camera& camera, const SceneGrid& grid, const LineSegment& ray)
 {
-	const auto direction = (ray.b - ray.a).Normalized();
+	const float3 direction = (ray.b - ray.a).Normalized();
 	const float length = ray.Length();
-	const auto& hierarchy = EditorProperties::Instance()->hierarchy;
+	const EditorHierarchy& hierarchy = EditorProperties::Instance()->hierarchy;
 	// MeshQueries returns ordered triangle hits. Only request more than one if we can see through a hidden object.
-	const Scripts::RayQuery query{{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, length,
-		-1, 0, 2, hierarchy.hidden.empty() ? 1 : INT_MAX};
+	const Scripts::RayQuery query{
+		{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, length, -1, 0, 2, hierarchy.hidden.empty() ? 1 : INT_MAX};
 	const Scripts::RayResult* hits = nullptr;
 	MeshQueries::Invalidate();
 	const int count = MeshQueries::Cast(&root, query, &hits);
 	for (int i = 0; i < count; ++i)
 	{
-		const auto& hit = hits[i];
-		if (!hierarchy.hidden.empty() && hierarchy.Hidden(Scripts::Find(&root, hit.owner))) continue;
+		const Scripts::RayResult& hit = hits[i];
+		if (!hierarchy.hidden.empty() && hierarchy.Hidden(Scripts::Find(&root, hit.owner)))
+			continue;
 		return {float3(hit.point), float3(hit.normal), Target::Surface};
 	}
 
-	const auto plane = grid.Plane(camera);
+	const ScenePlane plane = grid.Plane(camera);
 	float3 normal = float3::unitY;
-	if (plane == ScenePlane::XY) normal = float3::unitZ;
-	if (plane == ScenePlane::YZ) normal = float3::unitX;
+	if (plane == ScenePlane::XY)
+		normal = float3::unitZ;
+	if (plane == ScenePlane::YZ)
+		normal = float3::unitX;
 	normal = grid.Rotation().Transform(normal);
 	const float slope = normal.Dot(direction);
 	if (std::abs(slope) > 1e-5f)
@@ -50,11 +53,11 @@ ScenePlacement ScenePlacement::Trace(GameObject& root, const Camera& camera, con
 
 void ScenePlacement::Preview(const Camera& camera) const
 {
-	const auto mouse = ImGui::GetMousePos();
-	auto* draw = ImGui::GetWindowDrawList();
-	const auto accent = ImGui::GetColorU32(ImGuiCol_TextLink);
+	const ImVec2 mouse = ImGui::GetMousePos();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const ImU32 accent = ImGui::GetColorU32(ImGuiCol_TextLink);
 	// Foreshorten the contact ring and show which side of a wall or slope will receive the object.
-	const auto& lens = camera.frustum;
+	const CameraLens& lens = camera.frustum;
 	const float nx = normal.Dot(lens.WorldRight());
 	const float ny = -normal.Dot(lens.up);
 	const float angle = std::atan2(ny, nx);
@@ -66,11 +69,13 @@ void ScenePlacement::Preview(const Camera& camera) const
 	draw->AddCircleFilled(mouse, 3, accent);
 
 	const char* label = "Free";
-	if (target == Target::Surface) label = "Surface";
-	if (target == Target::Grid) label = "Grid";
+	if (target == Target::Surface)
+		label = "Surface";
+	if (target == Target::Grid)
+		label = "Grid";
 	char text[128];
 	ImFormatString(text, sizeof(text), "%s   %.2f, %.2f, %.2f   Esc to cancel", label, point.x, point.y, point.z);
-	const auto size = ImGui::CalcTextSize(text);
+	const ImVec2 size = ImGui::CalcTextSize(text);
 	const float x = ImGui::GetItemRectMin().x + 8;
 	const float y = ImGui::GetItemRectMax().y - 8;
 	draw->AddRectFilled({x, y - size.y - 12}, {x + size.x + 16, y}, ImGui::GetColorU32(ImGuiCol_PopupBg), 4);
@@ -87,42 +92,47 @@ void ScenePlacement::Apply(GameObject& object) const
 	auto measure = [&](auto& self, GameObject* node, bool active) -> void
 	{
 		active = active && node->active;
-		auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-		auto* pose = node->GetComponent<ComponentTransform>(TRANSFORM);
+		ComponentMeshRenderer* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		ComponentTransform* pose = node->GetComponent<ComponentTransform>(TRANSFORM);
 		// An Empty Node has no Transform. Its spatial children move together in world space.
-		if (pose && (node == &object || !node->parent->GetComponent(TRANSFORM))) roots.push_back(pose);
-		const auto* mesh = active && renderer && renderer->active && pose ? renderer->VisualMesh() : nullptr;
+		if (pose && (node == &object || !node->parent->GetComponent(TRANSFORM)))
+			roots.push_back(pose);
+		const Meshe* mesh = active && renderer && renderer->active && pose ? renderer->VisualMesh() : nullptr;
 		if (mesh)
 		{
-			const auto world = pose->GetWorldMatrix().Transposed();
+			const float4x4 world = pose->GetWorldMatrix().Transposed();
 			bounds.Enclose(MeshQueries::WorldBounds(mesh->localAABB, world));
 			if (target != Target::Distance)
 			{
-				for (const auto& vertex : mesh->vertices)
+				for (const Vertex& vertex : mesh->vertices)
 				{
 					lowest = (std::min)(lowest, normal.Dot(world.TransformPos(vertex.position)));
 				}
 			}
 		}
-		for (auto* child : node->children) self(self, child, active);
+		for (GameObject* child : node->children)
+			self(self, child, active);
 	};
 	measure(measure, &object, true);
-	if (roots.empty()) return;
-	const auto pivot = roots.front()->GetWorldMatrix().Transposed().TranslatePart();
-	const auto center = bounds.IsFinite() ? bounds.CenterPoint() : pivot;
-	auto delta = point - center;
-	if (lowest != FLT_MAX) delta += normal * (normal.Dot(center) - lowest);
-	if (!delta.IsFinite()) return;
-	for (auto* pose : roots)
+	if (roots.empty())
+		return;
+	const float3 pivot = roots.front()->GetWorldMatrix().Transposed().TranslatePart();
+	const float3 center = bounds.IsFinite() ? bounds.CenterPoint() : pivot;
+	float3 delta = point - center;
+	if (lowest != FLT_MAX)
+		delta += normal * (normal.Dot(center) - lowest);
+	if (!delta.IsFinite())
+		return;
+	for (ComponentTransform* pose : roots)
 	{
-		auto* parent = pose->owner->parent;
-		auto* basis = parent ? parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+		GameObject* parent = pose->owner->parent;
+		ComponentTransform* basis = parent ? parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 		if (!basis)
 		{
 			pose->position += delta;
 			continue;
 		}
-		auto inverse = basis->GetWorldMatrix().Transposed();
+		float4x4 inverse = basis->GetWorldMatrix().Transposed();
 		if (!inverse.Inverse(1e-8f))
 		{
 			LOG(LOG_TYPE::ATTENTION, "Cannot position %s under a parent with zero scale.", object.name.c_str());

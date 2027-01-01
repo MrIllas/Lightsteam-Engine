@@ -12,7 +12,8 @@ ResourceMesh::~ResourceMesh()
 
 void ResourceMesh::CleanInstance()
 {
-	if (meshRenderer == nullptr) return;
+	if (meshRenderer == nullptr)
+		return;
 
 	LOG(LOG_TYPE::ENGINE, "RC 0: Unloading mesh '%s' from memory!", projectFile.c_str());
 	RELEASE(meshRenderer);
@@ -22,7 +23,8 @@ void ResourceMesh::CleanInstance()
 
 void ResourceMesh::PlanDelete()
 {
-	if (meshRenderer == nullptr) return;
+	if (meshRenderer == nullptr)
+		return;
 
 	meshRenderer->planDelete = true;
 }

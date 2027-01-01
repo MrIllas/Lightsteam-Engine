@@ -53,8 +53,7 @@ private:
 
 	void Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::Rect clip, float scale, float alpha, bool input,
 		std::vector<std::string>& sources, float angle);
-	std::vector<UI::Cell> ArrangeChildren(UI::Canvas& canvas, GameObject* node, UI::Rect rect, float scale,
-		std::vector<std::string>& sources);
+	std::vector<UI::Cell> ArrangeChildren(UI::Canvas& canvas, GameObject* node, UI::Rect rect, float scale, std::vector<std::string>& sources);
 	const char* ControlState(GameObject* node, const ComponentUI& control) const;
 	UI::Json ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::string& state, const std::vector<std::string>& sources);
 	void FitContent(GameObject* node, const UI::Json& style, float scale, UI::Rect& box);

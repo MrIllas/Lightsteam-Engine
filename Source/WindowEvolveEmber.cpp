@@ -45,7 +45,7 @@ namespace
 
 	std::string FirstLine(const std::string& text)
 	{
-		auto line = text.substr(0, text.find_first_of("\r\n"));
+		std::string line = text.substr(0, text.find_first_of("\r\n"));
 		constexpr size_t limit = 100;
 		if (line.size() <= limit)
 		{
@@ -78,7 +78,7 @@ namespace
 
 	const Profile* FindProfile(const ModuleAI& ai, const std::string& id)
 	{
-		const auto it = std::ranges::find(ai.Profiles(), id, &Profile::id);
+		const std::vector<Ember::Profile>::const_iterator it = std::ranges::find(ai.Profiles(), id, &Profile::id);
 		return it == ai.Profiles().end() ? nullptr : &*it;
 	}
 
@@ -90,15 +90,18 @@ namespace
 		};
 		const bool chatGPT = uses(Provider::ChatGPT);
 		const bool claude = uses(Provider::ClaudeCode);
-		if (chatGPT && claude) return "ChatGPT and Claude Code";
-		if (chatGPT) return "ChatGPT";
-		if (claude) return "Claude Code";
+		if (chatGPT && claude)
+			return "ChatGPT and Claude Code";
+		if (chatGPT)
+			return "ChatGPT";
+		if (claude)
+			return "Claude Code";
 		return {};
 	}
 
 	std::string CurrentEffort(const Profile& profile, const std::optional<std::string>& chosen, bool automatic)
 	{
-		auto effort = chosen.value_or(profile.reasoning);
+		std::string effort = chosen.value_or(profile.reasoning);
 		const bool level = !effort.empty() && effort != "default";
 		// The model of a profile can change in the chat after the choice.
 		if (level && !std::ranges::contains(ReasoningOptions(profile), effort))
@@ -110,9 +113,9 @@ namespace
 
 	void DrawEffort(const Profile* profile, std::optional<std::string>& chosen, bool automatic)
 	{
-		const auto levels = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
-		const auto current = levels.empty() ? std::string() : CurrentEffort(*profile, chosen, automatic);
-		const auto text = "Effort: " + (levels.empty() ? EffortPreview(profile) : EffortLabel(current));
+		const std::vector<std::string> levels = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
+		const std::string current = levels.empty() ? std::string() : CurrentEffort(*profile, chosen, automatic);
+		const std::string text = "Effort: " + (levels.empty() ? EffortPreview(profile) : EffortLabel(current));
 		ImGui::BeginDisabled(levels.empty());
 		if (ImGui::BeginCombo("##effort", text.c_str()))
 		{
@@ -128,7 +131,7 @@ namespace
 				select("");
 			}
 			select("default");
-			for (const auto& level : levels)
+			for (const std::string& level : levels)
 			{
 				select(level);
 			}
@@ -202,8 +205,8 @@ namespace
 	}
 }
 
-WindowEvolveEmber::WindowEvolveEmber(Application& app, Ember::EvolveEmber& evolveEmber) :
-	app(app), ai(*app.editor->ai), evolveEmber(evolveEmber), vault(app.editor->GetChat().Vault())
+WindowEvolveEmber::WindowEvolveEmber(Application& app, Ember::EvolveEmber& evolveEmber)
+	: app(app), ai(*app.editor->ai), evolveEmber(evolveEmber), vault(app.editor->GetChat().Vault())
 {
 	name = Title;
 }
@@ -259,7 +262,7 @@ void WindowEvolveEmber::Draw()
 		Load();
 	}
 	Wrapped("Ember repeats requests in a hidden copy of this project, tries changes to its own instructions and settings, and keeps what "
-		"scores better. The AI model itself never changes, and nothing is applied until you choose Apply.");
+			"scores better. The AI model itself never changes, and nothing is applied until you choose Apply.");
 	DrawActive();
 	if (evolveEmber.Running())
 	{
@@ -279,15 +282,15 @@ void WindowEvolveEmber::Draw()
 
 void WindowEvolveEmber::DrawActive()
 {
-	const auto* target = FindProfile(ai, profile);
-	const auto* tuning = target ? ai.FindHarness(*target) : nullptr;
+	const Ember::Profile* target = FindProfile(ai, profile);
+	const Ember::Harness* tuning = target ? ai.FindHarness(*target) : nullptr;
 	if (!tuning)
 	{
 		return;
 	}
 	ImGui::SeparatorText("Applied improvements");
 	Wrapped(std::format("{} ({}) uses these changes in every project.", target->ModelName(), ProviderName(target->provider)));
-	for (const auto& change : CompareHarness({}, *tuning))
+	for (const Ember::HarnessChange& change : CompareHarness({}, *tuning))
 	{
 		if (!ImGui::TreeNode(change.part.c_str()))
 		{
@@ -307,15 +310,17 @@ void WindowEvolveEmber::DrawActive()
 
 bool WindowEvolveEmber::DrawProfile(const char* label, std::string& id, std::optional<std::string>& selectedEffort, bool automatic)
 {
-	const auto* current = FindProfile(ai, id);
+	const Ember::Profile* current = FindProfile(ai, id);
 	const auto describe = [](const Profile& item)
 	{
-		auto text = item.name + " - " + (item.model.empty() ? "no model" : item.ModelName());
-		if (UsesPlan(item.provider)) text += std::format(" ({} plan)", ProviderName(item.provider));
-		else if (PracticeUsesApi(&item)) text += " (API key)";
+		std::string text = item.name + " - " + (item.model.empty() ? "no model" : item.ModelName());
+		if (UsesPlan(item.provider))
+			text += std::format(" ({} plan)", ProviderName(item.provider));
+		else if (PracticeUsesApi(&item))
+			text += " (API key)";
 		return text;
 	};
-	const auto text = current ? describe(*current) : std::string("Choose a profile");
+	const std::string text = current ? describe(*current) : std::string("Choose a profile");
 	bool changed = false;
 	ImGui::TextUnformatted(label);
 	ImGui::PushID(label);
@@ -324,7 +329,7 @@ bool WindowEvolveEmber::DrawProfile(const char* label, std::string& id, std::opt
 	ImGui::SetNextItemWidth(width - effortWidth - ImGui::GetStyle().ItemSpacing.x);
 	if (ImGui::BeginCombo("##profile", text.c_str()))
 	{
-		for (const auto& item : ai.Profiles())
+		for (const Ember::Profile& item : ai.Profiles())
 		{
 			ImGui::PushID(item.id.c_str());
 			if (ImGui::Selectable(describe(item).c_str(), item.id == id))
@@ -365,7 +370,7 @@ void WindowEvolveEmber::DrawSetup()
 
 void WindowEvolveEmber::DrawChats()
 {
-	const auto label = std::format("From your chats ({} of {})###chats", chosenChats.size(), chats.size());
+	const std::string label = std::format("From your chats ({} of {})###chats", chosenChats.size(), chats.size());
 	if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		return;
@@ -388,7 +393,8 @@ void WindowEvolveEmber::DrawChats()
 			for (size_t i = 0; i < chats.size(); ++i)
 			{
 				DrawChoice(i, FirstLine(chats[i].request), chosenChats);
-				ImGui::SetItemTooltip("%s\n%s   %s tokens", DateLabel(chats[i].sent).c_str(), chats[i].model.c_str(), TokenCount(chats[i].tokens).c_str());
+				ImGui::SetItemTooltip(
+					"%s\n%s   %s tokens", DateLabel(chats[i].sent).c_str(), chats[i].model.c_str(), TokenCount(chats[i].tokens).c_str());
 			}
 		}
 		ImGui::EndChild();
@@ -398,8 +404,8 @@ void WindowEvolveEmber::DrawChats()
 
 void WindowEvolveEmber::DrawTyped()
 {
-	const auto chosen = std::ranges::count(typed, true, &TypedRequest::chosen);
-	const auto label = std::format("Your own requests ({} of {})###typed", chosen, typed.size());
+	const std::ptrdiff_t chosen = std::ranges::count(typed, true, &TypedRequest::chosen);
+	const std::string label = std::format("Your own requests ({} of {})###typed", chosen, typed.size());
 	if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		return;
@@ -434,7 +440,7 @@ void WindowEvolveEmber::DrawTyped()
 
 void WindowEvolveEmber::DrawBundled()
 {
-	const auto label = std::format("Lightsteam tasks with automatic checks ({} of {})###bundled", chosenBundled.size(), bundled.size());
+	const std::string label = std::format("Lightsteam tasks with automatic checks ({} of {})###bundled", chosenBundled.size(), bundled.size());
 	if (!ImGui::TreeNodeEx(label.c_str()))
 	{
 		return;
@@ -457,14 +463,16 @@ void WindowEvolveEmber::DrawLimits()
 {
 	ImGui::Spacing();
 	ImGui::Checkbox("Allow delegation during practice", &delegation);
-	ImGui::SetItemTooltip("Workers use the model and effort being tested. Their usage counts toward the practice budget. All editors share the worker limit, with priority for live work.");
+	ImGui::SetItemTooltip(
+		"Workers use the model and effort being tested. Their usage counts toward the practice budget. All editors share the worker limit, with priority for live work.");
 	if (delegation && ai.skills.concurrency == 0)
 	{
 		Wrapped("Delegation is disabled under Configuration > Ember > Sub-agents.");
 	}
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 	ImGui::InputInt("Tries per request", &repeats);
-	ImGui::SetItemTooltip("How often Ember repeats each request with each version of its instructions. More tries give steadier scores and cost more.");
+	ImGui::SetItemTooltip(
+		"How often Ember repeats each request with each version of its instructions. More tries give steadier scores and cost more.");
 	repeats = std::clamp(repeats, 1, mostTries);
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 	ImGui::InputInt("Changes to try", &suggestions);
@@ -473,11 +481,11 @@ void WindowEvolveEmber::DrawLimits()
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 	ImGui::InputFloat("Token limit (millions)", &millionTokens, 0, 0, "%.1f");
 	millionTokens = std::clamp(millionTokens, .1f, 1000.f);
-	const auto estimate = EstimatePractice(BuildOptions());
-	const auto* target = FindProfile(ai, profile);
-	const auto* coach = FindProfile(ai, judge);
+	const Ember::PracticeEstimate estimate = EstimatePractice(BuildOptions());
+	const Ember::Profile* target = FindProfile(ai, profile);
+	const Ember::Profile* coach = FindProfile(ai, judge);
 	const bool api = PracticeUsesApi(target) || PracticeUsesApi(coach);
-	const auto plans = PracticePlans(target, coach);
+	const std::string plans = PracticePlans(target, coach);
 	if (api)
 	{
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
@@ -488,7 +496,7 @@ void WindowEvolveEmber::DrawLimits()
 	{
 		return;
 	}
-	auto text = std::format("About {} runs and {} tokens including final review", estimate.runs, TokenCount(estimate.tokens));
+	std::string text = std::format("About {} runs and {} tokens including final review", estimate.runs, TokenCount(estimate.tokens));
 	if (api && !plans.empty())
 	{
 		text += ". The dollar limit covers only API requests with known prices";
@@ -504,7 +512,8 @@ void WindowEvolveEmber::DrawLimits()
 	Wrapped(text + ".");
 	if (estimate.tokens > uint64_t(millionTokens * 1e6))
 	{
-		Colored("This is more than the token limit. Ember will try fewer changes or stop early and keep the results so far.", EditorTheme::Warning);
+		Colored(
+			"This is more than the token limit. Ember will try fewer changes or stop early and keep the results so far.", EditorTheme::Warning);
 	}
 }
 
@@ -521,7 +530,7 @@ EvolveEmberOptions WindowEvolveEmber::BuildOptions() const
 
 	uint64_t tokens = 0;
 	size_t counted = 0;
-	for (const auto& chat : chats)
+	for (const Ember::ChatMessage& chat : chats)
 	{
 		if (!chat.tokens)
 		{
@@ -532,8 +541,8 @@ EvolveEmberOptions WindowEvolveEmber::BuildOptions() const
 	}
 	options.tokensPerRun = counted ? tokens / counted : typicalTokens;
 
-	const auto* target = FindProfile(ai, profile);
-	const auto* coach = FindProfile(ai, judge);
+	const Ember::Profile* target = FindProfile(ai, profile);
+	const Ember::Profile* coach = FindProfile(ai, judge);
 	if (target)
 	{
 		options.effort = CurrentEffort(*target, effort, true);
@@ -550,13 +559,13 @@ EvolveEmberOptions WindowEvolveEmber::BuildOptions() const
 	{
 		return options;
 	}
-	const auto prices = ai.Prices(target->provider);
+	const std::shared_ptr<const Ember::PriceList> prices = ai.Prices(target->provider);
 	if (!prices || !prices->contains(target->model))
 	{
 		return options;
 	}
 	// Editor requests are mostly input. Cached input costs less, so this is a high guess.
-	const auto& rates = prices->at(target->model).base;
+	const Ember::Rates& rates = prices->at(target->model).base;
 	options.costPerRun = options.tokensPerRun * (rates.input * .95 + rates.output * .05) / 1e6;
 	return options;
 }
@@ -568,7 +577,7 @@ std::string WindowEvolveEmber::PrivacyWarning() const
 		return {};
 	}
 	std::set<std::string> providers;
-	for (const auto* target : {FindProfile(ai, profile), FindProfile(ai, judge)})
+	for (const Ember::Profile* target : {FindProfile(ai, profile), FindProfile(ai, judge)})
 	{
 		if (!target || Local(target->provider))
 		{
@@ -591,7 +600,7 @@ std::string WindowEvolveEmber::PrivacyWarning() const
 		return {};
 	}
 	std::string names;
-	for (const auto& provider : providers)
+	for (const std::string& provider : providers)
 	{
 		names += (names.empty() ? "" : " and ") + provider;
 	}
@@ -605,7 +614,7 @@ std::vector<TrialTask> WindowEvolveEmber::BuildTasks() const
 	{
 		tasks.push_back(LoadChatTask(vault, chats[index]));
 	}
-	for (const auto& item : typed)
+	for (const WindowEvolveEmber::TypedRequest& item : typed)
 	{
 		if (!item.chosen)
 		{
@@ -630,7 +639,7 @@ void WindowEvolveEmber::StartPractice()
 	notice.clear();
 	try
 	{
-		auto options = BuildOptions();
+		Ember::EvolveEmberOptions options = BuildOptions();
 		options.tasks = BuildTasks();
 		error = evolveEmber.Start(std::move(options), fs::current_path(), app.scene->Path(true));
 		selected = 0;
@@ -644,7 +653,7 @@ void WindowEvolveEmber::StartPractice()
 void WindowEvolveEmber::DrawStart()
 {
 	Colored(PrivacyWarning(), EditorTheme::Warning);
-	const auto plans = PracticePlans(FindProfile(ai, profile), FindProfile(ai, judge));
+	const std::string plans = PracticePlans(FindProfile(ai, profile), FindProfile(ai, judge));
 	if (!plans.empty())
 	{
 		Wrapped("Starting practice authorizes background requests through " + plans +
@@ -664,16 +673,19 @@ void WindowEvolveEmber::DrawProgress()
 {
 	ImGui::SeparatorText("Practice");
 	Wrapped(evolveEmber.Status());
-	const auto plans = PracticePlans(&evolveEmber.Tuned(), &evolveEmber.Coach());
-	if (!plans.empty()) Wrapped("Requests count toward " + plans + " limits and may use enabled credits.");
-	const auto [finished, planned] = evolveEmber.Progress();
-	const auto label = std::format("{} of {} runs", finished, planned);
+	const std::string plans = PracticePlans(&evolveEmber.Tuned(), &evolveEmber.Coach());
+	if (!plans.empty())
+		Wrapped("Requests count toward " + plans + " limits and may use enabled credits.");
+	const std::pair<int, int> finishedPair = evolveEmber.Progress();
+	const int& finished = finishedPair.first;
+	const int& planned = finishedPair.second;
+	const std::string label = std::format("{} of {} runs", finished, planned);
 	if (planned)
 	{
 		ImGui::ProgressBar(float(finished) / planned, {-1, 0}, label.c_str());
 	}
-	const auto& spent = evolveEmber.Spent();
-	auto text = TokenCount(spent.total) + " of " + TokenCount(evolveEmber.Options().tokenLimit) + " tokens";
+	const Ember::Usage& spent = evolveEmber.Spent();
+	std::string text = TokenCount(spent.total) + " of " + TokenCount(evolveEmber.Options().tokenLimit) + " tokens";
 	if (spent.cost)
 	{
 		text += ", " + FormatCost(*spent.cost);
@@ -691,12 +703,12 @@ void WindowEvolveEmber::DrawProgress()
 
 void WindowEvolveEmber::DrawResults()
 {
-	const auto& report = evolveEmber.Report();
+	const Ember::PracticeReport& report = evolveEmber.Report();
 	ImGui::SeparatorText("Results");
 	if (!evolveEmber.Running())
 	{
 		Wrapped(evolveEmber.Status());
-		const auto& spent = evolveEmber.Spent();
+		const Ember::Usage& spent = evolveEmber.Spent();
 		ImGui::TextDisabled("%s tokens%s", TokenCount(spent.total).c_str(), spent.cost ? (", " + FormatCost(*spent.cost)).c_str() : "");
 		if (report.LowConfidence())
 		{
@@ -709,7 +721,8 @@ void WindowEvolveEmber::DrawResults()
 	}
 	if (!evolveEmber.SavedFolder().empty())
 	{
-		Wrapped("What Ember made in each finished run is in " + evolveEmber.SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
+		Wrapped("What Ember made in each finished run is in " + evolveEmber.SavedFolder() +
+			". Open the scene of a run from the Library to inspect and play it.");
 	}
 	Colored(evolveEmber.SavedNotes(), EditorTheme::Warning);
 	if (!evolveEmber.Running() && !evolveEmber.FinalPatch().empty())
@@ -734,7 +747,7 @@ void WindowEvolveEmber::DrawResults()
 	}
 	DrawHarnesses();
 	selected = std::min(selected, report.candidates.size() - 1);
-	const auto& candidate = report.candidates[selected];
+	const Ember::HarnessCandidate& candidate = report.candidates[selected];
 	ImGui::PushID(int(selected));
 	if (selected)
 	{
@@ -751,8 +764,8 @@ void WindowEvolveEmber::DrawResults()
 
 void WindowEvolveEmber::DrawHarnesses()
 {
-	const auto& report = evolveEmber.Report();
-	const auto best = report.Best();
+	const Ember::PracticeReport& report = evolveEmber.Report();
+	const size_t best = report.Best();
 	if (!ImGui::BeginTable("##harnesses", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH))
 	{
 		return;
@@ -764,9 +777,9 @@ void WindowEvolveEmber::DrawHarnesses()
 	ImGui::TableHeadersRow();
 	for (size_t i = 0; i < report.candidates.size(); ++i)
 	{
-		const auto practice = report.Compare(0, i, false);
-		const auto final = report.Compare(0, i, true);
-		auto label = i ? std::format("Suggestion {}", i) : std::string("Current");
+		const Ember::HarnessComparison practice = report.Compare(0, i, false);
+		const Ember::HarnessComparison final = report.Compare(0, i, true);
+		std::string label = i ? std::format("Suggestion {}", i) : std::string("Current");
 		if (i && i == best)
 		{
 			label += " (best)";
@@ -788,8 +801,8 @@ void WindowEvolveEmber::DrawHarnesses()
 
 void WindowEvolveEmber::DrawChanges(size_t candidate)
 {
-	const auto& report = evolveEmber.Report();
-	for (const auto& change : CompareHarness(report.candidates.front().harness, report.candidates[candidate].harness))
+	const Ember::PracticeReport& report = evolveEmber.Report();
+	for (const Ember::HarnessChange& change : CompareHarness(report.candidates.front().harness, report.candidates[candidate].harness))
 	{
 		if (!ImGui::TreeNodeEx((change.part + "###change" + change.part).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 		{
@@ -803,11 +816,11 @@ void WindowEvolveEmber::DrawChanges(size_t candidate)
 
 void WindowEvolveEmber::DrawScores(size_t candidate)
 {
-	const auto& report = evolveEmber.Report();
+	const Ember::PracticeReport& report = evolveEmber.Report();
 	ImGui::TextDisabled("Open a request to review patch notes. Only result quality affects ranking. Edit scores after practice ends.");
 	for (size_t task = 0; task < report.tasks.size(); ++task)
 	{
-		const auto& item = report.tasks[task];
+		const Ember::PracticeTask& item = report.tasks[task];
 		ImGui::PushID(int(task));
 		if (!item.skipped.empty())
 		{
@@ -816,10 +829,11 @@ void WindowEvolveEmber::DrawScores(size_t candidate)
 			ImGui::PopID();
 			continue;
 		}
-		const auto runs = report.candidates[candidate].runs.find(task);
+		const std::map<uint64_t, std::vector<Ember::PracticeRun>>::const_iterator runs = report.candidates[candidate].runs.find(task);
 		if (runs != report.candidates[candidate].runs.end())
 		{
-			const auto label = std::format("{}   {}{}###task", ScoreLabel(report.Average(candidate, task)), item.heldBack ? "[held back] " : "", FirstLine(item.task.title));
+			const std::string label = std::format("{}   {}{}###task", ScoreLabel(report.Average(candidate, task)),
+				item.heldBack ? "[held back] " : "", FirstLine(item.task.title));
 			if (ImGui::TreeNode(label.c_str()))
 			{
 				DrawText("Request", item.task.request);
@@ -836,7 +850,7 @@ void WindowEvolveEmber::DrawScores(size_t candidate)
 
 void WindowEvolveEmber::DrawRun(size_t candidate, size_t task, size_t index)
 {
-	const auto& run = evolveEmber.Report().candidates[candidate].runs.at(task)[index];
+	const Ember::PracticeRun& run = evolveEmber.Report().candidates[candidate].runs.at(task)[index];
 	ImGui::PushID(int(index));
 	ImGui::Separator();
 	const bool finished = run.result.status == TrialResult::Finished;
@@ -852,7 +866,7 @@ void WindowEvolveEmber::DrawRun(size_t candidate, size_t task, size_t index)
 		const auto edit = [&](Metric metric, const char* label)
 		{
 			ImGui::PushID(label);
-			const auto rating = run.Score(metric);
+			const std::optional<double> rating = run.Score(metric);
 			int value = int(rating.value_or(0) + .5);
 			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
 			if (rating)
@@ -901,7 +915,7 @@ void WindowEvolveEmber::DrawRun(size_t candidate, size_t task, size_t index)
 		edit(Metric::Result, "Result quality");
 		ImGui::EndDisabled();
 		DrawPatch(RunPatch(run, Baseline(evolveEmber.Report(), candidate, task, index)));
-		for (const auto& failure : run.result.failures)
+		for (const std::string& failure : run.result.failures)
 		{
 			Colored(failure, EditorTheme::Warning);
 		}
@@ -927,8 +941,8 @@ void WindowEvolveEmber::DrawPatch(const std::string& text)
 
 void WindowEvolveEmber::DrawApply(size_t candidate)
 {
-	const auto& report = evolveEmber.Report();
-	const auto blocker = report.Blocker(candidate);
+	const Ember::PracticeReport& report = evolveEmber.Report();
+	const std::string blocker = report.Blocker(candidate);
 	if (blocker.empty())
 	{
 		if (ImGui::Button("Apply"))
@@ -939,7 +953,7 @@ void WindowEvolveEmber::DrawApply(size_t candidate)
 		return;
 	}
 	Wrapped("Cannot apply. " + blocker);
-	const auto& item = report.candidates[candidate];
+	const Ember::HarnessCandidate& item = report.candidates[candidate];
 	const bool untested = item.practiced && !item.tested && report.Compare(0, candidate, false).Better();
 	if (untested && ImGui::Button("Test on held-back requests"))
 	{

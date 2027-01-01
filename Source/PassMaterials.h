@@ -12,8 +12,7 @@ struct CoverageKey
 	CoverageKey();
 	bool Append(const Material& material, const MaterialProperties& overrides, ShaderPass pass);
 
-	template<class T>
-	void Write(const T& value)
+	template<class T> void Write(const T& value)
 	{
 		static_assert(std::is_trivially_copyable_v<T>);
 		bytes.append(reinterpret_cast<const char*>(&value), sizeof(T));

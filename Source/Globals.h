@@ -34,8 +34,7 @@ enum class LOG_SOURCE
 void LogMessage(const char file[], int line, LOG_TYPE type, const char* format, ...);
 void LogGameMessage(const char file[], int line, LOG_TYPE type, const char* format, ...);
 
-#define CAP(n) ((n <= 0.0f) ? n = 0.0f : (n >= 1.0f) ? n = 1.0f \
-													 : n = n)
+#define CAP(n) ((n <= 0.0f) ? n = 0.0f : (n >= 1.0f) ? n = 1.0f : n = n)
 
 #define DEGTORAD 0.0174532925199432957f
 #define RADTODEG 57.295779513082320876f
@@ -46,23 +45,23 @@ void LogGameMessage(const char file[], int line, LOG_TYPE type, const char* form
 #define TO_BOOL(a) ((a != 0) ? true : false)
 
 // Deletes a buffer
-#define RELEASE(x)        \
-	{                     \
-		if (x != nullptr) \
-		{                 \
-			delete x;     \
-			x = nullptr;  \
-		}                 \
+#define RELEASE(x)                                                                                                                             \
+	{                                                                                                                                          \
+		if (x != nullptr)                                                                                                                      \
+		{                                                                                                                                      \
+			delete x;                                                                                                                          \
+			x = nullptr;                                                                                                                       \
+		}                                                                                                                                      \
 	}
 
 // Deletes an array of buffers
-#define RELEASE_ARRAY(x)  \
-	{                     \
-		if (x != nullptr) \
-		{                 \
-			delete[] x;   \
-			x = nullptr;  \
-		}                 \
+#define RELEASE_ARRAY(x)                                                                                                                       \
+	{                                                                                                                                          \
+		if (x != nullptr)                                                                                                                      \
+		{                                                                                                                                      \
+			delete[] x;                                                                                                                        \
+			x = nullptr;                                                                                                                       \
+		}                                                                                                                                      \
 	}
 
 template<class VALUE_TYPE> void SWAP(VALUE_TYPE& a, VALUE_TYPE& b)

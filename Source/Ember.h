@@ -89,7 +89,12 @@ namespace Ember
 		std::string name, mime, bytes;
 	};
 
-	enum class WebSupport { Unknown, Supported, Unsupported };
+	enum class WebSupport
+	{
+		Unknown,
+		Supported,
+		Unsupported
+	};
 
 	struct WebSource
 	{
@@ -210,7 +215,7 @@ namespace Ember
 	// Only structural model errors raised before execution qualify for correction.
 	struct InvalidReply : std::runtime_error
 	{
-		explicit InvalidReply(const std::string& reason, bool tool = true) : std::runtime_error(reason), expectsTool(tool) {}
+		explicit InvalidReply(const std::string& reason, bool tool = true);
 		bool expectsTool;
 	};
 

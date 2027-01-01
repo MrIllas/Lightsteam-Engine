@@ -37,21 +37,23 @@ namespace
 	bool SameValue(const std::string& text, double value)
 	{
 		// Many doubles in assets were saved from a float.
-		if (static_cast<double>(static_cast<float>(value)) == value) return SameValue(text, static_cast<float>(value));
+		if (static_cast<double>(static_cast<float>(value)) == value)
+			return SameValue(text, static_cast<float>(value));
 		return std::abs(strtod(text.c_str(), nullptr) - value) <= std::abs(value) * 1e-12;
 	}
 
 	// The shortest format that writes the full value.
-	template <typename T>
-	std::string FullFormat(T value)
+	template<typename T> std::string FullFormat(T value)
 	{
 		const double size = std::abs(static_cast<double>(value));
-		if (size == 0) return "%.0f";
+		if (size == 0)
+			return "%.0f";
 		if (size >= smallest && size < largest)
 		{
 			for (int digits = 0; digits <= 15; ++digits)
 			{
-				if (SameValue(Print("%.*f", digits, value), value)) return "%." + std::to_string(digits) + "f";
+				if (SameValue(Print("%.*f", digits, value), value))
+					return "%." + std::to_string(digits) + "f";
 			}
 		}
 		return sizeof(T) == sizeof(float) ? "%.9g" : "%.17g";
@@ -72,13 +74,13 @@ namespace
 	double Round(double value, int digits)
 	{
 		const double scale = std::pow(10., digits);
-		if (std::abs(value) * scale >= largest) return value;
+		if (std::abs(value) * scale >= largest)
+			return value;
 		return std::round(value * scale) / scale;
 	}
 
 	// Draws a field with the short text, or with the full value while the user types.
-	template <typename T>
-	bool Edit(ImGuiID id, T* value, const char* unit, bool input, const std::function<bool(const char*)>& draw)
+	template<typename T> bool Edit(ImGuiID id, T* value, const char* unit, bool input, const std::function<bool(const char*)>& draw)
 	{
 		const ImGuiContext& context = *ImGui::GetCurrentContext();
 		// The last frame of typing may write the text to the value, so it needs the full value too.
@@ -87,7 +89,8 @@ namespace
 		const std::string full = FullFormat(*value);
 		const std::string format = typing ? full : ImGui::NumberText(*value) + unit;
 		const bool changed = draw(format.c_str());
-		if (typing) return changed;
+		if (typing)
+			return changed;
 
 		// Typing has just started with the short text. Replace it, also for Escape.
 		ImGuiInputTextState* state = ImGui::GetInputTextState(id);
@@ -103,8 +106,7 @@ namespace
 		return changed;
 	}
 
-	template <typename T>
-	bool Drag(const char* label, T* value, float speed, T min, T max, const char* unit, ImGuiSliderFlags flags)
+	template<typename T> bool Drag(const char* label, T* value, float speed, T min, T max, const char* unit, ImGuiSliderFlags flags)
 	{
 		const T before = *value;
 		const ImGuiID id = ImGui::GetID(label);
@@ -113,15 +115,16 @@ namespace
 		{
 			return ImGui::DragScalar(label, Type(value), value, speed, &min, &max, format, flags);
 		});
-		if (!changed || typing) return changed;
+		if (!changed || typing)
+			return changed;
 		// Alt drags in steps a hundred times smaller.
 		*value = static_cast<T>(ImGui::RoundToStep(*value, ImGui::GetIO().KeyAlt ? speed * .01 : speed));
-		if (min < max) *value = std::clamp(*value, min, max);
+		if (min < max)
+			*value = std::clamp(*value, min, max);
 		return *value != before;
 	}
 
-	template <typename T>
-	bool Slider(const char* label, T* value, T min, T max, const char* unit, ImGuiSliderFlags flags)
+	template<typename T> bool Slider(const char* label, T* value, T min, T max, const char* unit, ImGuiSliderFlags flags)
 	{
 		const T before = *value;
 		const ImGuiID id = ImGui::GetID(label);
@@ -130,15 +133,15 @@ namespace
 		{
 			return ImGui::SliderScalar(label, Type(value), value, &min, &max, format, flags);
 		});
-		if (!changed || typing || min >= max) return changed;
+		if (!changed || typing || min >= max)
+			return changed;
 		const double range = static_cast<double>(max) - static_cast<double>(min);
 		const int digits = std::clamp(3 - static_cast<int>(std::floor(std::log10(range))), 3, 9);
 		*value = std::clamp(static_cast<T>(Round(*value, digits)), min, max);
 		return *value != before;
 	}
 
-	template <typename T>
-	bool Input(const char* label, T* value, ImGuiInputTextFlags flags)
+	template<typename T> bool Input(const char* label, T* value, ImGuiInputTextFlags flags)
 	{
 		return Edit(ImGui::GetID(label), value, "", true, [&](const char* format)
 		{
@@ -149,7 +152,8 @@ namespace
 	// Lays out several fields in one row, with the same IDs as DragFloat3.
 	bool Group(const char* label, int count, const std::function<bool(int)>& draw)
 	{
-		if (ImGui::GetCurrentWindow()->SkipItems) return false;
+		if (ImGui::GetCurrentWindow()->SkipItems)
+			return false;
 		const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
 		bool changed = false;
 		ImGui::BeginGroup();
@@ -158,8 +162,10 @@ namespace
 		for (int i = 0; i < count; ++i)
 		{
 			ImGui::PushID(i);
-			if (i > 0) ImGui::SameLine(0, gap);
-			if (draw(i)) changed = true;
+			if (i > 0)
+				ImGui::SameLine(0, gap);
+			if (draw(i))
+				changed = true;
 			ImGui::PopID();
 			ImGui::PopItemWidth();
 		}
@@ -178,14 +184,18 @@ namespace
 std::string ImGui::NumberText(double value)
 {
 	const double size = std::abs(value);
-	if (!std::isfinite(value) || size >= largest) return Print("%.*g", 6, value);
-	if (size < smallest) return "0";
+	if (!std::isfinite(value) || size >= largest)
+		return Print("%.*g", 6, value);
+	if (size < smallest)
+		return "0";
 	int digits = 2;
 	// Slightly less than .01, which a float cannot hold exactly.
-	if (size < .00995) digits = static_cast<int>(std::ceil(-std::log10(size))) + 1;
+	if (size < .00995)
+		digits = static_cast<int>(std::ceil(-std::log10(size))) + 1;
 	std::string text = Print("%.*f", digits, value);
 	text.erase(text.find_last_not_of('0') + 1);
-	if (text.back() == '.') text.pop_back();
+	if (text.back() == '.')
+		text.pop_back();
 	return text;
 }
 
@@ -204,9 +214,13 @@ bool ImGui::DragNumber(const char* label, double* value, float speed, double min
 	return Drag(label, value, speed, min, max, unit, flags);
 }
 
-bool ImGui::DragNumbers(const char* label, float* values, int count, float speed, float min, float max, const char* unit, ImGuiSliderFlags flags)
+bool ImGui::DragNumbers(
+	const char* label, float* values, int count, float speed, float min, float max, const char* unit, ImGuiSliderFlags flags)
 {
-	return Group(label, count, [&](int i) { return Drag("", values + i, speed, min, max, unit, flags); });
+	return Group(label, count, [&](int i)
+	{
+		return Drag("", values + i, speed, min, max, unit, flags);
+	});
 }
 
 bool ImGui::SliderNumber(const char* label, float* value, float min, float max, const char* unit, ImGuiSliderFlags flags)
@@ -231,5 +245,8 @@ bool ImGui::InputNumber(const char* label, double* value, ImGuiInputTextFlags fl
 
 bool ImGui::InputNumbers(const char* label, float* values, int count, ImGuiInputTextFlags flags)
 {
-	return Group(label, count, [&](int i) { return Input("", values + i, flags); });
+	return Group(label, count, [&](int i)
+	{
+		return Input("", values + i, flags);
+	});
 }

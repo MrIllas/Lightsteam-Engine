@@ -53,86 +53,247 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 	{
 		return Toggle(label, value, [label, &value, apply]
 		{
-			if (apply) apply();
+			if (apply)
+				apply();
 			LOG(LOG_TYPE::ENGINE, "%s '%s'", label, value ? "ON" : "OFF");
 		});
 	};
-	static constexpr auto diagnostics = "Diagnostics";
-	static constexpr auto assistant = "Ember";
-	categories = {
-		{"Editor", {{"Undo / Redo history length", []
-					 {
-						 if (ProjectHistory::current) ProjectHistory::current->Configure(false);
-					 },
-						"operations Ctrl Z Ctrl Y"},
-					   {"Editor theme", [this] { DrawTheme(); }, "Lightsteam Ember Light mode Dark mode Classic mode"}}},
-		{"General", {{"Task history per conversation", []
-					  {
-						  if (ProjectHistory::current) ProjectHistory::current->Configure(true);
-					  },
-						 "Ember undo redo tasks"},
-						{"AI", [this, &ai] { ember.Draw(ai); }, "provider profile API key model server URL LLM local OpenAI Anthropic DeepSeek OpenCode Ollama LM Studio llama.cpp Unsloth Studio "
-																"test connection tokens reasoning effort temperature streaming timeout automatic corrections requests per run verbosity conversation compact detailed "
-																"auto-testing auto testing gameplay background play",
-							true}},
+	static constexpr const char* diagnostics = "Diagnostics";
+	static constexpr const char* assistant = "Ember";
+	categories = {{"Editor",
+					  {{"Undo / Redo history length",
+						   []
+	{
+		if (ProjectHistory::current)
+			ProjectHistory::current->Configure(false);
+	}, "operations Ctrl Z Ctrl Y"},
+						  {"Editor theme",
+							  [this]
+	{
+		DrawTheme();
+	}, "Lightsteam Ember Light mode Dark mode Classic mode"}}},
+		{"General",
+			{{"Task history per conversation",
+				 []
+	{
+		if (ProjectHistory::current)
+			ProjectHistory::current->Configure(true);
+	}, "Ember undo redo tasks"},
+				{"AI",
+					[this, &ai]
+	{
+		ember.Draw(ai);
+	},
+					"provider profile API key model server URL LLM local OpenAI Anthropic DeepSeek OpenCode Ollama LM Studio llama.cpp Unsloth Studio "
+					"test connection tokens reasoning effort temperature streaming timeout automatic corrections requests per run verbosity conversation compact detailed "
+					"auto-testing auto testing gameplay background play",
+					true}},
 			assistant},
-		{"Usage", {{"Token usage", [this, &ai] { usage.Draw(ai); }, "provider subscription plan account OpenCode Go DeepSeek balance allowance limits weekly monthly reset total tokens spent models cost price chart history project", true}}, assistant},
-		{"Image Generation", {{"Image generation", [this, &ai] { ember.DrawImages(ai); }, "image model provider checkpoint ComfyUI quality aspect resolution transparent", true}}, assistant},
-		{"Sub-agents", {{"Sub-agents", [this, &ai] { skills.DrawSubagents(ai); }, "subagents team roles parallel workers delegation profiles effort mini embers animations", true}}, assistant},
-		{"Skills", {{"Skills", [this, &ai] { skills.Draw(ai.skills); }, "import instructions manual automatic text only", true}}, assistant},
-		{"Approvals", {{"Action approvals", [this, &ai] { ember.DrawApprovals(ai); }, "ask automatic custom scripts game play builds allow deny task actions", true}}, assistant},
-		{"Permission", {{"Window permissions", [this, &ai] { ember.DrawPermissions(ai); }, "access allow scene game hierarchy inspector library code editor console configuration project settings about", true}}, assistant},
-		{"Application", {{"Cap FPS", [this]
-																																																																																																																																																																																								   {
-																																																																																																																																																																																									   DrawFrameLimit(*time);
-																																																																																																																																																																																									   if (!time->capEnabled && rProps->vsync)
-																																																																																																																																																																																									   {
-																																																																																																																																																																																										   ImGui::TextDisabled("VSync is enabled in Rendering.");
-																																																																																																																																																																																									   }
-																																																																																																																																																																																								   },
-																																																																																																																																																																																									  "frame limit"},
-																																																																																																																																																																																									 {"Performance", [this] { DrawHistory(); }, "framerate FPS frame time", true}}},
-		{"Native Window", {{"Brightness", [this]
-							{
-								ImGui::SliderNumber("##value", &nativeWindowProps->brightness, 0.1f, 1.0f, "", ImGuiSliderFlags_AlwaysClamp);
-								if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "Brightness set to '%.2f'", nativeWindowProps->brightness);
-							}},
-							  {"Window size", [this]
-							   {
-								   SDL_GetWindowSize(nativeWindowProps->window, &nativeWindowProps->w, &nativeWindowProps->h);
-								   ImGui::Text("%d x %d", nativeWindowProps->w, nativeWindowProps->h);
-							   },
-								  "resolution"},
-							  toggle("Fullscreen", nativeWindowProps->fullscreen, [this] { nativeWindowProps->ToggleFullscreen(); }), toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop, [this] { nativeWindowProps->ToggleFullscreenDesktop(); }), toggle("Resizable", nativeWindowProps->resizable, [this] { nativeWindowProps->ToggleResizable(); })}},
-		{"Rendering", {toggle("VSync", rProps->vsync, [this] { rProps->ToggleVsync(); })}}, {"Game", {{"Main camera", [this] { DrawCamera(); }}}}, {"Input", {{"Mouse position", []
-																																																																																																																																																  {
-																																																																																																																																																	  if (ImGui::IsMousePosValid()) ImGui::Text("%g, %g", ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y);
-																																																																																																																																																	  else ImGui::TextDisabled("Outside window");
-																																																																																																																																																  }},
-																																																																																																																																																	{"Mouse motion", [] { ImGui::Text("%g, %g", ImGui::GetIO().MouseDelta.x, ImGui::GetIO().MouseDelta.y); }}, {"Mouse wheel", [] { ImGui::Text("%g", ImGui::GetIO().MouseWheel); }}, {"Key", []
-																																																																																																																																																																																													   {
-																																																																																																																																																																																														   for (auto c : ImGui::GetIO().InputQueueCharacters)
-																																																																																																																																																																																														   {
-																																																																																																																																																																																															   ImGui::Text("'%c' (0x%04X)", (c > ' ' && c <= 255) ? (char)c : '?', c);
-																																																																																																																																																																																														   }
-																																																																																																																																																																																													   },
-																																																																																																																																																																																														  "keyboard"}},
-																																																																																																																																														  diagnostics},
-		{"Audio", {{"Playback", [] { AudioEditor::Diagnostics(); }, "audio streaming voices mixer underruns", true}}, diagnostics},
-		{"Hardware", {{"CPU cores", [this] { ImGui::Text("%llu", cpuCount); }}, {"System RAM", [this] { ImGui::Text("%.1f GB", ram / 1000.0); }}, {"Cache", [this] { ImGui::Text("%llu bytes", cache); }}, {"CPU capabilities", [this] { ImGui::TextWrapped("%s", strCaps.c_str()); }}, {"Vulkan", [] { ImGui::TextUnformatted(Graphics::ApiVersion().c_str()); }}, {"GPU", [] { ImGui::TextWrapped("%s", Graphics::DeviceName().c_str()); }}, {"VRAM budget", [this] { ImGui::Text("%llu MB", vRamBudget >> 20); }}, {"VRAM usage", [this] { ImGui::Text("%llu MB", vRamCurrentUsage >> 20); }}, {"VRAM available", [this] { ImGui::Text("%llu MB", vRamAvailable >> 20); }}, {"VRAM reserved", [this] { ImGui::Text("%llu MB", vRamReserve >> 20); }}}, diagnostics}, {"Active Resources", {{"Resources", [this] { DrawResources(); }, "references ID project file total", true}}, diagnostics}};
+		{"Usage",
+			{{"Token usage",
+				[this, &ai]
+	{
+		usage.Draw(ai);
+	}, "provider subscription plan account OpenCode Go DeepSeek balance allowance limits weekly monthly reset total tokens spent models cost price chart history project",
+				true}},
+			assistant},
+		{"Image Generation",
+			{{"Image generation",
+				[this, &ai]
+	{
+		ember.DrawImages(ai);
+	}, "image model provider checkpoint ComfyUI quality aspect resolution transparent", true}},
+			assistant},
+		{"Sub-agents",
+			{{"Sub-agents",
+				[this, &ai]
+	{
+		skills.DrawSubagents(ai);
+	}, "subagents team roles parallel workers delegation profiles effort mini embers animations", true}},
+			assistant},
+		{"Skills",
+			{{"Skills",
+				[this, &ai]
+	{
+		skills.Draw(ai.skills);
+	}, "import instructions manual automatic text only", true}},
+			assistant},
+		{"Approvals",
+			{{"Action approvals",
+				[this, &ai]
+	{
+		ember.DrawApprovals(ai);
+	}, "ask automatic custom scripts game play builds allow deny task actions", true}},
+			assistant},
+		{"Permission",
+			{{"Window permissions",
+				[this, &ai]
+	{
+		ember.DrawPermissions(ai);
+	}, "access allow scene game hierarchy inspector library code editor console configuration project settings about", true}},
+			assistant},
+		{"Application",
+			{{"Cap FPS",
+				 [this]
+	{
+		DrawFrameLimit(*time);
+		if (!time->capEnabled && rProps->vsync)
+		{
+			ImGui::TextDisabled("VSync is enabled in Rendering.");
+		}
+	}, "frame limit"},
+				{"Performance",
+					[this]
+	{
+		DrawHistory();
+	}, "framerate FPS frame time", true}}},
+		{"Native Window",
+			{{"Brightness",
+				 [this]
+	{
+		ImGui::SliderNumber("##value", &nativeWindowProps->brightness, 0.1f, 1.0f, "", ImGuiSliderFlags_AlwaysClamp);
+		if (ImGui::IsItemDeactivatedAfterEdit())
+			LOG(LOG_TYPE::ENGINE, "Brightness set to '%.2f'", nativeWindowProps->brightness);
+	}},
+				{"Window size",
+					[this]
+	{
+		SDL_GetWindowSize(nativeWindowProps->window, &nativeWindowProps->w, &nativeWindowProps->h);
+		ImGui::Text("%d x %d", nativeWindowProps->w, nativeWindowProps->h);
+	}, "resolution"},
+				toggle("Fullscreen", nativeWindowProps->fullscreen,
+					[this]
+	{
+		nativeWindowProps->ToggleFullscreen();
+	}),
+				toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop,
+					[this]
+	{
+		nativeWindowProps->ToggleFullscreenDesktop();
+	}),
+				toggle("Resizable", nativeWindowProps->resizable,
+					[this]
+	{
+		nativeWindowProps->ToggleResizable();
+	})}},
+		{"Rendering",
+			{toggle("VSync", rProps->vsync,
+				[this]
+	{
+		rProps->ToggleVsync();
+	})}},
+		{"Game",
+			{{"Main camera",
+				[this]
+	{
+		DrawCamera();
+	}}}},
+		{"Input",
+			{{"Mouse position",
+				 []
+	{
+		if (ImGui::IsMousePosValid())
+			ImGui::Text("%g, %g", ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y);
+		else
+			ImGui::TextDisabled("Outside window");
+	}},
+				{"Mouse motion",
+					[]
+	{
+		ImGui::Text("%g, %g", ImGui::GetIO().MouseDelta.x, ImGui::GetIO().MouseDelta.y);
+	}},
+				{"Mouse wheel",
+					[]
+	{
+		ImGui::Text("%g", ImGui::GetIO().MouseWheel);
+	}},
+				{"Key",
+					[]
+	{
+		for (unsigned short c : ImGui::GetIO().InputQueueCharacters)
+		{
+			ImGui::Text("'%c' (0x%04X)", (c > ' ' && c <= 255) ? (char)c : '?', c);
+		}
+	}, "keyboard"}},
+			diagnostics},
+		{"Audio",
+			{{"Playback",
+				[]
+	{
+		AudioEditor::Diagnostics();
+	}, "audio streaming voices mixer underruns", true}},
+			diagnostics},
+		{"Hardware",
+			{{"CPU cores",
+				 [this]
+	{
+		ImGui::Text("%llu", cpuCount);
+	}},
+				{"System RAM",
+					[this]
+	{
+		ImGui::Text("%.1f GB", ram / 1000.0);
+	}},
+				{"Cache",
+					[this]
+	{
+		ImGui::Text("%llu bytes", cache);
+	}},
+				{"CPU capabilities",
+					[this]
+	{
+		ImGui::TextWrapped("%s", strCaps.c_str());
+	}},
+				{"Vulkan",
+					[]
+	{
+		ImGui::TextUnformatted(Graphics::ApiVersion().c_str());
+	}},
+				{"GPU",
+					[]
+	{
+		ImGui::TextWrapped("%s", Graphics::DeviceName().c_str());
+	}},
+				{"VRAM budget",
+					[this]
+	{
+		ImGui::Text("%llu MB", vRamBudget >> 20);
+	}},
+				{"VRAM usage",
+					[this]
+	{
+		ImGui::Text("%llu MB", vRamCurrentUsage >> 20);
+	}},
+				{"VRAM available",
+					[this]
+	{
+		ImGui::Text("%llu MB", vRamAvailable >> 20);
+	}},
+				{"VRAM reserved",
+					[this]
+	{
+		ImGui::Text("%llu MB", vRamReserve >> 20);
+	}}},
+			diagnostics},
+		{"Active Resources",
+			{{"Resources",
+				[this]
+	{
+		DrawResources();
+	}, "references ID project file total", true}},
+			diagnostics}};
 }
 
 void WindowConfiguration::DrawHistory()
 {
-	const auto& io = ImGui::GetIO();
+	const ImGuiIO& io = ImGui::GetIO();
 	framerateQueue[historyPosition] = io.Framerate;
 	millisecondsQueue[historyPosition] = io.DeltaTime * 1000.0f;
 	historyPosition = (historyPosition + 1) % historySize;
 
 	char overlay[64];
 	snprintf(overlay, sizeof(overlay), "Framerate: %.1f FPS", io.Framerate);
-	const float upper = (std::max)(float(Time::maxFrameCap),
-		*std::max_element(framerateQueue.begin(), framerateQueue.end()));
+	const float upper = (std::max)(float(Time::maxFrameCap), *std::max_element(framerateQueue.begin(), framerateQueue.end()));
 	ImGui::PlotHistogram("##fps", framerateQueue.data(), historySize, historyPosition, overlay, 0, upper, ImVec2(-1, 120));
 	snprintf(overlay, sizeof(overlay), "Frame time: %.2f ms", io.DeltaTime * 1000.0f);
 	ImGui::PlotHistogram("##ms", millisecondsQueue.data(), historySize, historyPosition, overlay, 0, 100, ImVec2(-1, 120));
@@ -148,7 +309,8 @@ void WindowConfiguration::DrawFrameLimit(Time& settings)
 	ImGui::BeginDisabled(!settings.capEnabled);
 	ImGui::SetNextItemWidth(-1);
 	ImGui::SliderInt("##fpsLimit", &settings.frameCap, 1, Time::maxFrameCap, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
-	if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "FPS limit set to %d", settings.frameCap);
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		LOG(LOG_TYPE::ENGINE, "FPS limit set to %d", settings.frameCap);
 	ImGui::EndDisabled();
 }
 
@@ -165,7 +327,7 @@ void WindowConfiguration::DrawTheme()
 
 void WindowConfiguration::DrawCamera()
 {
-	const auto& cameras = cProps->gameCameras;
+	const std::vector<ComponentCamera*>& cameras = cProps->gameCameras;
 	if (cameras.empty())
 	{
 		ImGui::TextWrapped("There are no game objects with a Camera component.");
@@ -180,16 +342,19 @@ void WindowConfiguration::DrawCamera()
 		std::vector<Inspector::PickerItem> items;
 		for (const ComponentCamera* camera : cProps->gameCameras)
 		{
-			if (camera->Eligible()) items.push_back(Inspector::NodeItem(*camera->owner));
+			if (camera->Eligible())
+				items.push_back(Inspector::NodeItem(*camera->owner));
 		}
 		return items;
 	};
 	const ComponentCamera* main = cProps->Main();
 	std::string id = main ? main->owner->uuid : "";
-	if (!Inspector::SceneField("##camera", id, {}, "object", "", false, options)) return;
+	if (!Inspector::SceneField("##camera", id, {}, "object", "", false, options))
+		return;
 	for (ComponentCamera* camera : cameras)
 	{
-		if (camera->owner->uuid == id && camera->Eligible()) camera->MakeMain();
+		if (camera->owner->uuid == id && camera->Eligible())
+			camera->MakeMain();
 	}
 }
 
@@ -202,9 +367,12 @@ void WindowConfiguration::DrawResources()
 		ImGui::TableSetupColumn("ID");
 		ImGui::TableSetupColumn("Project file");
 		ImGui::TableHeadersRow();
-		for (auto& [id, resource] : resProps->resources)
+		for (std::pair<const std::string, Resource*>& idEntry : resProps->resources)
 		{
-			if (!resource || resource->GetRC() <= 0) continue;
+			const std::string& id = idEntry.first;
+			Resource*& resource = idEntry.second;
+			if (!resource || resource->GetRC() <= 0)
+				continue;
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(std::to_string(resource->GetRC()).c_str());
 			ImGui::TableNextColumn();
@@ -230,4 +398,9 @@ void WindowConfiguration::GetCaps()
 	strCaps += SDL_HasAVX() ? "AVX " : "";
 	strCaps += SDL_HasAVX2() ? "AVX2 " : "";
 	strCaps += SDL_HasAltiVec() ? "AltiVec " : "";
+}
+
+void WindowConfiguration::OpenEmber()
+{
+	OpenCategory("General");
 }

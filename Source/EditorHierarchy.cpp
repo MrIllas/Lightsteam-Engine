@@ -1,4 +1,5 @@
 #include "EditorHierarchy.h"
+#include "Tools/NlohmannUtilities.h"
 #include "Application.h"
 #include "WindowCodeEditor.h"
 #include "UIEditor.h"
@@ -24,7 +25,7 @@ namespace
 
 	float4x4 World(GameObject* object)
 	{
-		auto* transform = object ? object->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+		ComponentTransform* transform = object ? object->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 		return transform ? transform->GetWorldMatrix().Transposed() : float4x4::identity;
 	}
 
@@ -35,16 +36,19 @@ namespace
 
 		bool Prepare(const float4x4& local)
 		{
-			if (!local.IsFinite() || fabsf(local.Determinant3()) < 1e-8f) return false;
+			if (!local.IsFinite() || fabsf(local.Determinant3()) < 1e-8f)
+				return false;
 			float3x3 axes;
 			position = local.TranslatePart();
 			for (int i = 0; i < 3; ++i)
 			{
 				scale[i] = local.Col3(i).Length();
-				if (i == 0 && local.Determinant3() < 0) scale[i] *= -1;
+				if (i == 0 && local.Determinant3() < 0)
+					scale[i] *= -1;
 				axes.SetCol(i, local.Col3(i) / scale[i]);
 			}
-			if (!axes.IsOrthonormal(0.0001f)) return false;
+			if (!axes.IsOrthonormal(0.0001f))
+				return false;
 			rotation = MathGeoLibUtilities::ToEulerDegrees(Quat(axes));
 			return rotation.IsFinite();
 		}
@@ -60,25 +64,30 @@ namespace
 	int NextColor(GameObject* owner)
 	{
 		std::set<int> used;
-		while (owner->parent) owner = owner->parent;
+		while (owner->parent)
+			owner = owner->parent;
 		auto collect = [&](auto& self, GameObject* node) -> void
 		{
-			for (auto& folder : EditorHierarchy::Folders(node))
+			for (const nlohmann::ordered_json& folder : EditorHierarchy::Folders(node))
 			{
 				used.insert(folder.at("color").get<int>());
 			}
-			for (auto* child : node->children)
+			for (GameObject* child : node->children)
 			{
 				self(self, child);
 			}
 		};
 		collect(collect, owner);
-		const auto& saved = EditorProperties::Instance()->hierarchy.savedColors;
+		const std::vector<int>& saved = EditorProperties::Instance()->hierarchy.savedColors;
 		std::vector<int> colors(std::begin(EditorHierarchy::palette), std::end(EditorHierarchy::palette));
 		colors.insert(colors.end(), saved.begin(), saved.end());
-		auto firstUsed = std::partition(colors.begin(), colors.end(), [&](int rgb) { return !used.contains(rgb); });
+		std::vector<int>::iterator firstUsed = std::partition(colors.begin(), colors.end(), [&](int rgb)
+		{
+			return !used.contains(rgb);
+		});
 		size_t available = firstUsed - colors.begin();
-		if (available == 0) available = colors.size();
+		if (available == 0)
+			available = colors.size();
 		std::random_device random;
 		return colors[std::uniform_int_distribution<size_t>(0, available - 1)(random)];
 	}
@@ -86,7 +95,8 @@ namespace
 
 void EditorHierarchy::Sync(GameObject* root)
 {
-	if (!root || scene == root->uuid) return;
+	if (!root || scene == root->uuid)
+		return;
 	scene = root->uuid;
 	hidden.clear();
 	locked.clear();
@@ -99,13 +109,13 @@ void EditorHierarchy::Sync(GameObject* root)
 		std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
 		if (path)
 		{
-			const auto project = Projects::Utf8(std::filesystem::current_path());
-			const auto key = project + "/" + scene;
+			const std::string project = Projects::Utf8(std::filesystem::current_path());
+			const std::string key = project + "/" + scene;
 			file = Projects::FromUtf8(path.get()) / "Hierarchy" / (std::to_string(std::hash<std::string>{}(key)) + ".json");
 			colorFile = file.parent_path() / (std::to_string(std::hash<std::string>{}(project)) + ".colors.json");
 			if (std::filesystem::exists(file))
 			{
-				auto data = Json::parse(GameFiles::Read(file));
+				nlohmann::ordered_json data = Json::parse(GameFiles::Read(file));
 				hidden = data.value("hidden", Keys{});
 				locked = data.value("locked", Keys{});
 				collapsed = data.value("collapsed", Keys{});
@@ -114,12 +124,16 @@ void EditorHierarchy::Sync(GameObject* root)
 			{
 				auto fold = [&](auto& self, GameObject* node) -> void
 				{
-					if (node->parent && node->HasChildren()) collapsed.insert(node->uuid);
-					for (auto& [id, data] : Folders(node).items())
+					if (node->parent && node->HasChildren())
+						collapsed.insert(node->uuid);
+					for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& idEntry : Folders(node).items())
 					{
-						if (data.at("parent") != "") collapsed.insert(Key(node, id));
+						const std::string& id = idEntry.key();
+						const nlohmann::ordered_json& data = idEntry.value();
+						if (data.at("parent") != "")
+							collapsed.insert(Key(node, id));
 					}
-					for (auto* child : node->children)
+					for (GameObject* child : node->children)
 					{
 						self(self, child);
 					}
@@ -136,10 +150,11 @@ void EditorHierarchy::Sync(GameObject* root)
 	{
 		if (!colorFile.empty() && std::filesystem::exists(colorFile))
 		{
-			auto values = Json::parse(GameFiles::Read(colorFile));
-			for (auto& value : values)
+			nlohmann::ordered_json values = Json::parse(GameFiles::Read(colorFile));
+			for (nlohmann::ordered_json& value : values)
 			{
-				if (!value.is_number_integer() || value < 0 || value > 0xffffff) continue;
+				if (!value.is_number_integer() || value < 0 || value > 0xffffff)
+					continue;
 				int rgb = value.get<int>();
 				if (!std::ranges::contains(palette, rgb) && !std::ranges::contains(savedColors, rgb))
 				{
@@ -152,16 +167,23 @@ void EditorHierarchy::Sync(GameObject* root)
 	{
 		LOG(LOG_TYPE::ATTENTION, "Cannot read hierarchy colors: %s", e.what());
 	}
-	auto* props = SceneProperties::Instance();
+	SceneProperties* props = SceneProperties::Instance();
 	props->focus = Focus;
-	props->locked = [this](GameObject* object) { return Protected(object); };
+	props->locked = [this](GameObject* object)
+	{
+		return Protected(object);
+	};
 	props->hidden = {};
-	if (!hidden.empty()) props->hidden = [this](GameObject* object) { return Hidden(object); };
+	if (!hidden.empty())
+		props->hidden = [this](GameObject* object)
+		{
+			return Hidden(object);
+		};
 }
 
 void EditorHierarchy::Close()
 {
-	auto* props = SceneProperties::Instance();
+	SceneProperties* props = SceneProperties::Instance();
 	props->focus = {};
 	props->locked = {};
 	props->hidden = {};
@@ -169,10 +191,15 @@ void EditorHierarchy::Close()
 
 void EditorHierarchy::Save() const
 {
-	auto* props = SceneProperties::Instance();
+	SceneProperties* props = SceneProperties::Instance();
 	props->hidden = {};
-	if (!hidden.empty()) props->hidden = [this](GameObject* object) { return Hidden(object); };
-	if (file.empty()) return;
+	if (!hidden.empty())
+		props->hidden = [this](GameObject* object)
+		{
+			return Hidden(object);
+		};
+	if (file.empty())
+		return;
 	try
 	{
 		std::filesystem::create_directories(file.parent_path());
@@ -187,7 +214,8 @@ void EditorHierarchy::Save() const
 
 void EditorHierarchy::SaveColors() const
 {
-	if (colorFile.empty()) return;
+	if (colorFile.empty())
+		return;
 	try
 	{
 		std::filesystem::create_directories(colorFile.parent_path());
@@ -202,30 +230,35 @@ void EditorHierarchy::SaveColors() const
 const EditorHierarchy::Json& EditorHierarchy::Folders(GameObject* owner)
 {
 	static const Json empty = Json::object();
-	if (!owner || !owner->editorData.contains("folders")) return empty;
+	if (!owner || !owner->editorData.contains("folders"))
+		return empty;
 	return owner->editorData.at("folders");
 }
 
 std::string EditorHierarchy::Folder(GameObject* object)
 {
-	if (!object || !object->editorData.contains("folder")) return {};
-	auto id = object->editorData.at("folder").get<std::string>();
-	if (!Folders(object->parent).contains(id)) return {};
+	if (!object || !object->editorData.contains("folder"))
+		return {};
+	std::string id = object->editorData.at("folder").get<std::string>();
+	if (!Folders(object->parent).contains(id))
+		return {};
 	return id;
 }
 
 std::string EditorHierarchy::Key(GameObject* owner, const std::string& folder)
 {
-	if (folder.empty()) return owner->uuid;
+	if (folder.empty())
+		return owner->uuid;
 	return owner->uuid + "/" + folder;
 }
 
 bool EditorHierarchy::Contains(GameObject* owner, std::string folder, const std::string& ancestor)
 {
-	const auto& folders = Folders(owner);
+	const nlohmann::ordered_json& folders = Folders(owner);
 	while (folders.contains(folder))
 	{
-		if (folder == ancestor) return true;
+		if (folder == ancestor)
+			return true;
 		folder = folders.at(folder).at("parent");
 	}
 	return false;
@@ -233,16 +266,19 @@ bool EditorHierarchy::Contains(GameObject* owner, std::string folder, const std:
 
 bool EditorHierarchy::Inherited(GameObject* owner, std::string folder, const Keys& keys) const
 {
-	if (keys.empty()) return false;
+	if (keys.empty())
+		return false;
 	while (owner)
 	{
-		const auto& folders = Folders(owner);
+		const nlohmann::ordered_json& folders = Folders(owner);
 		while (folders.contains(folder))
 		{
-			if (keys.contains(Key(owner, folder))) return true;
+			if (keys.contains(Key(owner, folder)))
+				return true;
 			folder = folders.at(folder).at("parent");
 		}
-		if (keys.contains(owner->uuid)) return true;
+		if (keys.contains(owner->uuid))
+			return true;
 		folder = Folder(owner);
 		owner = owner->parent;
 	}
@@ -261,11 +297,14 @@ bool EditorHierarchy::Locked(GameObject* object) const
 
 bool EditorHierarchy::Protected(GameObject* object) const
 {
-	if (!object || locked.empty()) return false;
-	if (Locked(object)) return true;
-	for (auto* child : object->children)
+	if (!object || locked.empty())
+		return false;
+	if (Locked(object))
+		return true;
+	for (GameObject* child : object->children)
 	{
-		if (Protected(child)) return true;
+		if (Protected(child))
+			return true;
 	}
 	return false;
 }
@@ -276,11 +315,13 @@ std::string EditorHierarchy::UniqueName(GameObject* parent, std::string name)
 	{
 		return std::ranges::find(parent->children, candidate, &GameObject::name) == parent->children.end();
 	};
-	if (available(name)) return name;
+	if (available(name))
+		return name;
 	const bool suffix = name.ends_with(')');
 	size_t end = name.size() - size_t(suffix);
 	size_t start = end;
-	while (start && name[start - 1] >= '0' && name[start - 1] <= '9') --start;
+	while (start && name[start - 1] >= '0' && name[start - 1] <= '9')
+		--start;
 	unsigned number = 0;
 	if (start == end || (suffix && (start < 2 || name.substr(start - 2, 2) != " (")) ||
 		std::from_chars(name.data() + start, name.data() + end, number).ec != std::errc{})
@@ -289,23 +330,28 @@ std::string EditorHierarchy::UniqueName(GameObject* parent, std::string name)
 		name += " (";
 		number = 0;
 	}
-	auto prefix = name.substr(0, start);
+	std::string prefix = name.substr(0, start);
 	const bool padded = end > start && name[start] == '0';
 	for (;;)
 	{
-		auto digits = std::to_string(++number);
-		if (padded && digits.size() < end - start) digits.insert(0, end - start - digits.size(), '0');
-		auto candidate = prefix + digits;
-		if (suffix || start == end) candidate += ")";
-		if (available(candidate)) return candidate;
+		std::string digits = std::to_string(++number);
+		if (padded && digits.size() < end - start)
+			digits.insert(0, end - start - digits.size(), '0');
+		std::string candidate = prefix + digits;
+		if (suffix || start == end)
+			candidate += ")";
+		if (available(candidate))
+			return candidate;
 	}
 }
 
 std::string EditorHierarchy::AddFolder(GameObject* owner, const std::string& parent, const std::string& name, int color)
 {
-	if (!parent.empty() && !Folders(owner).contains(parent)) return {};
-	if (color < 0 || color > 0xffffff) color = NextColor(owner);
-	const auto id = LS_UUID::Generate();
+	if (!parent.empty() && !Folders(owner).contains(parent))
+		return {};
+	if (color < 0 || color > 0xffffff)
+		color = NextColor(owner);
+	const std::string id = LS_UUID::Generate();
 	owner->editorData["folders"][id] = {{"name", name}, {"parent", parent}, {"color", color}, {"index", owner->children.size()}};
 	return id;
 }
@@ -314,26 +360,32 @@ void EditorHierarchy::Assign(GameObject* object, const std::string& folder)
 {
 	if (folder.empty())
 	{
-		if (object->editorData.contains("folder")) object->editorData.erase("folder");
+		if (object->editorData.contains("folder"))
+			object->editorData.erase("folder");
 	}
-	else if (Folders(object->parent).contains(folder)) object->editorData["folder"] = folder;
+	else if (Folders(object->parent).contains(folder))
+		object->editorData["folder"] = folder;
 }
 
 void EditorHierarchy::Dissolve(GameObject* owner, const std::string& folder)
 {
-	if (!Folders(owner).contains(folder)) return;
-	auto& folders = owner->editorData.at("folders");
-	auto parent = folders.at(folder).at("parent").get<std::string>();
-	for (auto* child : owner->children)
+	if (!Folders(owner).contains(folder))
+		return;
+	nlohmann::ordered_json& folders = owner->editorData.at("folders");
+	std::string parent = folders.at(folder).at("parent").get<std::string>();
+	for (GameObject* child : owner->children)
 	{
-		if (Folder(child) == folder) Assign(child, parent);
+		if (Folder(child) == folder)
+			Assign(child, parent);
 	}
-	for (auto& item : folders)
+	for (nlohmann::ordered_json& item : folders)
 	{
-		if (item.at("parent") == folder) item["parent"] = parent;
+		if (item.at("parent") == folder)
+			item["parent"] = parent;
 	}
 	folders.erase(folder);
-	if (folders.empty()) owner->editorData.erase("folders");
+	if (folders.empty())
+		owner->editorData.erase("folders");
 }
 
 std::vector<GameObject*> EditorHierarchy::Selection(bool rootsOnly)
@@ -344,47 +396,56 @@ std::vector<GameObject*> EditorHierarchy::Selection(bool rootsOnly)
 		if (node->selected)
 		{
 			selected.push_back(node);
-			if (rootsOnly) return;
+			if (rootsOnly)
+				return;
 		}
-		for (auto* child : node->children)
+		for (GameObject* child : node->children)
 		{
 			self(self, child);
 		}
 	};
-	if (auto* root = SceneProperties::Instance()->root) visit(visit, root);
+	if (GameObject* root = SceneProperties::Instance()->root)
+		visit(visit, root);
 	return selected;
 }
 
-bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before,
-	bool keepSiblingFolders)
+bool EditorHierarchy::Move(
+	const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before, bool keepSiblingFolders)
 {
-	auto& tree = EditorProperties::Instance()->hierarchy;
-	if (!parent || tree.Inherited(parent, folder, tree.locked)) return false;
-	if (!folder.empty() && !Folders(parent).contains(folder)) return false;
-	if (before && (before->parent != parent || std::ranges::contains(objects, before))) return false;
+	EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
+	if (!parent || tree.Inherited(parent, folder, tree.locked))
+		return false;
+	if (!folder.empty() && !Folders(parent).contains(folder))
+		return false;
+	if (before && (before->parent != parent || std::ranges::contains(objects, before)))
+		return false;
 	std::vector<Pose> poses;
-	for (auto* object : objects)
+	for (GameObject* object : objects)
 	{
-		if (!object->parent || tree.Protected(object)) return false;
-		for (auto* p = parent; p; p = p->parent)
+		if (!object->parent || tree.Protected(object))
+			return false;
+		for (GameObject* p = parent; p; p = p->parent)
 		{
-			if (object == p) return false;
+			if (object == p)
+				return false;
 		}
-		auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+		ComponentTransform* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
 		if (object->parent != parent && transform)
 		{
-			auto basis = World(parent);
-			if (fabsf(basis.Determinant3()) < 1e-8f) return false;
+			float4x4 basis = World(parent);
+			if (fabsf(basis.Determinant3()) < 1e-8f)
+				return false;
 			Pose pose{transform};
-			if (!pose.Prepare(basis.Inverted() * World(object))) return false;
+			if (!pose.Prepare(basis.Inverted() * World(object)))
+				return false;
 			poses.push_back(pose);
 		}
 	}
-	for (auto& pose : poses)
+	for (Pose& pose : poses)
 	{
 		pose.Apply();
 	}
-	for (auto* object : objects)
+	for (GameObject* object : objects)
 	{
 		const bool changedParent = object->parent != parent;
 		if (changedParent)
@@ -393,10 +454,11 @@ bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* 
 				UIEditor::PreserveRect(*ScriptUI::Scene().app->ui, object, parent);
 			object->SetParent(parent);
 		}
-		if (changedParent || !keepSiblingFolders) Assign(object, folder);
+		if (changedParent || !keepSiblingFolders)
+			Assign(object, folder);
 		parent->RemoveChildren(object);
 	}
-	auto& children = parent->children;
+	std::vector<GameObject*>& children = parent->children;
 	children.insert(std::ranges::find(children, before), objects.begin(), objects.end());
 	return true;
 }
@@ -414,24 +476,27 @@ void EditorHierarchy::FocusObjects(const std::vector<GameObject*>& objects)
 	{
 		float4x4 pose;
 		AABB box;
-		auto* mesh = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-		if (mesh && mesh->Bounds(pose, box)) bounds.Enclose(box);
-		else if (object->GetComponent(TRANSFORM)) bounds.Enclose(World(object).TranslatePart());
-		for (auto* child : object->children)
+		ComponentMeshRenderer* mesh = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		if (mesh && mesh->Bounds(pose, box))
+			bounds.Enclose(box);
+		else if (object->GetComponent(TRANSFORM))
+			bounds.Enclose(World(object).TranslatePart());
+		for (GameObject* child : object->children)
 		{
 			self(self, child);
 		}
 	};
-	for (auto* object : objects)
+	for (GameObject* object : objects)
 	{
 		visit(visit, object);
 	}
-	if (!bounds.IsFinite()) return;
-	auto& camera = CameraProperties::Instance()->editorCamera;
-	auto center = bounds.CenterPoint();
+	if (!bounds.IsFinite())
+		return;
+	Camera& camera = CameraProperties::Instance()->editorCamera;
+	float3 center = bounds.CenterPoint();
 	if (camera.frustum.type == OrthographicFrustum)
 	{
-		auto& f = camera.frustum;
+		CameraLens& f = camera.frustum;
 		const float ratio = f.orthographicWidth / f.orthographicHeight;
 		f.orthographicHeight = (std::max)(1.f, bounds.Size().Length() * 1.1f / (std::min)(1.f, ratio));
 		f.orthographicWidth = f.orthographicHeight * ratio;
@@ -439,8 +504,8 @@ void EditorHierarchy::FocusObjects(const std::vector<GameObject*>& objects)
 		camera.reference = center;
 		return;
 	}
-	auto angle = (std::min)(camera.frustum.verticalFov, camera.frustum.horizontalFov);
-	auto distance = (std::max)(2.f, bounds.Size().Length() * .55f / sinf(angle * .5f));
+	float angle = (std::min)(camera.frustum.verticalFov, camera.frustum.horizontalFov);
+	float distance = (std::max)(2.f, bounds.Size().Length() * .55f / sinf(angle * .5f));
 	camera.Move(center - camera.frustum.front * distance);
 	camera.reference = center;
 }

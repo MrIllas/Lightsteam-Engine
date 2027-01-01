@@ -76,8 +76,7 @@ namespace UI
 		bool PackLabel(Pixels& label, Rect& uv);
 		void Paint(const Element& e);
 		void DrawTextRuns(const Element& element, Json props);
-		void Quad(Rect r, uint32_t color, Pixels* pixels = nullptr, Rect uv = {0, 0, 1, 1}, std::optional<uint32_t> end = {},
-			float radius = 0);
+		void Quad(Rect r, uint32_t color, Pixels* pixels = nullptr, Rect uv = {0, 0, 1, 1}, std::optional<uint32_t> end = {}, float radius = 0);
 		void Triangle(Vertex a, Vertex b, Vertex c, Pixels* source);
 		bool BeginLayer();
 		void FlushCPU();

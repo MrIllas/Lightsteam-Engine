@@ -22,7 +22,8 @@
 
 void WindowLibrary::DrawOptions()
 {
-	if (allAssets) ImGui::TextDisabled("All Assets uses list view.");
+	if (allAssets)
+		ImGui::TextDisabled("All Assets uses list view.");
 	ImGui::BeginDisabled(allAssets);
 	view.DrawZoom();
 	ImGui::EndDisabled();
@@ -31,10 +32,9 @@ void WindowLibrary::DrawOptions()
 void WindowLibrary::DrawTreeView(float width)
 {
 	ImGui::SetNextWindowSizeConstraints({130, 0}, {width - 195, FLT_MAX});
-	if (ImGui::BeginChild("Library##Hierarchy", {std::min(width * 0.25f, 300.0f), 0},
-			ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
+	if (ImGui::BeginChild("Library##Hierarchy", {std::min(width * 0.25f, 300.0f), 0}, ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
 	{
-		for (const auto& root : fsInstance->Roots())
+		for (const std::unique_ptr<ProjectFolder>& root : fsInstance->Roots())
 		{
 			if (root->CanUserRead())
 			{
@@ -43,19 +43,23 @@ void WindowLibrary::DrawTreeView(float width)
 		}
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
-		if (ImGui::IsWindowFocused()) Shortcuts(true);
-		if (!dragged.empty()) box.ScrollAtEdges();
+		if (ImGui::IsWindowFocused())
+			Shortcuts(true);
+		if (!dragged.empty())
+			box.ScrollAtEdges();
 	}
 	ImGui::EndChild();
 }
 
 void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 {
-	ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow |
-		ImGuiTreeNodeFlags_NoTreePushOnOpen;
-	if (!folder.parent) flags |= ImGuiTreeNodeFlags_DefaultOpen;
-	if (folder.scanned && folder.children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
-	if (currentFolder == &folder) flags |= ImGuiTreeNodeFlags_Selected;
+	ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+	if (!folder.parent)
+		flags |= ImGuiTreeNodeFlags_DefaultOpen;
+	if (folder.scanned && folder.children.empty())
+		flags |= ImGuiTreeNodeFlags_Leaf;
+	if (currentFolder == &folder)
+		flags |= ImGuiTreeNodeFlags_Selected;
 	if (revealCurrent && LibraryFiles::Contains(folder.path, currentFolder->path))
 	{
 		ImGui::SetNextItemOpen(true);
@@ -66,17 +70,18 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 	const bool expanded = ImGui::TreeNodeEx("##folder", flags, "%s", folder.name.c_str());
 	ImGui::PopStyleVar();
 	const Entry entry{FileType::Folder, folder};
-	if (revealCurrent && currentFolder == &folder) ImGui::SetScrollHereY();
+	if (revealCurrent && currentFolder == &folder)
+		ImGui::SetScrollHereY();
 
 	// A mouse press may start a drag. Navigate only on a completed label click.
-	if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() && ImGui::IsMouseReleased(0) &&
-		!ImGui::IsMouseDragPastThreshold(0) &&
+	if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() && ImGui::IsMouseReleased(0) && !ImGui::IsMouseDragPastThreshold(0) &&
 		ImGui::GetMousePos().x >= ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing())
 	{
 		OpenEntry(entry);
 	}
 
-	if (folder.parent) DragSource(entry);
+	if (folder.parent)
+		DragSource(entry);
 	DropTarget(folder);
 	RightClickMenu(entry, true);
 	if (expanded)
@@ -87,7 +92,7 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 			resInstance->requestFullFolderFileCheck = true;
 		}
 		ImGui::Indent();
-		for (auto* child : folder.children)
+		for (ProjectFolder* child : folder.children)
 		{
 			if (child->CanUserRead())
 			{
@@ -107,30 +112,35 @@ void WindowLibrary::DrawBoxGrid()
 	{
 		DrawToolbar();
 		ImGui::Separator();
-		if (scrollToTop) ImGui::SetNextWindowScroll({-1, 0});
+		if (scrollToTop)
+			ImGui::SetNextWindowScroll({-1, 0});
 		if (ImGui::BeginChild("Library##BoxView"))
 		{
 			scrollToTop = false;
 			gridScroll = ImGui::GetScrollY();
 			DrawAssetGrid();
-			if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-				CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
+			if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && CanUseShortcuts() &&
+				ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
 			{
 				ImGui::FocusWindow(ImGui::GetCurrentWindow());
 				ClearSelection();
 				for (const Entry& entry : grid)
 				{
-					if (entry.IsPart()) continue;
-					if (anchor.empty()) anchor = entry.Path();
+					if (entry.IsPart())
+						continue;
+					if (anchor.empty())
+						anchor = entry.Path();
 					selected.insert(entry.Path());
 				}
 			}
-			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
+			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() &&
+				ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
 			{
-				if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(currentFolder->path);
-				if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
+				if (importVault && ImGui::AcceptDragDropPayload("VaultAssets"))
+					importVault(currentFolder->path);
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Nodes"))
 				{
-					if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
+					if (GameObject* object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
 					{
 						PrefabEditor::SaveAs(*object, *currentFolder);
 					}
@@ -170,9 +180,11 @@ void WindowLibrary::DrawToolbar()
 		ImGui::SameLine();
 	}
 	ImGui::BeginDisabled(!currentFolder->parent);
-	if (ImGui::ArrowButton("##up", ImGuiDir_Left)) nextFolder = currentFolder->parent;
+	if (ImGui::ArrowButton("##up", ImGuiDir_Left))
+		nextFolder = currentFolder->parent;
 	ImGui::SetItemTooltip("Parent folder");
-	if (currentFolder->parent) DropTarget(*currentFolder->parent);
+	if (currentFolder->parent)
+		DropTarget(*currentFolder->parent);
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 
@@ -182,11 +194,11 @@ void WindowLibrary::DrawToolbar()
 	const float combo = ImGui::CalcTextSize("Render Textures").x + size + 2 * ImGui::GetStyle().FramePadding.x;
 	const bool wrap = available < size * 6 + 2 * (combo + gap);
 	ImGui::SetNextItemWidth(std::clamp(wrap ? available : available - 2 * (combo + gap), size * 2, 580.f));
-	const auto hint = allAssets ? "Search all assets" : "Search " + currentFolder->name;
+	const std::string hint = allAssets ? "Search all assets" : "Search " + currentFolder->name;
 	// Clip only the drawing. The icon remains part of the clickable input,
 	// and long queries scroll behind it without tinting the frame twice.
-	auto* draw = ImGui::GetWindowDrawList();
-	const auto pos = ImGui::GetCursorScreenPos();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	draw->PushClipRect({pos.x + size, draw->GetClipRectMin().y}, draw->GetClipRectMax(), true);
 	ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, size + 2);
 	if (focusSearch || (focused && CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)))
@@ -204,12 +216,13 @@ void WindowLibrary::DrawToolbar()
 	draw->PushClipRect(draw->GetClipRectMin(), {pos.x + size, draw->GetClipRectMax().y}, true);
 	ImGui::RenderFrame(pos, ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_FrameBg), true, ImGui::GetStyle().FrameRounding);
 	const ImVec2 center = pos + ImVec2(size * .45f, size * .43f);
-	const auto color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+	const ImU32 color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 	draw->AddCircle(center, size * .21f, color, 0, 1.6f);
 	draw->AddLine(center + ImVec2(size * .15f, size * .15f), pos + ImVec2(size * .82f, size * .8f), color, 1.8f);
 	draw->PopClipRect();
 
-	if (!wrap) ImGui::SameLine();
+	if (!wrap)
+		ImGui::SameLine();
 	const float width = std::min(combo, (ImGui::GetContentRegionAvail().x - gap) * .5f);
 	ImGui::SetNextItemWidth(width);
 	int scope = allAssets ? 1 : 0;
@@ -246,10 +259,14 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 	if (!allAssets && !typeFilter)
 	{
 		std::vector<ProjectFolder*> folders = currentFolder->children;
-		std::ranges::sort(folders, [](const ProjectFolder* a, const ProjectFolder* b) { return _stricmp(a->name.c_str(), b->name.c_str()) < 0; });
+		std::ranges::sort(folders, [](const ProjectFolder* a, const ProjectFolder* b)
+		{
+			return _stricmp(a->name.c_str(), b->name.c_str()) < 0;
+		});
 		for (ProjectFolder* folder : folders)
 		{
-			if (folder->CanUserRead() && matches(folder->name)) entries.push_back({FileType::Folder, *folder});
+			if (folder->CanUserRead() && matches(folder->name))
+				entries.push_back({FileType::Folder, *folder});
 		}
 	}
 
@@ -261,7 +278,8 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 	std::vector<Result> files;
 	auto collect = [&](auto& self, ProjectFolder& folder) -> void
 	{
-		if (!folder.CanUserRead()) return;
+		if (!folder.CanUserRead())
+			return;
 		// The folder tree loads lazily. Scan an unopened branch once, never on each keystroke.
 		if (allAssets && !folder.scanned)
 		{
@@ -270,25 +288,31 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 		}
 		for (ProjectItem* file : folder.projectItem)
 		{
-			if (!matches(allAssets ? file->path : file->name)) continue;
-			if (typeFilter && ModuleResources::GetResourceType(file->extension) != LibraryTile::Filters()[typeFilter].type) continue;
+			if (!matches(allAssets ? file->path : file->name))
+				continue;
+			if (typeFilter && ModuleResources::GetResourceType(file->extension) != LibraryTile::Filters()[typeFilter].type)
+				continue;
 			files.push_back({&folder, file});
 		}
 		if (allAssets)
 		{
-			for (ProjectFolder* child : folder.children) self(self, *child);
+			for (ProjectFolder* child : folder.children)
+				self(self, *child);
 		}
 	};
 	if (allAssets)
 	{
-		for (const std::unique_ptr<ProjectFolder>& root : fsInstance->Roots()) collect(collect, *root);
+		for (const std::unique_ptr<ProjectFolder>& root : fsInstance->Roots())
+			collect(collect, *root);
 	}
-	else collect(collect, *currentFolder);
+	else
+		collect(collect, *currentFolder);
 
 	std::ranges::sort(files, [](const Result& a, const Result& b)
 	{
 		const int order = _stricmp(a.file->name.c_str(), b.file->name.c_str());
-		if (order != 0) return order < 0;
+		if (order != 0)
+			return order < 0;
 		return _stricmp(a.file->path.c_str(), b.file->path.c_str()) < 0;
 	});
 	entries.reserve(entries.size() + files.size());
@@ -296,7 +320,8 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 	{
 		const Entry entry{GetFileType(*result.file), *result.folder, result.file};
 		entries.push_back(entry);
-		if (result.file->active) AddParts(entry, entries);
+		if (result.file->active)
+			AddParts(entry, entries);
 	}
 	return entries;
 }
@@ -304,29 +329,34 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 void WindowLibrary::AddParts(const Entry& entry, std::vector<Entry>& entries) const
 {
 	const ResourceModel* model = dynamic_cast<ResourceModel*>(FindResource(*entry.item));
-	if (!model) return;
+	if (!model)
+		return;
 	// Use the same names as the Inspector.
 	int number = 0;
 	for (ResourceMesh* mesh : model->meshes)
 	{
 		++number;
-		if (!mesh) continue;
+		if (!mesh)
+			continue;
 		const std::string name = mesh->GetName().empty() ? "Mesh " + std::to_string(number) : mesh->GetName();
 		entries.push_back({FileType::Mesh, entry.folder, entry.item, mesh, name});
 	}
 	// The model's own tile already plays a single clip.
 	const std::vector<std::string> clips = thumbnails.models.Clips(*model);
-	if (clips.size() < 2) return;
+	if (clips.size() < 2)
+		return;
 	for (const std::string& clip : clips)
 	{
-		if (!clip.empty()) entries.push_back({FileType::Clip, entry.folder, entry.item, nullptr, clip});
+		if (!clip.empty())
+			entries.push_back({FileType::Clip, entry.folder, entry.item, nullptr, clip});
 	}
 }
 
 void WindowLibrary::DrawAssetGrid()
 {
 	AssetGrid& layout = allAssets ? resultsView : view;
-	if (allAssets) layout.SetZoom(0);
+	if (allAssets)
+		layout.SetZoom(0);
 	const size_t size = currentFolder->children.size() + currentFolder->projectItem.size();
 	const uint64_t clips = thumbnails.models.ClipVersion();
 	if (gridDirty || folderSize != size || clipVersion != clips || (allAssets && resourceVersion != Resource::Changes()))
@@ -337,10 +367,12 @@ void WindowLibrary::DrawAssetGrid()
 			std::set<std::string> visible;
 			for (const Entry& entry : grid)
 			{
-				if (!entry.IsPart() && selected.contains(entry.Path())) visible.insert(entry.Path());
+				if (!entry.IsPart() && selected.contains(entry.Path()))
+					visible.insert(entry.Path());
 			}
 			selected = std::move(visible);
-			if (!selected.contains(anchor)) anchor.clear();
+			if (!selected.contains(anchor))
+				anchor.clear();
 		}
 		layout.columns = 0;
 		gridDirty = false;
@@ -351,20 +383,23 @@ void WindowLibrary::DrawAssetGrid()
 	if (grid.empty())
 	{
 		box.Reset();
-		if (allAssets || typeFilter || !search.empty()) ImGui::TextDisabled("No matching assets");
+		if (allAssets || typeFilter || !search.empty())
+			ImGui::TextDisabled("No matching assets");
 		return;
 	}
 
 	layout.Layout([&]()
 	{
-		if (selected.empty()) return -1;
+		if (selected.empty())
+			return -1;
 		const std::vector<Entry>::const_iterator focus = std::ranges::find_if(grid, [&](const Entry& entry)
 		{
 			return !entry.IsPart() && selected.contains(entry.Path());
 		});
 		return focus == grid.end() ? -1 : static_cast<int>(focus - grid.begin());
 	});
-	if (restoreScroll >= 0) ImGui::SetScrollY(std::exchange(restoreScroll, -1.f));
+	if (restoreScroll >= 0)
+		ImGui::SetScrollY(std::exchange(restoreScroll, -1.f));
 	if (!revealTile.empty())
 	{
 		const std::vector<Entry>::const_iterator item = std::ranges::find(grid, revealTile, &Entry::Path);
@@ -385,19 +420,28 @@ void WindowLibrary::DrawAssetGrid()
 		{
 			return !entry.IsPart() && entry.Path() == dragPath;
 		});
-		if (source != grid.end()) dragSource = static_cast<int>(source - grid.begin());
+		if (source != grid.end())
+			dragSource = static_cast<int>(source - grid.begin());
 	}
 	// Expanded meshes and clips occupy ordinary cells.
 	const GridSelection::Tiles tiles = Tiles();
-	layout.DrawTiles(tiles.count, [&](int index) { DrawTile(index, layout.tile, layout.preview); }, dragSource);
-	if (box.UpdateBox(tiles, layout, origin)) SelectionChanged();
-	if (!dragged.empty()) box.ScrollAtEdges();
+	layout.DrawTiles(tiles.count, [&](int index)
+	{
+		DrawTile(index, layout.tile, layout.preview);
+	}, dragSource);
+	if (box.UpdateBox(tiles, layout, origin))
+		SelectionChanged();
+	if (!dragged.empty())
+		box.ScrollAtEdges();
 }
 
 GridSelection::Tiles WindowLibrary::Tiles() const
 {
 	// A mesh or clip belongs to its model, so only files and folders can be selected.
-	return {static_cast<int>(grid.size()), [this](int index) { return grid[index].IsPart() ? nullptr : &grid[index].Path(); }};
+	return {static_cast<int>(grid.size()), [this](int index)
+	{
+		return grid[index].IsPart() ? nullptr : &grid[index].Path();
+	}};
 }
 
 void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
@@ -407,33 +451,39 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	const std::string& name = entry.item ? entry.item->name : entry.folder.name;
 	const std::string label = entry.IsPart() ? entry.part : name;
 	ImGui::PushID(path.c_str());
-	if (entry.mesh) ImGui::PushID(entry.mesh);
-	else if (entry.IsPart()) ImGui::PushID(entry.part.c_str());
+	if (entry.mesh)
+		ImGui::PushID(entry.mesh);
+	else if (entry.IsPart())
+		ImGui::PushID(entry.part.c_str());
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	const float button = ImGui::CalcTextSize("Folder").x + ImGui::GetStyle().FramePadding.x * 2;
 	const bool showFolder = allAssets && !entry.IsPart() && size.x > button + 100;
-	if (showFolder) size.x -= button + ImGui::GetStyle().ItemSpacing.x;
+	if (showFolder)
+		size.x -= button + ImGui::GetStyle().ItemSpacing.x;
 	const bool clicked = ImGui::InvisibleButton("##tile", size);
 	const bool hovered = ImGui::IsItemHovered();
 	const bool toggle = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
-	if (hovered && !allAssets && view.AfterLabel(label, pos) && ImGui::IsMouseClicked(0)) box.Press();
+	if (hovered && !allAssets && view.AfterLabel(label, pos) && ImGui::IsMouseClicked(0))
+		box.Press();
 	if (entry.mesh && clicked)
 	{
 		ClearSelection();
 		inspectedMesh = entry.mesh->GetUUID();
 	}
 	// Open on release. The second press of a double-click can also start a drag.
-	const bool opened = clicked && !toggle && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseClickedLastCount[0] == 2 &&
-		!ImGui::IsMouseDragPastThreshold(0);
+	const bool opened =
+		clicked && !toggle && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseClickedLastCount[0] == 2 && !ImGui::IsMouseDragPastThreshold(0);
 	if (entry.type == FileType::Clip && clicked)
 	{
 		// A clip has no file of its own, so select the model that contains it.
 		Select(static_cast<int>(std::ranges::find(grid, path, &Entry::Path) - grid.begin()));
-		if (opened) OpenEntry(entry);
+		if (opened)
+			OpenEntry(entry);
 	}
 	if (!entry.IsPart())
 	{
-		if (clicked) Select(index);
+		if (clicked)
+			Select(index);
 		if (hovered && ImGui::IsMouseClicked(1) && !selected.contains(path))
 		{
 			ClearSelection();
@@ -442,7 +492,8 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		}
 		if (opened)
 		{
-			if (entry.CanOpen()) OpenEntry(entry);
+			if (entry.CanOpen())
+				OpenEntry(entry);
 			if (entry.options.canExpand)
 			{
 				entry.item->active = !entry.item->active;
@@ -452,7 +503,8 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	}
 
 	bool highlighted = !entry.IsPart() && selected.contains(path);
-	if (entry.mesh) highlighted = inspectedMesh == entry.mesh->GetUUID();
+	if (entry.mesh)
+		highlighted = inspectedMesh == entry.mesh->GetUUID();
 	if (highlighted || hovered)
 	{
 		const ImGuiCol color = highlighted ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered;
@@ -468,21 +520,27 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		{
 			const ImVec2 start = pos + ImVec2(split + 8, (size.y - ImGui::GetFontSize()) * .5f);
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, pos + size, pos.x + size.x,
-				entry.folder.path.c_str(), nullptr, nullptr);
+			ImGui::RenderTextEllipsis(
+				ImGui::GetWindowDrawList(), start, pos + size, pos.x + size.x, entry.folder.path.c_str(), nullptr, nullptr);
 			ImGui::PopStyleColor();
 		}
 	}
-	else view.DrawLabel(label, pos);
+	else
+		view.DrawLabel(label, pos);
 	ImGui::PopStyleVar();
-	if (entry.options.canDrag && !box.Pressed()) DragSource(entry);
-	if (entry.type == FileType::Folder) DropTarget(entry.folder);
-	if (entry.IsPart()) ImGui::PopID();
-	else RightClickMenu(entry);
+	if (entry.options.canDrag && !box.Pressed())
+		DragSource(entry);
+	if (entry.type == FileType::Folder)
+		DropTarget(entry.folder);
+	if (entry.IsPart())
+		ImGui::PopID();
+	else
+		RightClickMenu(entry);
 	if (showFolder)
 	{
 		ImGui::SameLine();
-		if (ImGui::Button("Folder", {button, size.y})) pendingReveal = path;
+		if (ImGui::Button("Folder", {button, size.y}))
+			pendingReveal = path;
 		ImGui::SetItemTooltip("Open containing folder\n%s", entry.folder.path.c_str());
 	}
 	ImGui::PopID();
@@ -492,9 +550,11 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 {
 	const bool row = allAssets || view.zoom == 0;
 	LibraryTile::Asset asset{entry.type, entry.Path()};
-	if (entry.item) asset.resource = FindResource(*entry.item);
+	if (entry.item)
+		asset.resource = FindResource(*entry.item);
 	asset.mesh = entry.mesh;
-	if (entry.type == FileType::Clip) asset.clip = entry.part;
+	if (entry.type == FileType::Clip)
+		asset.clip = entry.part;
 	LibraryTile::Draw(thumbnails, asset, pos, previewSize, row, hovered && !box.Pressed());
 }
 
@@ -506,8 +566,10 @@ void WindowLibrary::SelectionChanged()
 
 void WindowLibrary::ClearSelection(bool inspect)
 {
-	if (inspect) SelectionChanged();
-	else inspectedMesh.clear();
+	if (inspect)
+		SelectionChanged();
+	else
+		inspectedMesh.clear();
 	selected.clear();
 	anchor.clear();
 }
@@ -520,9 +582,11 @@ void WindowLibrary::Select(int index)
 
 void WindowLibrary::DragSource(const Entry& entry)
 {
-	if (!entry.item && entry.folder.ReadOnly()) return;
+	if (!entry.item && entry.folder.ReadOnly())
+		return;
 	// Draw the asset label from the drawer, even if its source tile slides out of view.
-	if (!ImGui::BeginDragDropSource(entry.mesh ? 0 : ImGuiDragDropFlags_SourceNoPreviewTooltip)) return;
+	if (!ImGui::BeginDragDropSource(entry.mesh ? 0 : ImGuiDragDropFlags_SourceNoPreviewTooltip))
+		return;
 	const std::string& path = entry.Path();
 	if (entry.mesh)
 	{
@@ -542,7 +606,8 @@ void WindowLibrary::DragSource(const Entry& entry)
 		{
 			for (const std::string& source : selected)
 			{
-				if (allAssets) parent = LibraryFiles::FindFolder(source.substr(0, source.find_last_of('/')));
+				if (allAssets)
+					parent = LibraryFiles::FindFolder(source.substr(0, source.find_last_of('/')));
 				if (!parent)
 				{
 					dragged.clear();
@@ -581,31 +646,43 @@ void WindowLibrary::DragSource(const Entry& entry)
 
 std::string WindowLibrary::DropProblem(const ProjectFolder& folder) const
 {
-	if (ScriptUI::Scene().Playing()) return "Stop Play to move assets";
-	if (folder.ReadOnly()) return "This folder is read-only";
-	const auto less = [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; };
-	std::set<std::string, decltype(less)> names;
-	for (const auto& move : dragged)
+	if (ScriptUI::Scene().Playing())
+		return "Stop Play to move assets";
+	if (folder.ReadOnly())
+		return "This folder is read-only";
+	const auto less = [](const std::string& a, const std::string& b)
 	{
-		if (move.parent->ReadOnly()) return "The selection includes read-only assets";
-		if (move.parent == &folder) return "Already in " + folder.name + ": " + move.name;
-		if (!names.insert(move.name).second) return "Multiple files named " + move.name;
-		if (LibraryFiles::Contains(move.source, folder.path)) return "Cannot move " + move.name + " into itself";
-		if (ProjectManager::Exists(folder.path + "/" + move.name)) return folder.name + " already contains " + move.name;
+		return _stricmp(a.c_str(), b.c_str()) < 0;
+	};
+	std::set<std::string, decltype(less)> names;
+	for (const LibraryFiles::Move& move : dragged)
+	{
+		if (move.parent->ReadOnly())
+			return "The selection includes read-only assets";
+		if (move.parent == &folder)
+			return "Already in " + folder.name + ": " + move.name;
+		if (!names.insert(move.name).second)
+			return "Multiple files named " + move.name;
+		if (LibraryFiles::Contains(move.source, folder.path))
+			return "Cannot move " + move.name + " into itself";
+		if (ProjectManager::Exists(folder.path + "/" + move.name))
+			return folder.name + " already contains " + move.name;
 	}
 	return {};
 }
 
 void WindowLibrary::DropTarget(ProjectFolder& folder)
 {
-	if (!ImGui::BeginDragDropTarget()) return;
+	if (!ImGui::BeginDragDropTarget())
+		return;
 	const bool editable = !folder.ReadOnly() && !ScriptUI::Scene().Playing();
 	if (editable)
 	{
-		if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(folder.path);
-		if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
+		if (importVault && ImGui::AcceptDragDropPayload("VaultAssets"))
+			importVault(folder.path);
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Nodes"))
 		{
-			if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
+			if (GameObject* object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
 			{
 				PrefabEditor::SaveAs(*object, folder);
 			}
@@ -613,14 +690,15 @@ void WindowLibrary::DropTarget(ProjectFolder& folder)
 	}
 	if (!dragged.empty())
 	{
-		const auto problem = DropProblem(folder);
+		const std::string problem = DropProblem(folder);
 		nextDropHint = problem.empty() ? "Move to " + folder.name : problem;
-		const auto flags = problem.empty() ? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+		const ImGuiDragDropFlags_ flags = problem.empty() ? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
 		if (problem.empty())
 		{
-			for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
+			for (const char* type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
 			{
-				if (ImGui::AcceptDragDropPayload(type, flags)) dropFolder = &folder;
+				if (ImGui::AcceptDragDropPayload(type, flags))
+					dropFolder = &folder;
 			}
 		}
 	}

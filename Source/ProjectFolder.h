@@ -60,7 +60,6 @@ public:
 
 	std::vector<ProjectItem*> projectItem; // Contains all files
 
-
 public:
 	void CleanUp();
 

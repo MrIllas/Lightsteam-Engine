@@ -10,14 +10,14 @@
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 
-
 ComponentTexture::ComponentTexture(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = TESTING;
 
 	isCheckers = false;
 
-	if (TextureImporter::checkers.id == 0) TextureImporter::CheckerImage();
+	if (TextureImporter::checkers.id == 0)
+		TextureImporter::CheckerImage();
 	checkersTexture = TextureImporter::checkers;
 }
 
@@ -47,9 +47,12 @@ void ComponentTexture::UpdateGUI()
 	// Texture Path
 	ImGui::NewLine();
 	std::string txt = "Texture Path: ";
-	if (this->texture.id == 0 && !isCheckers) txt += "No texture loaded, using debug texture";
-	else if (!isCheckers) txt += this->texture.path;
-	else txt += checkersTexture.path;
+	if (this->texture.id == 0 && !isCheckers)
+		txt += "No texture loaded, using debug texture";
+	else if (!isCheckers)
+		txt += this->texture.path;
+	else
+		txt += checkersTexture.path;
 	ImGui::Text(txt.c_str());
 
 	TextureDrop();
@@ -72,8 +75,10 @@ void ComponentTexture::UpdateGUI()
 
 	// Texture ID
 	txt = "Texture ID: ";
-	if (isCheckers || (this->texture.w == 0 && this->texture.h)) txt += std::to_string(checkersTexture.id);
-	else txt += std::to_string(texture.id);
+	if (isCheckers || (this->texture.w == 0 && this->texture.h))
+		txt += std::to_string(checkersTexture.id);
+	else
+		txt += std::to_string(texture.id);
 	ImGui::Text(txt.c_str());
 }
 
@@ -85,13 +90,14 @@ void ComponentTexture::TextureDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			if (auto* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
+			if (ResourceTexture* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
 			{
-				auto next = TextureImporter::ImportFromProject(res);
+				Texture next = TextureImporter::ImportFromProject(res);
 				if (next.id)
 				{
-					auto* old = ResourceProperties::Instance()->Find<ResourceTexture>(texture.resUuid.c_str());
-					if (old && old->texture && old->texture->texture.id == texture.id) old->DecreaseRC();
+					ResourceTexture* old = ResourceProperties::Instance()->Find<ResourceTexture>(texture.resUuid.c_str());
+					if (old && old->texture && old->texture->texture.id == texture.id)
+						old->DecreaseRC();
 					texture = std::move(next);
 				}
 			}
@@ -107,7 +113,6 @@ nlohmann::ordered_json ComponentTexture::SaveUnique(nlohmann::JsonData data)
 	data.SetString("Texture Uuid", texture.resUuid);
 	data.SetBool("Checkers", isCheckers);
 
-
 	return data.data;
 }
 
@@ -117,16 +122,18 @@ void ComponentTexture::LoadUnique(nlohmann::JsonData data)
 
 	std::string texUuid = data.GetString("Texture Uuid");
 
-	auto* pool = ResourceProperties::Instance();
-	auto next = TextureImporter::ImportFromProject(pool->Find<ResourceTexture>(texUuid.c_str()));
+	ResourceProperties* pool = ResourceProperties::Instance();
+	Texture next = TextureImporter::ImportFromProject(pool->Find<ResourceTexture>(texUuid.c_str()));
 	if (!texUuid.empty() && !next.id)
 	{
-		if (texture.id) return;
+		if (texture.id)
+			return;
 		next.resUuid = texUuid;
 		next.path = texToLoad;
 	}
-	auto* old = pool->Find<ResourceTexture>(texture.resUuid.c_str());
-	if (old && old->texture && old->texture->texture.id == texture.id) old->DecreaseRC();
+	ResourceTexture* old = pool->Find<ResourceTexture>(texture.resUuid.c_str());
+	if (old && old->texture && old->texture->texture.id == texture.id)
+		old->DecreaseRC();
 	texture = std::move(next);
 	isCheckers = data.GetBool("Checkers");
 }

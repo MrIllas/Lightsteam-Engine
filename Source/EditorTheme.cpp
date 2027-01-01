@@ -13,29 +13,23 @@ namespace
 	}
 
 	// Ordered so that neighbors stay distinct with color vision deficiencies.
-	constexpr std::array<ImU32, EditorTheme::SeriesColors> darkSeries =
-		{
-			IM_COL32(0x33, 0x8C, 0xED, 255), IM_COL32(0xE7, 0x66, 0x24, 255),
-			IM_COL32(0x00, 0xA8, 0x88, 255), IM_COL32(0xD2, 0x8E, 0x05, 255),
-			IM_COL32(0xE2, 0x4D, 0x8B, 255), IM_COL32(0x0A, 0xAC, 0x23, 255),
-			IM_COL32(0x98, 0x87, 0xEF, 255), IM_COL32(0xEB, 0x62, 0x63, 255)};
-	constexpr std::array<ImU32, EditorTheme::SeriesColors> lightSeries =
-		{
-			IM_COL32(0x25, 0x7D, 0xE0, 255), IM_COL32(0xF4, 0x72, 0x30, 255),
-			IM_COL32(0x00, 0xB8, 0x94, 255), IM_COL32(0xF2, 0xA6, 0x00, 255),
-			IM_COL32(0xEE, 0x7F, 0xAC, 255), IM_COL32(0x00, 0x8A, 0x17, 255),
-			IM_COL32(0x6A, 0x4C, 0xE2, 255), IM_COL32(0xEC, 0x46, 0x47, 255)};
+	constexpr std::array<ImU32, EditorTheme::SeriesColors> darkSeries = {IM_COL32(0x33, 0x8C, 0xED, 255), IM_COL32(0xE7, 0x66, 0x24, 255),
+		IM_COL32(0x00, 0xA8, 0x88, 255), IM_COL32(0xD2, 0x8E, 0x05, 255), IM_COL32(0xE2, 0x4D, 0x8B, 255), IM_COL32(0x0A, 0xAC, 0x23, 255),
+		IM_COL32(0x98, 0x87, 0xEF, 255), IM_COL32(0xEB, 0x62, 0x63, 255)};
+	constexpr std::array<ImU32, EditorTheme::SeriesColors> lightSeries = {IM_COL32(0x25, 0x7D, 0xE0, 255), IM_COL32(0xF4, 0x72, 0x30, 255),
+		IM_COL32(0x00, 0xB8, 0x94, 255), IM_COL32(0xF2, 0xA6, 0x00, 255), IM_COL32(0xEE, 0x7F, 0xAC, 255), IM_COL32(0x00, 0x8A, 0x17, 255),
+		IM_COL32(0x6A, 0x4C, 0xE2, 255), IM_COL32(0xEC, 0x46, 0x47, 255)};
 
 	void ApplyEmber(ImGuiStyle& style)
 	{
-		constexpr auto charcoal = Rgb(0x1C1B1E);
-		constexpr auto panel = Rgb(0x262528);
-		constexpr auto control = Rgb(0x343236);
-		constexpr auto hover = Rgb(0x484145);
-		constexpr auto caramel = Rgb(0x594137);
-		constexpr auto apricot = Rgb(0xECA477);
-		constexpr auto ivory = Rgb(0xEFE9DF);
-		constexpr auto stone = Rgb(0xBDB6B0);
+		constexpr ImVec4 charcoal = Rgb(0x1C1B1E);
+		constexpr ImVec4 panel = Rgb(0x262528);
+		constexpr ImVec4 control = Rgb(0x343236);
+		constexpr ImVec4 hover = Rgb(0x484145);
+		constexpr ImVec4 caramel = Rgb(0x594137);
+		constexpr ImVec4 apricot = Rgb(0xECA477);
+		constexpr ImVec4 ivory = Rgb(0xEFE9DF);
+		constexpr ImVec4 stone = Rgb(0xBDB6B0);
 
 		style.FramePadding = {6, 4};
 		style.ItemSpacing = {8, 6};
@@ -45,7 +39,7 @@ namespace
 		style.TabRounding = 4;
 		style.TabBarOverlineSize = 2;
 
-		auto& c = style.Colors;
+		ImVec4* c = style.Colors;
 		c[ImGuiCol_Text] = ivory;
 		c[ImGuiCol_TextDisabled] = stone;
 		c[ImGuiCol_WindowBg] = panel;
@@ -118,8 +112,8 @@ COLORMODE EditorTheme::Load(pugi::xml_node editor)
 	// A malformed value must not silently select Light mode (zero).
 	const std::string_view value = editor.child("ColorMode").attribute("value").as_string();
 	int id;
-	const auto end = value.data() + value.size();
-	const auto result = std::from_chars(value.data(), end, id);
+	const char* const end = value.data() + value.size();
+	const std::from_chars_result result = std::from_chars(value.data(), end, id);
 	if (result.ec != std::errc{} || result.ptr != end || id < LightMode || id > LightsteamEmber)
 	{
 		return Default;
@@ -129,9 +123,11 @@ COLORMODE EditorTheme::Load(pugi::xml_node editor)
 
 void EditorTheme::Save(pugi::xml_node editor, COLORMODE mode)
 {
-	auto node = editor.child("ColorMode");
-	if (!node) node = editor.append_child("ColorMode");
-	if (!node.attribute("value")) node.append_attribute("value");
+	pugi::xml_node node = editor.child("ColorMode");
+	if (!node)
+		node = editor.append_child("ColorMode");
+	if (!node.attribute("value"))
+		node.append_attribute("value");
 	node.attribute("value") = static_cast<int>(mode);
 }
 
@@ -149,9 +145,15 @@ void EditorTheme::Apply(COLORMODE mode, ImGuiStyle& style)
 
 	switch (mode)
 	{
-		case COLORMODE::LightMode: ImGui::StyleColorsLight(&style); break;
-		case COLORMODE::DarkMode: ImGui::StyleColorsDark(&style); break;
-		case COLORMODE::ClassicMode: ImGui::StyleColorsClassic(&style); break;
+		case COLORMODE::LightMode:
+			ImGui::StyleColorsLight(&style);
+			break;
+		case COLORMODE::DarkMode:
+			ImGui::StyleColorsDark(&style);
+			break;
+		case COLORMODE::ClassicMode:
+			ImGui::StyleColorsClassic(&style);
+			break;
 		case COLORMODE::LightsteamEmber:
 			ImGui::StyleColorsDark(&style);
 			ApplyEmber(style);

@@ -42,7 +42,7 @@ public:
 	void StepBack();
 	void ResetSlide();
 	float VisibleHeight() const;
-	bool Sliding() const { return drawer.visible > 0 && drawer.visible < 1; }
+	bool Sliding() const;
 	void Update() override;
 	void DrawOptions() override;
 	void SearchAllAssets();
@@ -87,10 +87,10 @@ private:
 		FileOptions options = OptionsFor(type);
 
 		// Expanded meshes and clips are not files of their own.
-		bool IsPart() const { return !part.empty(); }
+		bool IsPart() const;
 		// A clip of a model or an .lsanim file. Both open in the Animation window.
 		bool IsClip() const;
-		bool CanOpen() const { return options.canOpen || IsClip(); }
+		bool CanOpen() const;
 		const std::string& Path() const;
 	};
 

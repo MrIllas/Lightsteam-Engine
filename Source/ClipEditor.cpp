@@ -19,8 +19,8 @@ namespace
 
 	Json PoseRow(float time, const Animation::Pose& pose)
 	{
-		return {{"time", time}, {"position", Vector(pose.position)},
-			{"rotation", Vector(MathGeoLibUtilities::ToEulerDegrees(pose.rotation))}, {"scale", Vector(pose.scale)}};
+		return {{"time", time}, {"position", Vector(pose.position)}, {"rotation", Vector(MathGeoLibUtilities::ToEulerDegrees(pose.rotation))},
+			{"scale", Vector(pose.scale)}};
 	}
 
 	float TimeOf(const Json& row)
@@ -42,7 +42,10 @@ namespace
 	void PutRow(Json& rows, Json row)
 	{
 		const float time = TimeOf(row);
-		std::erase_if(rows.get_ref<Json::array_t&>(), [time](const Json& old) { return SameTime(TimeOf(old), time); });
+		std::erase_if(rows.get_ref<Json::array_t&>(), [time](const Json& old)
+		{
+			return SameTime(TimeOf(old), time);
+		});
 		rows.push_back(std::move(row));
 		SortRows(rows);
 	}
@@ -50,7 +53,8 @@ namespace
 	void MoveTime(Json& row, float delta)
 	{
 		row["time"] = TimeOf(row) + delta;
-		if (row.contains("end")) row["end"] = row.at("end").get<float>() + delta;
+		if (row.contains("end"))
+			row["end"] = row.at("end").get<float>() + delta;
 	}
 
 	// The selected keys of one track.
@@ -59,7 +63,8 @@ namespace
 	std::map<Group, std::vector<ClipKey>> ByTrack(const ClipKeys& keys)
 	{
 		std::map<Group, std::vector<ClipKey>> groups;
-		for (const ClipKey& key : keys) groups[{key.kind, key.track}].push_back(key);
+		for (const ClipKey& key : keys)
+			groups[{key.kind, key.track}].push_back(key);
 		return groups;
 	}
 
@@ -85,19 +90,25 @@ ClipEditor::ClipEditor(const Animation::Rig& source, Json& edit) : source(source
 
 Json& ClipEditor::Edit()
 {
-	if (edit.is_null()) edit = Animation::NewEdit(Clip());
+	if (edit.is_null())
+		edit = Animation::NewEdit(Clip());
 	return edit;
 }
 
 const Json* ClipEditor::EditedRows(Kind kind, const std::string& track) const
 {
-	if (edit.is_null()) return nullptr;
+	if (edit.is_null())
+		return nullptr;
 	const char* section = "bones";
-	if (kind == Kind::Event) section = "events";
-	if (kind == Kind::Shape) section = "shapes";
+	if (kind == Kind::Event)
+		section = "events";
+	if (kind == Kind::Shape)
+		section = "shapes";
 	const Json::const_iterator found = edit.find(section);
-	if (found == edit.end()) return nullptr;
-	if (kind == Kind::Event) return &*found;
+	if (found == edit.end())
+		return nullptr;
+	if (kind == Kind::Event)
+		return &*found;
 	const Json::const_iterator rows = found->find(track);
 	return rows == found->end() ? nullptr : &*rows;
 }
@@ -105,9 +116,12 @@ const Json* ClipEditor::EditedRows(Kind kind, const std::string& track) const
 std::vector<float> ClipEditor::SourceTimes(const Animation::Track& track) const
 {
 	std::vector<float> times;
-	for (const Animation::Key<float3>& key : track.positions) times.push_back(key.time);
-	for (const Animation::Key<Quat>& key : track.rotations) times.push_back(key.time);
-	for (const Animation::Key<float3>& key : track.scales) times.push_back(key.time);
+	for (const Animation::Key<float3>& key : track.positions)
+		times.push_back(key.time);
+	for (const Animation::Key<Quat>& key : track.rotations)
+		times.push_back(key.time);
+	for (const Animation::Key<float3>& key : track.scales)
+		times.push_back(key.time);
 	std::ranges::sort(times);
 	times.erase(std::unique(times.begin(), times.end(), SameTime), times.end());
 	return times;
@@ -131,14 +145,17 @@ Json ClipEditor::SourceRows(Kind kind, const std::string& track) const
 	if (kind == Kind::Shape)
 	{
 		const std::map<std::string, std::vector<Animation::Key<float>>>::const_iterator curve = clip.shapes.find(track);
-		if (curve == clip.shapes.end()) return rows;
-		for (const Animation::Key<float>& key : curve->second) rows.push_back({{"time", key.time - offset}, {"value", key.value}});
+		if (curve == clip.shapes.end())
+			return rows;
+		for (const Animation::Key<float>& key : curve->second)
+			rows.push_back({{"time", key.time - offset}, {"value", key.value}});
 		return rows;
 	}
 
 	const int bone = source.Index(track);
 	const std::vector<Animation::Track>::const_iterator keyed = std::ranges::find(clip.tracks, bone, &Animation::Track::bone);
-	if (keyed == clip.tracks.end()) return rows;
+	if (keyed == clip.tracks.end())
+		return rows;
 	std::vector<uint8_t> mask(source.bones.size());
 	mask.at(bone) = 1;
 	std::vector<Animation::Pose> pose;
@@ -150,7 +167,8 @@ Json ClipEditor::SourceRows(Kind kind, const std::string& track) const
 		{
 			return SameTime(key.time, time) && key.mode == Animation::Key<Quat>::Mode::Step;
 		});
-		if (steps) row["mode"] = "Step";
+		if (steps)
+			row["mode"] = "Step";
 		rows.push_back(std::move(row));
 	}
 	return rows;
@@ -167,10 +185,13 @@ Json& ClipEditor::Rows(Kind kind, const std::string& track)
 	if (!EditedRows(kind, track))
 	{
 		Json rows = SourceRows(kind, track);
-		if (kind == Kind::Event) Edit()["events"] = std::move(rows);
-		else Edit()[kind == Kind::Bone ? "bones" : "shapes"][track] = std::move(rows);
+		if (kind == Kind::Event)
+			Edit()["events"] = std::move(rows);
+		else
+			Edit()[kind == Kind::Bone ? "bones" : "shapes"][track] = std::move(rows);
 	}
-	if (kind == Kind::Event) return edit.at("events");
+	if (kind == Kind::Event)
+		return edit.at("events");
 	return edit.at(kind == Kind::Bone ? "bones" : "shapes").at(track);
 }
 
@@ -194,26 +215,33 @@ std::vector<ClipTrack> ClipEditor::Tracks() const
 		const std::string& name = source.bones[i].name;
 		if (const Json* rows = EditedRows(Kind::Bone, name))
 		{
-			if (!rows->empty()) addRows(Kind::Bone, name, *rows, true);
+			if (!rows->empty())
+				addRows(Kind::Bone, name, *rows, true);
 			continue;
 		}
 		const std::vector<Animation::Track>::const_iterator keyed = std::ranges::find(clip.tracks, i, &Animation::Track::bone);
-		if (keyed == clip.tracks.end()) continue;
+		if (keyed == clip.tracks.end())
+			continue;
 		ClipTrack track{Kind::Bone, name};
-		for (float time : SourceTimes(*keyed)) track.keys.push_back({Kind::Bone, name, time - offset});
-		if (!track.keys.empty()) tracks.push_back(std::move(track));
+		for (float time : SourceTimes(*keyed))
+			track.keys.push_back({Kind::Bone, name, time - offset});
+		if (!track.keys.empty())
+			tracks.push_back(std::move(track));
 	}
 	std::set<std::string> shapes;
-	for (const std::pair<const std::string, std::vector<Animation::Key<float>>>& shape : clip.shapes) shapes.insert(shape.first);
+	for (const std::pair<const std::string, std::vector<Animation::Key<float>>>& shape : clip.shapes)
+		shapes.insert(shape.first);
 	if (!edit.is_null() && edit.contains("shapes"))
 	{
 		const Json& changed = edit.at("shapes");
-		for (Json::const_iterator shape = changed.begin(); shape != changed.end(); ++shape) shapes.insert(shape.key());
+		for (Json::const_iterator shape = changed.begin(); shape != changed.end(); ++shape)
+			shapes.insert(shape.key());
 	}
 	for (const std::string& name : shapes)
 	{
 		const Json rows = Keys(Kind::Shape, name);
-		if (!rows.empty()) addRows(Kind::Shape, name, rows, EditedRows(Kind::Shape, name) != nullptr);
+		if (!rows.empty())
+			addRows(Kind::Shape, name, rows, EditedRows(Kind::Shape, name) != nullptr);
 	}
 	return tracks;
 }
@@ -244,16 +272,19 @@ Json ClipEditor::Read(const ClipKey& key) const
 	const Json rows = Keys(key.kind, key.track);
 	for (int i = 0; i < int(rows.size()); ++i)
 	{
-		if (Matches({key}, rows.at(i), i)) return rows.at(i);
+		if (Matches({key}, rows.at(i), i))
+			return rows.at(i);
 	}
 	return nullptr;
 }
 
 void ClipEditor::RestoreSourceEvents(bool wasUnedited)
 {
-	if (!edit.contains("events") || edit.at("events") != SourceRows(Kind::Event, "")) return;
+	if (!edit.contains("events") || edit.at("events") != SourceRows(Kind::Event, ""))
+		return;
 	edit.erase("events");
-	if (wasUnedited && edit == Animation::NewEdit(Clip())) edit = nullptr;
+	if (wasUnedited && edit == Animation::NewEdit(Clip()))
+		edit = nullptr;
 }
 
 Json* ClipEditor::Find(const ClipKey& key)
@@ -261,7 +292,8 @@ Json* ClipEditor::Find(const ClipKey& key)
 	Json& rows = Rows(key.kind, key.track);
 	for (int i = 0; i < int(rows.size()); ++i)
 	{
-		if (Matches({key}, rows.at(i), i)) return &rows.at(i);
+		if (Matches({key}, rows.at(i), i))
+			return &rows.at(i);
 	}
 	return nullptr;
 }
@@ -278,7 +310,8 @@ ClipKeys ClipEditor::Move(const ClipKeys& keys, float delta)
 		{
 			for (const ClipKey& key : group.second)
 			{
-				if (key.event < 0 || key.event >= int(rows.size())) continue;
+				if (key.event < 0 || key.event >= int(rows.size()))
+					continue;
 				MoveTime(rows.at(key.event), delta);
 				moved.insert({kind, track, TimeOf(rows.at(key.event)), key.event});
 			}
@@ -288,7 +321,8 @@ ClipKeys ClipEditor::Move(const ClipKeys& keys, float delta)
 		Json::array_t& list = rows.get_ref<Json::array_t&>();
 		std::erase_if(list, [&](const Json& row)
 		{
-			if (!Matches(group.second, row, -1)) return false;
+			if (!Matches(group.second, row, -1))
+				return false;
 			selected.push_back(row);
 			return true;
 		});
@@ -309,14 +343,16 @@ void ClipEditor::Remove(const ClipKeys& keys)
 		Json& rows = Rows(group.first.first, group.first.second);
 		for (int i = int(rows.size()) - 1; i >= 0; --i)
 		{
-			if (Matches(group.second, rows.at(i), i)) rows.erase(i);
+			if (Matches(group.second, rows.at(i), i))
+				rows.erase(i);
 		}
 	}
 }
 
 Json ClipEditor::Copy(const ClipKeys& keys) const
 {
-	if (keys.empty()) return nullptr;
+	if (keys.empty())
+		return nullptr;
 	const float start = std::ranges::min_element(keys, {}, &ClipKey::time)->time;
 	Json tracks = Json::array();
 	for (const std::pair<const Group, std::vector<ClipKey>>& group : ByTrack(keys))
@@ -325,11 +361,13 @@ Json ClipEditor::Copy(const ClipKeys& keys) const
 		Json copied = Json::array();
 		for (int i = 0; i < int(rows.size()); ++i)
 		{
-			if (!Matches(group.second, rows.at(i), i)) continue;
+			if (!Matches(group.second, rows.at(i), i))
+				continue;
 			copied.push_back(rows.at(i));
 			MoveTime(copied.back(), -start);
 		}
-		if (!copied.empty()) tracks.push_back({{"kind", int(group.first.first)}, {"track", group.first.second}, {"rows", std::move(copied)}});
+		if (!copied.empty())
+			tracks.push_back({{"kind", int(group.first.first)}, {"track", group.first.second}, {"rows", std::move(copied)}});
 	}
 	return tracks;
 }
@@ -342,7 +380,8 @@ ClipKeys ClipEditor::Paste(const Json& copied, float time)
 		const Kind kind = Kind(group.at("kind").get<int>());
 		const std::string track = group.at("track");
 		// The keys can come from another character.
-		if (kind == Kind::Bone && source.Index(track) < 0) continue;
+		if (kind == Kind::Bone && source.Index(track) < 0)
+			continue;
 		Json& rows = Rows(kind, track);
 		for (Json row : group.at("rows"))
 		{
@@ -383,14 +422,18 @@ void ClipEditor::SetOffset(float offset)
 	// Keys that were already edited do not follow the source clip on their own.
 	for (const char* section : {"bones", "shapes"})
 	{
-		if (!changed.contains(section)) continue;
+		if (!changed.contains(section))
+			continue;
 		for (Json& rows : changed.at(section))
 		{
-			for (Json& row : rows) MoveTime(row, -delta);
+			for (Json& row : rows)
+				MoveTime(row, -delta);
 		}
 	}
-	if (!changed.contains("events")) return;
-	for (Json& row : changed.at("events")) MoveTime(row, -delta);
+	if (!changed.contains("events"))
+		return;
+	for (Json& row : changed.at("events"))
+		MoveTime(row, -delta);
 }
 
 void ClipEditor::SetLength(float length)
@@ -404,3 +447,13 @@ void ClipEditor::Revert()
 }
 
 #pragma endregion
+
+bool ClipEditor::Edited() const
+{
+	return !edit.is_null();
+}
+
+const Animation::Clip& ClipEditor::Clip() const
+{
+	return source.clips.front();
+}

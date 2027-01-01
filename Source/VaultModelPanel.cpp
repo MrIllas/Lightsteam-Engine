@@ -19,7 +19,8 @@ void WindowVault::IndexClips(const AssetVault::Index& index)
 	{
 		const std::string& path = file.first;
 		const Asset& asset = file.second;
-		if (asset.clips.empty() || (asset.category == "Animations" && asset.clips.size() == 1) || !ModelFile(path)) continue;
+		if (asset.clips.empty() || (asset.category == "Animations" && asset.clips.size() == 1) || !ModelFile(path))
+			continue;
 		for (const std::string& name : asset.clips)
 		{
 			const std::string key = path + "|clip|" + name;
@@ -47,7 +48,8 @@ void WindowVault::IndexClips(const AssetVault::Index& index)
 			clip.key = LowerCase(path + " " + name + " animations");
 			for (const Paths* tags : {&clip.tags, &clip.automatic})
 			{
-				for (const std::string& tag : *tags) clip.key += " " + tag;
+				for (const std::string& tag : *tags)
+					clip.key += " " + tag;
 			}
 		}
 	}
@@ -55,7 +57,8 @@ void WindowVault::IndexClips(const AssetVault::Index& index)
 
 WindowVault::Paths WindowVault::SearchClips(const AssetVault::Index& index, Paths& assets)
 {
-	if (filter.category != "Animations" && (!filter.category.empty() || filter.search.empty())) return {};
+	if (filter.category != "Animations" && (!filter.category.empty() || filter.search.empty()))
+		return {};
 	if (filter.category == "Animations")
 	{
 		std::erase_if(assets, [&](const std::string& path)
@@ -82,7 +85,8 @@ void WindowVault::EditTags(const Paths& add, const Paths& remove)
 	for (const std::string& key : selected)
 	{
 		const std::string path = SourcePath(key);
-		if (!groups.contains(path)) paths.push_back(path);
+		if (!groups.contains(path))
+			paths.push_back(path);
 		groups[path].push_back(ClipName(key));
 	}
 	catalog.Edit(paths, [&](const std::string& path, Json& data)
@@ -90,7 +94,8 @@ void WindowVault::EditTags(const Paths& add, const Paths& remove)
 		for (const std::string& name : groups.at(path))
 		{
 			Json& record = name.empty() ? data : data["clips"][name];
-			if (!record.is_object()) record = Json::object();
+			if (!record.is_object())
+				record = Json::object();
 			ChangeTags(record, add, remove);
 		}
 	});
@@ -101,20 +106,26 @@ Extraction WindowVault::ImportOptions(std::string& path) const
 	Extraction result;
 	const std::string key = path;
 	path = SourcePath(key);
-	if (!ModelFile(path)) return result;
+	if (!ModelFile(path))
+		return result;
 	const Asset& asset = catalog.Data().files.at(path);
 	result.clip = ClipName(key);
-	if (!result.clip.empty()) result.mode = ExtractMode::Clip;
-	else if (asset.category == "Animations" && !asset.clips.empty()) result.mode = ExtractMode::AllClips;
-	else if (Extension(path) == ".obj") result.mode = ExtractMode::Model;
+	if (!result.clip.empty())
+		result.mode = ExtractMode::Clip;
+	else if (asset.category == "Animations" && !asset.clips.empty())
+		result.mode = ExtractMode::AllClips;
+	else if (Extension(path) == ".obj")
+		result.mode = ExtractMode::Model;
 	if (mesh && mesh->file == path && selected.size() == 1 && selected.contains(key) && previewKey == key + ":" + asset.version)
 	{
 		result.mode = mode;
 		result.clip = mesh->clipName;
-		if (mode == ExtractMode::Objects) result.parts = mesh->VisibleParts();
+		if (mode == ExtractMode::Objects)
+			result.parts = mesh->VisibleParts();
 		if (mode != ExtractMode::Complete)
 		{
-			if (mesh->Changed()) throw std::runtime_error("Preview inputs have changed. Refresh the Vault before importing.");
+			if (mesh->Changed())
+				throw std::runtime_error("Preview inputs have changed. Refresh the Vault before importing.");
 			result.preview = mesh->source;
 		}
 	}
@@ -124,7 +135,8 @@ Extraction WindowVault::ImportOptions(std::string& path) const
 BackgroundJob<std::unique_ptr<Playback>> WindowVault::LoadPreview(const Asset& item, const char* label)
 {
 	std::vector<Candidate> candidates;
-	if (!item.clips.empty()) candidates = PreviewCandidates(catalog.Data(), SourcePath(item.path));
+	if (!item.clips.empty())
+		candidates = PreviewCandidates(catalog.Data(), SourcePath(item.path));
 	return BackgroundJobManager::Instance().Start(label,
 		[root = catalog.root, entry = item.path, candidates = std::move(candidates)](std::stop_token)
 	{
@@ -138,21 +150,26 @@ void WindowVault::ClearHover()
 	hoverTile = {};
 	hoverLoad.Cancel();
 	hoverLoading.clear();
-	if (hoverImage.handle) retired.push_back(hoverImage.handle);
+	if (hoverImage.handle)
+		retired.push_back(hoverImage.handle);
 	hoverImage = {};
 }
 
 void WindowVault::HoverPreview(const Asset& item, ImVec2 center, float side)
 {
 	const std::string key = item.path + ":" + item.version;
-	if (!hoverTile.Is(key)) ClearHover();
-	if (!hoverTile.Play(key, lastFrame)) return;
+	if (!hoverTile.Is(key))
+		ClearHover();
+	if (!hoverTile.Play(key, lastFrame))
+		return;
 	try
 	{
 		if (hoverLoad.Ready())
 		{
-			if (hoverLoading == key) hover = hoverLoad.Get();
-			else hoverLoad.Reset();
+			if (hoverLoading == key)
+				hover = hoverLoad.Get();
+			else
+				hoverLoad.Reset();
 		}
 		if (!hover && !hoverLoad.Valid())
 		{
@@ -162,16 +179,21 @@ void WindowVault::HoverPreview(const Asset& item, ImVec2 center, float side)
 		if (hover && hover->Advance(ImGui::GetTime(), TileHover::playInterval))
 		{
 			const Picture picture = hover->Render(160);
-			if (hoverImage.handle) retired.push_back(hoverImage.handle);
+			if (hoverImage.handle)
+				retired.push_back(hoverImage.handle);
 			hoverImage = {Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data()), picture.width, picture.height};
 		}
-		if (!hoverImage.handle) return;
+		if (!hoverImage.handle)
+			return;
 		ImDrawList* draw = ImGui::GetWindowDrawList();
 		const ImVec2 half(side * .5f, side * .5f);
 		draw->AddRectFilled(center - half, center + half, ImGui::GetColorU32(ImGuiCol_FrameBg), 3);
 		draw->AddImage(Graphics::UiTexture(hoverImage.handle), center - half, center + half);
 	}
-	catch (const std::exception&) { hoverTile.Postpone(); }
+	catch (const std::exception&)
+	{
+		hoverTile.Postpone();
+	}
 }
 
 bool WindowVault::AssetPicker(const char* label, const std::string& value, bool models, std::string& choice)
@@ -181,12 +203,14 @@ bool WindowVault::AssetPicker(const char* label, const std::string& value, bool 
 	ImGui::SetNextItemWidth(-1);
 	if (ImGui::BeginCombo("##assetPicker", value.c_str(), ImGuiComboFlags_HeightLarge))
 	{
-		if (ImGui::IsWindowAppearing()) assetSearch.clear();
+		if (ImGui::IsWindowAppearing())
+			assetSearch.clear();
 		ImGui::SetNextItemWidth(-1);
 		ImGui::InputTextWithHint("##find", models ? "Search compatible models" : "Search textures", &assetSearch);
 		if (models)
 		{
-			if (!mesh->source->model.parts.empty() && ImGui::Selectable("Original mesh", mesh->target == mesh->source && !mesh->meshFile.empty()))
+			if (!mesh->source->model.parts.empty() &&
+				ImGui::Selectable("Original mesh", mesh->target == mesh->source && !mesh->meshFile.empty()))
 			{
 				choice = mesh->file;
 				changed = true;
@@ -211,16 +235,21 @@ bool WindowVault::AssetPicker(const char* label, const std::string& value, bool 
 			const Asset& asset = file.second;
 			if (models)
 			{
-				if (!asset.skinned || asset.category != "Models" || path == mesh->file) continue;
+				if (!asset.skinned || asset.category != "Models" || path == mesh->file)
+					continue;
 			}
-			else if (asset.category != "Textures" && asset.category != "Images" && asset.category != "Sprites") continue;
-			if (!asset.key.contains(query)) continue;
+			else if (asset.category != "Textures" && asset.category != "Images" && asset.category != "Sprites")
+				continue;
+			if (!asset.key.contains(query))
+				continue;
 			if (models)
 			{
 				const std::pair<std::map<std::string, std::string>::iterator, bool> result = mesh->matches.try_emplace(path);
 				std::string& match = result.first->second;
-				if (result.second) match = mesh->Compatibility(asset.joints);
-				if (match != "Compatible") continue;
+				if (result.second)
+					match = mesh->Compatibility(asset.joints);
+				if (match != "Compatible")
+					continue;
 			}
 			if (++count > 100)
 			{
@@ -228,7 +257,8 @@ bool WindowVault::AssetPicker(const char* label, const std::string& value, bool 
 				break;
 			}
 			std::string name = asset.name;
-			if (models) name += "  (Compatible)";
+			if (models)
+				name += "  (Compatible)";
 			ImGui::PushID(path.c_str());
 			if (ImGui::Selectable(name.c_str(), models && path == mesh->meshFile))
 			{
@@ -275,12 +305,13 @@ float WindowVault::ResizePreview(float defaultHeight)
 	float remaining = available - size;
 	const ImVec2 edge = at + ImVec2(0, size + 2);
 	const ImRect separator(edge, edge + ImVec2(std::max(10.f, ImGui::GetContentRegionAvail().x), 2));
-	if (ImGui::SplitterBehavior(separator, ImGui::GetID("##previewHeight"), ImGuiAxis_Y,
-		&size, &remaining, 90.f, available - maximum, 2.f) && ImGui::IsItemEdited())
+	if (ImGui::SplitterBehavior(separator, ImGui::GetID("##previewHeight"), ImGuiAxis_Y, &size, &remaining, 90.f, available - maximum, 2.f) &&
+		ImGui::IsItemEdited())
 	{
 		viewport.height = size;
 	}
-	if (ImGui::IsItemDeactivatedAfterEdit()) SaveViewport();
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		SaveViewport();
 	return size;
 }
 
@@ -293,24 +324,22 @@ void WindowVault::ViewportTools()
 		bool* value;
 	};
 	const bool animated = mesh->Current() != nullptr;
-	const Tool tools[] =
-	{
-		{"Floor", "Show the floor", &viewport.floor},
-		{"Grid", "Show the grid", &viewport.grid},
+	const Tool tools[] = {{"Floor", "Show the floor", &viewport.floor}, {"Grid", "Show the grid", &viewport.grid},
 		{"Skybox", "Show the sky", &viewport.skybox},
 		{"In place", "Keep the character from traveling across the floor", animated ? &mesh->inPlace : nullptr},
-		{"Skeleton", "Show the joints over the character", animated ? &mesh->skeleton : nullptr}
-	};
+		{"Skeleton", "Show the joints over the character", animated ? &mesh->skeleton : nullptr}};
 
 	const ImGuiStyle& style = ImGui::GetStyle();
 	const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 	const bool* changed = nullptr;
 	for (const Tool& tool : tools)
 	{
-		if (!tool.value) continue;
+		if (!tool.value)
+			continue;
 		// The buttons continue below in a narrow panel.
 		const float width = ImGui::CalcTextSize(tool.label).x + 2 * style.FramePadding.x;
-		if (&tool != tools && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) ImGui::SameLine();
+		if (&tool != tools && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right)
+			ImGui::SameLine();
 		if (ImGui::ToggleButton(tool.label, *tool.value))
 		{
 			*tool.value = !*tool.value;
@@ -318,10 +347,14 @@ void WindowVault::ViewportTools()
 		}
 		ImGui::SetItemTooltip("%s", tool.tooltip);
 	}
-	if (!changed) return;
-	if (changed == &mesh->inPlace) mesh->Reframe();
-	else if (changed == &mesh->skeleton) mesh->dirty = true;
-	else SaveViewport();
+	if (!changed)
+		return;
+	if (changed == &mesh->inPlace)
+		mesh->Reframe();
+	else if (changed == &mesh->skeleton)
+		mesh->dirty = true;
+	else
+		SaveViewport();
 }
 
 void WindowVault::RenderPreview(ImVec2 box, bool cameraMoved)
@@ -331,18 +364,20 @@ void WindowVault::RenderPreview(ImVec2 box, bool cameraMoved)
 	const float density = std::min(bones ? 1.f : 2.f, 1280.f / std::max(box.x, box.y));
 	const int width = std::max(1, int(std::round(box.x * density)));
 	const int height = std::max(1, int(std::round(box.y * density)));
-	if (mesh->dirty || cameraMoved || !preview.handle ||
-		camera.width != width || camera.height != height || camera.zoom != scale)
+	if (mesh->dirty || cameraMoved || !preview.handle || camera.width != width || camera.height != height || camera.zoom != scale)
 	{
 		camera.width = width;
 		camera.height = height;
 		camera.zoom = scale;
-		if (!modelGPU) modelGPU = std::make_unique<VaultModelGPU>();
+		if (!modelGPU)
+			modelGPU = std::make_unique<VaultModelGPU>();
 		Graphics::Handle rendered = 0;
 		const Picture picture = mesh->Render(height, yaw, pitch, modelGPU.get(), &rendered, &camera);
 		Graphics::Handle texture = rendered;
-		if (!texture) texture = Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data());
-		if (preview.handle && !gpuPreview) retired.push_back(preview.handle);
+		if (!texture)
+			texture = Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data());
+		if (preview.handle && !gpuPreview)
+			retired.push_back(preview.handle);
 		gpuPreview = rendered != 0;
 		preview = {texture, width, height};
 	}
@@ -378,7 +413,8 @@ void WindowVault::ModelPreview(float height, bool resizable)
 {
 	ViewportTools();
 	const ImVec2 at = ImGui::GetCursorScreenPos();
-	if (resizable) height = ResizePreview(height);
+	if (resizable)
+		height = ResizePreview(height);
 	const ImVec2 box(std::max(10.f, ImGui::GetContentRegionAvail().x), height);
 	const bool cameraMoved = PreviewInput(box);
 
@@ -390,8 +426,10 @@ void WindowVault::ModelPreview(float height, bool resizable)
 	draw->PushClipRect(at, at + box, true);
 	draw->AddRectFilled(at, at + box, ImGui::GetColorU32(ImGuiCol_FrameBg));
 	DrawViewportBackground(*draw, at, box, camera, viewport);
-	if (gpuPreview) draw->AddImage(Graphics::UiTexture(preview.handle), at, at + box, {0, 1}, {1, 0});
-	else draw->AddImage(Graphics::UiTexture(preview.handle), at, at + box);
+	if (gpuPreview)
+		draw->AddImage(Graphics::UiTexture(preview.handle), at, at + box, {0, 1}, {1, 0});
+	else
+		draw->AddImage(Graphics::UiTexture(preview.handle), at, at + box);
 	draw->PopClipRect();
 }
 
@@ -399,9 +437,11 @@ void WindowVault::PlaybackPanel()
 {
 	Playback& player = *mesh;
 	const std::vector<Animation::Clip>& clips = player.source->model.rig.clips;
-	if (clips.empty()) return;
+	if (clips.empty())
+		return;
 	const std::string title = std::format("Animation  {}###VaultPlayback", clips.size());
-	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
+	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
 	if (clips.size() > 1)
 	{
 		ImGui::SetNextItemWidth(-1);
@@ -411,8 +451,10 @@ void WindowVault::PlaybackPanel()
 			for (const Animation::Clip& clip : clips)
 			{
 				const std::string key = player.file + "|clip|" + clip.name;
-				if (child && !std::ranges::contains(visible, key)) continue;
-				if (!ImGui::Selectable(clip.name.c_str(), player.clipName == clip.name)) continue;
+				if (child && !std::ranges::contains(visible, key))
+					continue;
+				if (!ImGui::Selectable(clip.name.c_str(), player.clipName == clip.name))
+					continue;
 				player.ChooseClip(clip.name);
 				if (child)
 				{
@@ -425,19 +467,22 @@ void WindowVault::PlaybackPanel()
 			ImGui::EndCombo();
 		}
 	}
-	if (!player.Current()) return;
+	if (!player.Current())
+		return;
 	PlaybackTimeline();
 
 	std::string choice;
-	std::string name = player.meshFile.empty() || player.target->model.parts.empty() ? std::string("Skeleton only") :
-		Utf8(Native(player.meshFile).filename());
-	if (player.matches.contains(player.meshFile)) name += " (" + player.matches.at(player.meshFile) + ")";
+	std::string name =
+		player.meshFile.empty() || player.target->model.parts.empty() ? std::string("Skeleton only") : Utf8(Native(player.meshFile).filename());
+	if (player.matches.contains(player.meshFile))
+		name += " (" + player.matches.at(player.meshFile) + ")";
 	ImGui::TextDisabled("Preview mesh");
 	if (AssetPicker("Preview mesh", name, true, choice))
 	{
 		if (player.ChooseMesh(choice, true))
 		{
-			if (mode == ExtractMode::Objects) mode = ExtractMode::Complete;
+			if (mode == ExtractMode::Objects)
+				mode = ExtractMode::Complete;
 			ClearPosters();
 		}
 	}
@@ -447,33 +492,42 @@ void WindowVault::PlaybackPanel()
 void WindowVault::MaterialsPanel()
 {
 	Playback& player = *mesh;
-	if (player.meshFile.empty() || player.target->model.parts.empty()) return;
+	if (player.meshFile.empty() || player.target->model.parts.empty())
+		return;
 	std::set<int> slots;
-	for (const Animation::Part& part : player.target->model.parts) slots.insert(part.sourceMaterial);
+	for (const Animation::Part& part : player.target->model.parts)
+		slots.insert(part.sourceMaterial);
 	const std::string title = std::format("Materials  {}###VaultMaterials", slots.size());
-	if (!ImGui::CollapsingHeader(title.c_str())) return;
-	if (ImGui::Checkbox("Textures", &player.target->showTextures)) player.dirty = true;
+	if (!ImGui::CollapsingHeader(title.c_str()))
+		return;
+	if (ImGui::Checkbox("Textures", &player.target->showTextures))
+		player.dirty = true;
 	for (int slot : slots)
 	{
 		const std::map<int, Animation::Surface>& materials = player.target->model.materials;
 		std::string label = materials.contains(slot) ? materials.at(slot).name : "";
-		if (label.empty()) label = "Default";
+		if (label.empty())
+			label = "Default";
 		ImGui::PushID(slot);
 		bool open = slots.size() == 1 || ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
 		if (open)
 		{
-			if (slots.size() == 1) ImGui::TextDisabled("%s", label.c_str());
-			constexpr struct Map { const char* key; const char* label; } maps[] = {
-				{"albedo", "Albedo"}, {"normalMap", "Normal"}, {"metallicRoughness", "Metallic / roughness"},
-				{"occlusionMap", "Occlusion"}, {"emissionMap", "Emission"}
-			};
+			if (slots.size() == 1)
+				ImGui::TextDisabled("%s", label.c_str());
+			constexpr struct Map
+			{
+				const char* key;
+				const char* label;
+			} maps[] = {{"albedo", "Albedo"}, {"normalMap", "Normal"}, {"metallicRoughness", "Metallic / roughness"},
+				{"occlusionMap", "Occlusion"}, {"emissionMap", "Emission"}};
 			const ImGuiStyle& style = ImGui::GetStyle();
-			float column = ImGui::GetFrameHeight() + ImGui::CalcTextSize("Metallic / roughness").x +
-				style.ItemInnerSpacing.x + style.ItemSpacing.x;
+			float column =
+				ImGui::GetFrameHeight() + ImGui::CalcTextSize("Metallic / roughness").x + style.ItemInnerSpacing.x + style.ItemSpacing.x;
 			for (const Map& map : maps)
 			{
 				ModelMap& input = player.target->textures[slot][map.key];
-				const std::string caption = input.path.empty() ? (input.picture ? "Embedded" : "Choose texture...") : Utf8(Native(input.path).filename());
+				const std::string caption =
+					input.path.empty() ? (input.picture ? "Embedded" : "Choose texture...") : Utf8(Native(input.path).filename());
 				const float pickerX = ImGui::GetCursorPosX() + column;
 				bool enabled = input.picture && input.enabled;
 				ImGui::BeginDisabled(!input.picture || !player.target->showTextures);
@@ -483,15 +537,19 @@ void WindowVault::MaterialsPanel()
 					player.dirty = true;
 				}
 				ImGui::EndDisabled();
-				if (ImGui::GetContentRegionAvail().x > column + 110) ImGui::SameLine(pickerX);
+				if (ImGui::GetContentRegionAvail().x > column + 110)
+					ImGui::SameLine(pickerX);
 				std::string choice;
-				if (AssetPicker(map.key, caption, false, choice) && player.SetMap(slot, map.key, choice)) ClearPosters();
+				if (AssetPicker(map.key, caption, false, choice) && player.SetMap(slot, map.key, choice))
+					ClearPosters();
 				const ModelMap& current = player.target->textures[slot][map.key];
 				const std::string& path = current.path.empty() ? current.requested : current.path;
 				ImGui::SetItemTooltip("%s", path.empty() ? "Choose or drop a texture" : path.c_str());
-				if (!current.error.empty()) ImGui::TextWrapped("%s", current.error.c_str());
+				if (!current.error.empty())
+					ImGui::TextWrapped("%s", current.error.c_str());
 			}
-			if (slots.size() > 1) ImGui::TreePop();
+			if (slots.size() > 1)
+				ImGui::TreePop();
 		}
 		ImGui::PopID();
 	}
@@ -501,7 +559,8 @@ void WindowVault::ObjectsPanel()
 {
 	Playback& player = *mesh;
 	const Animation::Model& model = player.target->model;
-	if (model.parts.size() < 2 || player.meshFile.empty() || model.parts.size() != model.rig.skins.size()) return;
+	if (model.parts.size() < 2 || player.meshFile.empty() || model.parts.size() != model.rig.skins.size())
+		return;
 
 	// A single object can have several primitives split by material. Toggle the whole node.
 	struct Group
@@ -516,19 +575,23 @@ void WindowVault::ObjectsPanel()
 		nodes[node].parts.push_back(i);
 	}
 	const size_t count = nodes.size();
-	if (count < 2) return;
+	if (count < 2)
+		return;
 	const std::string title = std::format("Objects  {}###VaultObjects", count);
-	if (!ImGui::CollapsingHeader(title.c_str())) return;
+	if (!ImGui::CollapsingHeader(title.c_str()))
+		return;
 	if (ImGui::SmallButton("Show all"))
 	{
 		std::ranges::fill(player.visible, uint8_t(1));
 		player.Reframe();
 	}
-	if (player.target != player.source) ImGui::TextDisabled("Preview mesh only");
+	if (player.target != player.source)
+		ImGui::TextDisabled("Preview mesh only");
 	for (int i = int(model.rig.bones.size()) - 1; i >= 0; --i)
 	{
 		const std::map<int, Group>::iterator found = nodes.find(i);
-		if (found == nodes.end()) continue;
+		if (found == nodes.end())
+			continue;
 		Group& parent = nodes[model.rig.bones[i].parent];
 		parent.children.push_back(i);
 		parent.parts.append_range(found->second.parts);
@@ -538,53 +601,74 @@ void WindowVault::ObjectsPanel()
 		const Group& group = nodes.at(node);
 		const std::string& name = model.rig.bones.at(node).name;
 		ImGui::PushID(node);
-		bool show = std::ranges::all_of(group.parts, [&](size_t part) { return player.visible.at(part) != 0; });
-		bool partial = !show && std::ranges::any_of(group.parts, [&](size_t part) { return player.visible.at(part) != 0; });
-		if (partial) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
+		bool show = std::ranges::all_of(group.parts, [&](size_t part)
+		{
+			return player.visible.at(part) != 0;
+		});
+		bool partial = !show &&
+			std::ranges::any_of(group.parts, [&](size_t part)
+		{
+			return player.visible.at(part) != 0;
+		});
+		if (partial)
+			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
 		if (ImGui::Checkbox("##visible", &show))
 		{
-			for (size_t i : group.parts) player.visible[i] = show;
+			for (size_t i : group.parts)
+				player.visible[i] = show;
 			if (player.VisibleParts().empty())
 			{
-				for (size_t i : group.parts) player.visible[i] = 1;
+				for (size_t i : group.parts)
+					player.visible[i] = 1;
 			}
 			player.Reframe();
 		}
-		if (partial) ImGui::PopItemFlag();
+		if (partial)
+			ImGui::PopItemFlag();
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Solo"))
 		{
 			std::ranges::fill(player.visible, uint8_t(0));
-			for (size_t i : group.parts) player.visible[i] = 1;
+			for (size_t i : group.parts)
+				player.visible[i] = 1;
 			player.Reframe();
 		}
 		ImGui::SameLine();
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
-		if (group.children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
+		if (group.children.empty())
+			flags |= ImGuiTreeNodeFlags_Leaf;
 		if (ImGui::TreeNodeEx("##node", flags, "%s", name.c_str()))
 		{
-			for (std::vector<int>::const_reverse_iterator it = group.children.rbegin(); it != group.children.rend(); ++it) self(self, *it);
+			for (std::vector<int>::const_reverse_iterator it = group.children.rbegin(); it != group.children.rend(); ++it)
+				self(self, *it);
 			ImGui::TreePop();
 		}
 		ImGui::PopID();
 	};
 	const std::vector<int>& roots = nodes[-1].children;
-	for (std::vector<int>::const_reverse_iterator it = roots.rbegin(); it != roots.rend(); ++it) draw(draw, *it);
+	for (std::vector<int>::const_reverse_iterator it = roots.rbegin(); it != roots.rend(); ++it)
+		draw(draw, *it);
 }
 
 void WindowVault::ImportPanel(const Asset& item)
 {
-	if (!library || selected.size() != 1 || !ModelFile(mesh->file) || !CanImport(item)) return;
+	if (!library || selected.size() != 1 || !ModelFile(mesh->file) || !CanImport(item))
+		return;
 	const Animation::Model& model = mesh->source->model;
 	const bool objects = mesh->target == mesh->source && !mesh->meshFile.empty() &&
-		std::ranges::any_of(model.rig.skins, [&](const Animation::Skin& part) { return part.node != model.rig.skins.front().node; });
+		std::ranges::any_of(model.rig.skins, [&](const Animation::Skin& part)
+	{
+		return part.node != model.rig.skins.front().node;
+	});
 	const bool animated = !model.rig.clips.empty();
-	if (!objects && !animated && !item.skinned && model.parts.empty()) return;
-	constexpr struct Option { ExtractMode mode; const char* label; } options[] = {
-		{ExtractMode::Complete, "Complete asset"}, {ExtractMode::Model, "Model only"},
-		{ExtractMode::Clip, "Selected clip"}, {ExtractMode::AllClips, "All clips"},
-		{ExtractMode::Skeleton, "Skeleton only"}, {ExtractMode::Objects, "Visible objects"}
-	};
+	if (!objects && !animated && !item.skinned && model.parts.empty())
+		return;
+	constexpr struct Option
+	{
+		ExtractMode mode;
+		const char* label;
+	} options[] = {{ExtractMode::Complete, "Complete asset"}, {ExtractMode::Model, "Model only"}, {ExtractMode::Clip, "Selected clip"},
+		{ExtractMode::AllClips, "All clips"}, {ExtractMode::Skeleton, "Skeleton only"}, {ExtractMode::Objects, "Visible objects"}};
 	ImGui::TextDisabled("Import");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(-1);
@@ -592,12 +676,18 @@ void WindowVault::ImportPanel(const Asset& item)
 	{
 		for (const Option& option : options)
 		{
-			if ((option.mode == ExtractMode::Complete || option.mode == ExtractMode::Model) && model.parts.empty()) continue;
-			if (option.mode == ExtractMode::Complete && Extension(mesh->file) == ".obj") continue;
-			if (option.mode == ExtractMode::Skeleton && !animated && !item.skinned) continue;
-			if (option.mode == ExtractMode::Objects && !objects) continue;
-			if ((option.mode == ExtractMode::Clip || option.mode == ExtractMode::AllClips) && !animated) continue;
-			if (ImGui::Selectable(option.label, mode == option.mode)) mode = option.mode;
+			if ((option.mode == ExtractMode::Complete || option.mode == ExtractMode::Model) && model.parts.empty())
+				continue;
+			if (option.mode == ExtractMode::Complete && Extension(mesh->file) == ".obj")
+				continue;
+			if (option.mode == ExtractMode::Skeleton && !animated && !item.skinned)
+				continue;
+			if (option.mode == ExtractMode::Objects && !objects)
+				continue;
+			if ((option.mode == ExtractMode::Clip || option.mode == ExtractMode::AllClips) && !animated)
+				continue;
+			if (ImGui::Selectable(option.label, mode == option.mode))
+				mode = option.mode;
 		}
 		ImGui::EndCombo();
 	}
@@ -609,10 +699,14 @@ void WindowVault::ModelPanel(const Asset& item)
 {
 	try
 	{
-		if (!mesh->warning.empty()) ImGui::TextWrapped("%s", mesh->warning.c_str());
+		if (!mesh->warning.empty())
+			ImGui::TextWrapped("%s", mesh->warning.c_str());
 		MaterialsPanel();
 		ObjectsPanel();
 		ImportPanel(item);
 	}
-	catch (const std::exception& e) { message = e.what(); }
+	catch (const std::exception& e)
+	{
+		message = e.what();
+	}
 }

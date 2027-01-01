@@ -23,17 +23,20 @@ CameraProperties::CameraProperties()
 
 ComponentCamera* CameraProperties::Main() const
 {
-	if (size_t(mainCameraId) >= gameCameras.size()) return nullptr;
-	auto* c = gameCameras[mainCameraId];
+	if (size_t(mainCameraId) >= gameCameras.size())
+		return nullptr;
+	ComponentCamera* c = gameCameras[mainCameraId];
 	return c && c->Eligible() ? c : nullptr;
 }
 
 ComponentCamera* CameraProperties::Visible() const
 {
-	if (auto* camera = Main()) return camera;
-	for (auto* camera : gameCameras)
+	if (ComponentCamera* camera = Main())
+		return camera;
+	for (ComponentCamera* camera : gameCameras)
 	{
-		if (camera->Eligible() && camera->camera.options.mode == CameraOptions::Mode::Always) return camera;
+		if (camera->Eligible() && camera->camera.options.mode == CameraOptions::Mode::Always)
+			return camera;
 	}
 	return nullptr;
 }
@@ -41,27 +44,32 @@ ComponentCamera* CameraProperties::Visible() const
 // Scripts can query the last completed draw before Bind latches this frame.
 bool CameraProperties::OwnsGameView(const ComponentCamera& camera) const
 {
-	if (boundToken) return boundToken == camera.token;
+	if (boundToken)
+		return boundToken == camera.token;
 	return lastMainToken == camera.token && Visible() == &camera;
 }
 
 bool CameraProperties::Bound(uint64_t scene) const
 {
-	if (!boundToken || scene != boundScene) return false;
-	for (auto* c : gameCameras)
+	if (!boundToken || scene != boundScene)
+		return false;
+	for (ComponentCamera* c : gameCameras)
 	{
-		if (c->token == boundToken) return c->Eligible();
+		if (c->token == boundToken)
+			return c->Eligible();
 	}
 	return false;
 }
 
 bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
-	if (boundToken) return Bound(scene);
-	auto* c = Visible();
+	if (boundToken)
+		return Bound(scene);
+	ComponentCamera* c = Visible();
 	if (!c || size.x < 1 || size.y < 1)
 	{
-		if (lastMainToken) gameView.ResetExposure();
+		if (lastMainToken)
+			gameView.ResetExposure();
 		gameView.picking.reset();
 		gameView.probe.reset();
 		gameView.shadowHistory.reset();
@@ -93,7 +101,8 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 
 CameraProperties* CameraProperties::Instance()
 {
-	if (cProps == nullptr) cProps = new CameraProperties();
+	if (cProps == nullptr)
+		cProps = new CameraProperties();
 
 	return cProps;
 }
@@ -125,7 +134,6 @@ bool ModuleCamera3D::Init()
 	return true;
 }
 
-
 // -----------------------------------------------------------------
 bool ModuleCamera3D::Start()
 {
@@ -154,22 +162,24 @@ float ModuleCamera3D::ClampFlySpeed(float speed)
 
 bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& view)
 {
-	auto* owner = transform.owner;
-	auto* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	GameObject* owner = transform.owner;
+	ComponentTransform* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 	float3 position = view.pos;
 	// Frustum::WorldMatrix uses local -Z for the viewing direction.
 	Quat rotation = Quat(view.WorldMatrix()) * Quat::RotateY(math::pi);
 	if (parent)
 	{
 		// Camera orientation inherits rotation only. Position also inherits the parent's scale.
-		const auto world = parent->GetWorldMatrix().Transposed();
-		auto inverseBasis = world.Float3x3Part();
-		if (!world.IsFinite() || !inverseBasis.Inverse(1e-8f)) return false;
+		const float4x4 world = parent->GetWorldMatrix().Transposed();
+		float3x3 inverseBasis = world.Float3x3Part();
+		if (!world.IsFinite() || !inverseBasis.Inverse(1e-8f))
+			return false;
 		position = inverseBasis.Transform(view.pos - world.TranslatePart());
 		rotation = parent->GetWorldRotation().Inverted() * rotation;
 	}
 	const float3 angles = MathGeoLibUtilities::ToEulerDegrees(rotation.Normalized());
-	if (!position.IsFinite() || !angles.IsFinite()) return false;
+	if (!position.IsFinite() || !angles.IsFinite())
+		return false;
 	transform.position = position;
 	transform.rotation = angles;
 	return true;
@@ -201,24 +211,31 @@ void ModuleCamera3D::Navigate(Camera& camera, float height, const float3* pivot,
 	if (io.MouseDown[2] && height > 0)
 	{
 		float distance = (camera.reference - f.pos).Dot(f.front);
-		if (distance < .1f) distance = 10.f;
+		if (distance < .1f)
+			distance = 10.f;
 		const float extent = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
 		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (extent / height);
 	}
 	if (right == KEY_REPEAT)
 	{
 		const float speed = flySpeed * (io.KeyShift ? 2.f : 1.f) * (std::min)(io.DeltaTime, .1f);
-		if (input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += f.front * speed;
-		if (input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= f.front * speed;
-		if (input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= f.WorldRight() * speed;
-		if (input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT) newPos += f.WorldRight() * speed;
-		if (input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT) newPos.y += speed;
-		if (input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
+		if (input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT)
+			newPos += f.front * speed;
+		if (input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT)
+			newPos -= f.front * speed;
+		if (input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT)
+			newPos -= f.WorldRight() * speed;
+		if (input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT)
+			newPos += f.WorldRight() * speed;
+		if (input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT)
+			newPos.y += speed;
+		if (input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT)
+			newPos.y -= speed;
 		if (!locked && (input->GetMouseXMotion() || input->GetMouseYMotion()))
 		{
 			const float rate = math::DegToRad(orbit ? .25f : .1875f);
-			const Quat q = Quat::RotateY(input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
-				Quat::RotateX(-input->GetMouseYMotion() * rate);
+			const Quat q =
+				Quat::RotateY(input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) * Quat::RotateX(-input->GetMouseYMotion() * rate);
 			f.front = q.Transform(-float3::unitZ);
 			f.up = q.Transform(float3::unitY);
 			if (orbit)
@@ -251,11 +268,12 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 	// Focus
 	if (input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selectedGO && !io.KeyCtrl && !io.WantTextInput)
 	{
-		if (sProps->focus) sProps->focus();
+		if (sProps->focus)
+			sProps->focus();
 	}
 
-	if (input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !io.KeyCtrl &&
-		!io.WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
+	if (input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !io.KeyCtrl && !io.WantTextInput &&
+		(!sProps->locked || !sProps->locked(selectedGO)))
 	{
 		if (!AlignToView(*selected, f))
 		{
@@ -263,16 +281,3 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 		}
 	}
 }
-
-
-#pragma region Save/Load Settings
-
-void ModuleCamera3D::LoadSettingsData(pugi::xml_node& load)
-{
-}
-
-void ModuleCamera3D::SaveSettingsData(pugi::xml_node& save)
-{
-}
-
-#pragma endregion Save& Load of Settings

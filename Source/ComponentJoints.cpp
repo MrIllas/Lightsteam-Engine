@@ -1,4 +1,6 @@
 #include "ComponentJoints.h"
+#include "Tools/NlohmannUtilities.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "NumberField.h"
 #include "GameObject.h"
 #include "LSUUID.h"
@@ -13,7 +15,8 @@ namespace
 {
 	void CheckShape(const std::string& shape)
 	{
-		if (!ComponentJoints::IsShape(shape)) throw std::runtime_error("Invalid joint type: " + shape);
+		if (!ComponentJoints::IsShape(shape))
+			throw std::runtime_error("Invalid joint type: " + shape);
 	}
 
 	JointSettings Defaults(const std::string& shape)
@@ -35,7 +38,8 @@ namespace
 			joint.motorSpeed = 1;
 			joint.motorForce = 100;
 		}
-		if (shape == "DistanceJoint") joint.maxLimit = 1;
+		if (shape == "DistanceJoint")
+			joint.maxLimit = 1;
 		if (shape == "BallJoint")
 		{
 			joint.axis = {0, 1, 0};
@@ -44,49 +48,36 @@ namespace
 		return joint;
 	}
 
-	bool Same(const float3& a, const float3& b)
-	{
-		return a.x == b.x && a.y == b.y && a.z == b.z;
-	}
-
-	GameObject* FindObject(GameObject* object, const std::string& id)
-	{
-		if (object->uuid == id) return object;
-		for (auto* child : object->children)
-		{
-			if (auto* found = FindObject(child, id)) return found;
-		}
-		return nullptr;
-	}
-
 	void DrawTarget(GameObject* owner, JointSettings& joint)
 	{
-		auto* root = owner;
+		GameObject* root = owner;
 		while (root->parent)
 		{
 			root = root->parent;
 		}
-		auto* target = joint.connected.empty() ? nullptr : FindObject(root, joint.connected);
+		GameObject* target = joint.connected.empty() ? nullptr : root->FindById(joint.connected);
 		const char* label = joint.connected.empty() ? "World" : target ? target->name.c_str() : "Missing object";
 		ImGui::Button(label, {ImGui::CalcItemWidth(), 0});
 		if (ImGui::BeginDragDropTarget())
 		{
-			if (auto* payload = ImGui::AcceptDragDropPayload("Nodes"))
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Nodes"))
 			{
 				std::string dropped = static_cast<const char*>(payload->Data);
-				if (dropped != owner->uuid && dropped != root->uuid) joint.connected = dropped;
+				if (dropped != owner->uuid && dropped != root->uuid)
+					joint.connected = dropped;
 			}
 			ImGui::EndDragDropTarget();
 		}
 		ImGui::SetItemTooltip("Drop an object from the Hierarchy to connect to it.");
 		ImGui::SameLine();
 		ImGui::TextUnformatted("Connected to");
-		if (!joint.connected.empty() && ImGui::SmallButton("Connect to the world")) joint.connected.clear();
+		if (!joint.connected.empty() && ImGui::SmallButton("Connect to the world"))
+			joint.connected.clear();
 	}
 
 	void DrawLimits(JointSettings& joint)
 	{
-		constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+		constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
 		if (joint.shape == "DistanceJoint")
 		{
 			ImGui::DragNumber("Min distance", &joint.minLimit, 0.01f, 0, joint.maxLimit, " m", clamp);
@@ -96,8 +87,10 @@ namespace
 			return;
 		}
 		ImGui::Checkbox("Use limits", &joint.useLimits);
-		if (!joint.useLimits) return;
-		if (joint.shape == "BallJoint") ImGui::SliderFloat("Cone angle", &joint.maxLimit, 0, 180, "%.0f deg", clamp);
+		if (!joint.useLimits)
+			return;
+		if (joint.shape == "BallJoint")
+			ImGui::SliderFloat("Cone angle", &joint.maxLimit, 0, 180, "%.0f deg", clamp);
 		else if (joint.shape == "HingeJoint")
 		{
 			ImGui::SliderFloat("Min angle", &joint.minLimit, -180, 0, "%.0f deg", clamp);
@@ -114,10 +107,14 @@ namespace
 	{
 		const bool hinge = joint.shape == "HingeJoint";
 		ImGui::Checkbox("Use motor", &joint.useMotor);
-		if (!joint.useMotor) return;
-		if (hinge) ImGui::DragFloat("Motor speed", &joint.motorSpeed, 1.f, 0, 0, "%.1f deg/s");
-		else ImGui::DragNumber("Motor speed", &joint.motorSpeed, 0.01f, 0, 0, " m/s");
-		ImGui::DragFloat(hinge ? "Motor torque" : "Motor force", &joint.motorForce, 1, 0, FLT_MAX, hinge ? "%.1f N m" : "%.1f N", ImGuiSliderFlags_AlwaysClamp);
+		if (!joint.useMotor)
+			return;
+		if (hinge)
+			ImGui::DragFloat("Motor speed", &joint.motorSpeed, 1.f, 0, 0, "%.1f deg/s");
+		else
+			ImGui::DragNumber("Motor speed", &joint.motorSpeed, 0.01f, 0, 0, " m/s");
+		ImGui::DragFloat(hinge ? "Motor torque" : "Motor force", &joint.motorForce, 1, 0, FLT_MAX, hinge ? "%.1f N m" : "%.1f N",
+			ImGuiSliderFlags_AlwaysClamp);
 	}
 }
 
@@ -125,11 +122,14 @@ nlohmann::ordered_json JointSettings::Save() const
 {
 	nlohmann::ordered_json j = {{"shape", shape}, {"instanceId", instanceId}, {"enabled", enabled}, {"connected", connected},
 		{"anchor", SettingValues::FromVector(anchor)}, {"breakForce", breakForce}, {"collideConnected", collideConnected}};
-	if (HasAxis()) j["axis"] = SettingValues::FromVector(axis);
+	if (HasAxis())
+		j["axis"] = SettingValues::FromVector(axis);
 	if (HasLimits())
 	{
-		if (shape != "DistanceJoint") j["useLimits"] = useLimits;
-		if (shape != "BallJoint") j["minLimit"] = minLimit;
+		if (shape != "DistanceJoint")
+			j["useLimits"] = useLimits;
+		if (shape != "BallJoint")
+			j["minLimit"] = minLimit;
 		j["maxLimit"] = maxLimit;
 	}
 	if (HasMotor())
@@ -152,38 +152,60 @@ void JointSettings::Set(const std::string& name, const nlohmann::ordered_json& v
 	using namespace SettingValues;
 	constexpr float limit = 1e9f;
 	const bool distance = shape == "DistanceJoint";
-	if (name == "enabled") enabled = ToToggle(name, value);
-	else if (name == "connected") connected = value.get<std::string>();
-	else if (name == "anchor") anchor = ToVector(name, value);
-	else if (name == "breakForce") breakForce = ToNumber(name, value, 0, FLT_MAX);
-	else if (name == "collideConnected") collideConnected = ToToggle(name, value);
-	else if (name == "axis" && HasAxis()) axis = ToVector(name, value);
-	else if (name == "useLimits" && HasAxis()) useLimits = ToToggle(name, value);
-	else if (name == "minLimit" && HasLimits() && shape != "BallJoint") minLimit = ToNumber(name, value, -limit, limit);
-	else if (name == "maxLimit" && HasLimits()) maxLimit = ToNumber(name, value, 0, limit);
-	else if (name == "useMotor" && HasMotor()) useMotor = ToToggle(name, value);
-	else if (name == "motorSpeed" && HasMotor()) motorSpeed = ToNumber(name, value, -limit, limit);
-	else if (name == "motorForce" && HasMotor()) motorForce = ToNumber(name, value, 0, limit);
-	else if (name == "connectedAnchor" && distance) connectedAnchor = ToVector(name, value);
-	else if (name == "springFrequency" && distance) springFrequency = ToNumber(name, value, 0, 1000);
-	else if (name == "springDamping" && distance) springDamping = ToNumber(name, value, 0, 1000);
-	else throw std::runtime_error("Unknown " + shape + " setting '" + name + "'.");
+	if (name == "enabled")
+		enabled = ToToggle(name, value);
+	else if (name == "connected")
+		connected = value.get<std::string>();
+	else if (name == "anchor")
+		anchor = ToVector(name, value);
+	else if (name == "breakForce")
+		breakForce = ToNumber(name, value, 0, FLT_MAX);
+	else if (name == "collideConnected")
+		collideConnected = ToToggle(name, value);
+	else if (name == "axis" && HasAxis())
+		axis = ToVector(name, value);
+	else if (name == "useLimits" && HasAxis())
+		useLimits = ToToggle(name, value);
+	else if (name == "minLimit" && HasLimits() && shape != "BallJoint")
+		minLimit = ToNumber(name, value, -limit, limit);
+	else if (name == "maxLimit" && HasLimits())
+		maxLimit = ToNumber(name, value, 0, limit);
+	else if (name == "useMotor" && HasMotor())
+		useMotor = ToToggle(name, value);
+	else if (name == "motorSpeed" && HasMotor())
+		motorSpeed = ToNumber(name, value, -limit, limit);
+	else if (name == "motorForce" && HasMotor())
+		motorForce = ToNumber(name, value, 0, limit);
+	else if (name == "connectedAnchor" && distance)
+		connectedAnchor = ToVector(name, value);
+	else if (name == "springFrequency" && distance)
+		springFrequency = ToNumber(name, value, 0, 1000);
+	else if (name == "springDamping" && distance)
+		springDamping = ToNumber(name, value, 0, 1000);
+	else
+		throw std::runtime_error("Unknown " + shape + " setting '" + name + "'.");
 }
 
 void JointSettings::Check() const
 {
-	if (HasAxis() && axis.LengthSq() < 1e-12f) throw std::runtime_error("The axis of a " + shape + " cannot be zero.");
-	if (shape == "DistanceJoint" && (minLimit < 0 || minLimit > maxLimit)) throw std::runtime_error("DistanceJoint limits must be zero or more, with the minimum first.");
-	if (HasMotor() && minLimit > 0) throw std::runtime_error("The minimum limit of a " + shape + " must be zero or less.");
+	if (HasAxis() && axis.LengthSq() < 1e-12f)
+		throw std::runtime_error("The axis of a " + shape + " cannot be zero.");
+	if (shape == "DistanceJoint" && (minLimit < 0 || minLimit > maxLimit))
+		throw std::runtime_error("DistanceJoint limits must be zero or more, with the minimum first.");
+	if (HasMotor() && minLimit > 0)
+		throw std::runtime_error("The minimum limit of a " + shape + " must be zero or less.");
 	const bool angles = shape == "HingeJoint" || shape == "BallJoint";
-	if (angles && (minLimit < -180 || maxLimit > 180)) throw std::runtime_error(shape + " limits must be -180 to 180 degrees.");
+	if (angles && (minLimit < -180 || maxLimit > 180))
+		throw std::runtime_error(shape + " limits must be -180 to 180 degrees.");
 }
 
 void JointSettings::Update(const nlohmann::ordered_json& values)
 {
 	JointSettings next = *this;
-	for (auto& [name, value] : values.items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : values.items())
 	{
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& value = nameEntry.value();
 		next.Set(name, value);
 	}
 	next.Check();
@@ -193,10 +215,11 @@ void JointSettings::Update(const nlohmann::ordered_json& values)
 bool JointSettings::operator==(const JointSettings& other) const
 {
 	return instanceId == other.instanceId && shape == other.shape && enabled == other.enabled && connected == other.connected &&
-		Same(anchor, other.anchor) && Same(connectedAnchor, other.connectedAnchor) && Same(axis, other.axis) &&
-		breakForce == other.breakForce && collideConnected == other.collideConnected && useLimits == other.useLimits &&
-		minLimit == other.minLimit && maxLimit == other.maxLimit && useMotor == other.useMotor && motorSpeed == other.motorSpeed &&
-		motorForce == other.motorForce && springFrequency == other.springFrequency && springDamping == other.springDamping;
+		MathGeoLibUtilities::EqualExact(anchor, other.anchor) && MathGeoLibUtilities::EqualExact(connectedAnchor, other.connectedAnchor) &&
+		MathGeoLibUtilities::EqualExact(axis, other.axis) && breakForce == other.breakForce && collideConnected == other.collideConnected &&
+		useLimits == other.useLimits && minLimit == other.minLimit && maxLimit == other.maxLimit && useMotor == other.useMotor &&
+		motorSpeed == other.motorSpeed && motorForce == other.motorForce && springFrequency == other.springFrequency &&
+		springDamping == other.springDamping;
 }
 
 void to_json(nlohmann::ordered_json& j, const JointSettings& joint)
@@ -206,9 +229,9 @@ void to_json(nlohmann::ordered_json& j, const JointSettings& joint)
 
 void from_json(const nlohmann::ordered_json& j, JointSettings& joint)
 {
-	auto next = Defaults(j.at("shape").get<std::string>());
+	JointSettings next = Defaults(j.at("shape").get<std::string>());
 	j.at("instanceId").get_to(next.instanceId);
-	auto values = j;
+	nlohmann::ordered_json values = j;
 	values.erase("shape");
 	values.erase("instanceId");
 	next.Update(values);
@@ -225,26 +248,33 @@ bool ComponentJoints::IsShape(const std::string& name)
 	return std::ranges::find(shapes, name) != std::end(shapes);
 }
 
-JointSettings ComponentJoints::Initial(const std::string& shape) { return Defaults(shape); }
+JointSettings ComponentJoints::Initial(const std::string& shape)
+{
+	return Defaults(shape);
+}
 
 JointSettings& ComponentJoints::Add(GameObject* object, const std::string& shape)
 {
-	auto joint = Defaults(shape);
+	JointSettings joint = Defaults(shape);
 	joint.instanceId = LS_UUID::Generate();
-	if (!object->GetComponent(TRANSFORM)) object->CreateComponent(TRANSFORM);
-	if (!object->GetComponent(RIGIDBODY)) object->CreateComponent(RIGIDBODY);
-	auto* group = object->GetComponent<ComponentJoints>(JOINTS);
-	if (!group) group = static_cast<ComponentJoints*>(object->CreateComponent(JOINTS));
+	if (!object->GetComponent(TRANSFORM))
+		object->CreateComponent(TRANSFORM);
+	if (!object->GetComponent(RIGIDBODY))
+		object->CreateComponent(RIGIDBODY);
+	ComponentJoints* group = object->GetComponent<ComponentJoints>(JOINTS);
+	if (!group)
+		group = static_cast<ComponentJoints*>(object->CreateComponent(JOINTS));
 	return group->entries.emplace_back(joint);
 }
 
 void ComponentJoints::UpdateGUI()
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
-	if (!owner->GetComponent(RIGIDBODY)) ImGui::TextWrapped("Add a Rigidbody. Joints only work between bodies.");
-	for (auto it = entries.begin(); it != entries.end();)
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
+	if (!owner->GetComponent(RIGIDBODY))
+		ImGui::TextWrapped("Add a Rigidbody. Joints only work between bodies.");
+	for (std::vector<JointSettings>::iterator it = entries.begin(); it != entries.end();)
 	{
-		auto& joint = *it;
+		JointSettings& joint = *it;
 		ImGui::PushID(joint.instanceId.c_str());
 		ImGui::SeparatorText(joint.shape.c_str());
 		ImGui::Checkbox("Enabled", &joint.enabled);
@@ -252,20 +282,26 @@ void ComponentJoints::UpdateGUI()
 		ImGui::Checkbox("Collide with connected", &joint.collideConnected);
 		DrawTarget(owner, joint);
 		ImGui::DragNumbers("Anchor", &joint.anchor.x, 3, 0.01f);
-		if (joint.shape == "DistanceJoint") ImGui::DragNumbers("Connected anchor", &joint.connectedAnchor.x, 3, 0.01f);
+		if (joint.shape == "DistanceJoint")
+			ImGui::DragNumbers("Connected anchor", &joint.connectedAnchor.x, 3, 0.01f);
 		if (joint.HasAxis())
 		{
-			const auto previous = joint.axis;
+			const float3 previous = joint.axis;
 			ImGui::DragNumbers("Axis", &joint.axis.x, 3, 0.01f);
-			if (joint.axis.LengthSq() < 1e-6f) joint.axis = previous;
+			if (joint.axis.LengthSq() < 1e-6f)
+				joint.axis = previous;
 		}
-		if (joint.HasLimits()) DrawLimits(joint);
-		if (joint.HasMotor()) DrawMotor(joint);
+		if (joint.HasLimits())
+			DrawLimits(joint);
+		if (joint.HasMotor())
+			DrawMotor(joint);
 		ImGui::DragFloat("Break force", &joint.breakForce, 1, 0, FLT_MAX, joint.breakForce > 0 ? "%.0f N" : "Never breaks", clamp);
 		bool remove = ImGui::SmallButton("Remove joint");
 		ImGui::PopID();
-		if (remove) it = entries.erase(it);
-		else ++it;
+		if (remove)
+			it = entries.erase(it);
+		else
+			++it;
 	}
 }
 
@@ -281,3 +317,18 @@ void ComponentJoints::LoadUnique(nlohmann::JsonData data)
 	data.data.at("Entries").get_to(entries);
 }
 #pragma endregion
+
+bool JointSettings::HasAxis() const
+{
+	return shape == "HingeJoint" || shape == "SliderJoint" || shape == "BallJoint";
+}
+
+bool JointSettings::HasLimits() const
+{
+	return HasAxis() || shape == "DistanceJoint";
+}
+
+bool JointSettings::HasMotor() const
+{
+	return shape == "HingeJoint" || shape == "SliderJoint";
+}

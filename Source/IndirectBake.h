@@ -40,7 +40,7 @@ namespace IndirectBake
 		float2 uv[3];
 		float2 emissionUV[3];
 		float2 metallicUV[3];
-		float4 color[3] = {float4(1,1,1,1), float4(1,1,1,1), float4(1,1,1,1)};
+		float4 color[3] = {float4(1, 1, 1, 1), float4(1, 1, 1, 1), float4(1, 1, 1, 1)};
 	};
 
 	struct Mesh

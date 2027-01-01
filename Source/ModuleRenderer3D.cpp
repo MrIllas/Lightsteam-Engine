@@ -8,7 +8,6 @@
 #include "ModuleCamera3D.h"
 
 #include "Graphics.h"
-#include "FrameBuffer.h"
 #include "GameConfig.h"
 #include "PlayerAPI.h"
 #include "imgui.h"
@@ -33,7 +32,8 @@ GraphicsPipeline ProjectGraphicsPipeline()
 
 RenderProperties* RenderProperties::Instance()
 {
-	if (rProps == nullptr) rProps = new RenderProperties();
+	if (rProps == nullptr)
+		rProps = new RenderProperties();
 
 	return rProps;
 }
@@ -95,7 +95,7 @@ static void DrawPlayerGizmos(Application& app, Camera& camera)
 	ImGui_ImplVulkan_NewFrame();
 	if (app.Offscreen())
 	{
-		auto& io = ImGui::GetIO();
+		ImGuiIO& io = ImGui::GetIO();
 		int width, height;
 		PlayerAPI::ScreenSize(app, width, height);
 		io.DisplaySize = {float(width), float(height)};
@@ -104,20 +104,23 @@ static void DrawPlayerGizmos(Application& app, Camera& camera)
 		float x, y;
 		PlayerAPI::UIPointer(app, x, y);
 		io.AddMousePosEvent(x, y);
-		auto state = app.input->GetMouseButton(SDL_BUTTON_LEFT);
+		KEY_STATE state = app.input->GetMouseButton(SDL_BUTTON_LEFT);
 		io.AddMouseButtonEvent(0, state == KEY_DOWN || state == KEY_REPEAT);
 	}
-	else ImGui_ImplSDL3_NewFrame();
+	else
+		ImGui_ImplSDL3_NewFrame();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
-	auto size = ImGui::GetIO().DisplaySize;
+	ImVec2 size = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos({0, 0});
 	ImGui::SetNextWindowSize(size);
-	ImGui::Begin("##Game", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+	ImGui::Begin("##Game", nullptr,
+		ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+			ImGuiWindowFlags_NoNav);
 	// Cover the whole Game target, including pixels inside ImGui's window border.
 	ImGui::PushClipRect({0, 0}, size, false);
-	auto image = camera.renderer->GetFrameBufffer()->GetTextureBuffer();
+	uint64_t image = camera.renderer->GetUiTexture();
 	ImGui::GetWindowDrawList()->AddImage((ImTextureID)image, {0, 0}, size, {0, 1}, {1, 0});
 	if (size.x > 0 && size.y > 0)
 	{
@@ -133,13 +136,15 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
 	if (app->game || app->Offscreen())
 	{
 		int w = 0, h = 0;
-		if (app->game) SDL_GetWindowSizeInPixels(nativeWindowProps->window, &w, &h);
+		if (app->game)
+			SDL_GetWindowSizeInPixels(nativeWindowProps->window, &w, &h);
 		else
 		{
 			w = int(offscreenSize.x);
 			h = int(offscreenSize.y);
 		}
-		if (w < 1 || h < 1) PlayerAPI::ScreenSize(*app, w, h);
+		if (w < 1 || h < 1)
+			PlayerAPI::ScreenSize(*app, w, h);
 		if (!cProps->Bind(app->scene->generation, {float(w), float(h)}))
 		{
 			cProps->gameView.ResizeTarget({float(w), float(h)});
@@ -157,8 +162,9 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
 
 void GameCameras::Collect(GameObject* node, CameraProperties* bound)
 {
-	if (!node || !node->active) return;
-	auto* c = node->GetComponent<ComponentCamera>(CAMERA);
+	if (!node || !node->active)
+		return;
+	ComponentCamera* c = node->GetComponent<ComponentCamera>(CAMERA);
 	if (c && c->ActiveInScene())
 	{
 		c->SyncTransform();
@@ -173,22 +179,25 @@ void GameCameras::Collect(GameObject* node, CameraProperties* bound)
 		}
 		else if (c->camera.options.mode == CameraOptions::Mode::Always)
 		{
-			if (!primary) primary = &c->camera;
+			if (!primary)
+				primary = &c->camera;
 			screen.push_back(&c->camera);
 		}
 	}
-	for (auto* child : node->children) Collect(child, bound);
+	for (GameObject* child : node->children)
+		Collect(child, bound);
 }
 
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
 	scene.Clear();
-	auto* props = SceneProperties::Instance();
-	if (frame.Recording()) Renderer::Collect(props->root, scene, props->hidden);
+	SceneProperties* props = SceneProperties::Instance();
+	if (frame.Recording())
+		Renderer::Collect(props->root, scene, props->hidden);
 	if (frame.Recording())
 	{
-		auto* screenRenderer = cProps->gameView.renderer;
-		auto size = screenRenderer ? screenRenderer->size : float2(1920, 1080);
+		Renderer* screenRenderer = cProps->gameView.renderer;
+		float2 size = screenRenderer ? screenRenderer->size : float2(1920, 1080);
 		app->ui->Frame(props->root, int(size.x), int(size.y), cProps->gameView);
 	}
 	if (app->editor)
@@ -203,31 +212,35 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 		RenderTrace::Scope timing{"game"};
 		GameCameras cameras;
 		const bool valid = cProps->Bound(app->scene->generation);
-		for (auto* c : cProps->gameCameras) c->camera.stats.rendered = false;
+		for (ComponentCamera* c : cProps->gameCameras)
+			c->camera.stats.rendered = false;
 		cameras.Collect(props->root, cProps);
 		Renderer::RenderFeeds(cameras.feeds, scene, Graphics::FrameCount() + 1, app->ui);
-		if (auto* renderer = cProps->gameView.renderer)
+		if (Renderer* renderer = cProps->gameView.renderer)
 		{
-			target = renderer->GetFrameBufffer()->GetTexture();
+			target = renderer->GetTexture();
 			const int width = int(renderer->size.x), height = int(renderer->size.y);
 			Graphics::BeginTarget(target);
 			Renderer::DrawStack(cameras.screen, width, height, scene);
 			if (valid)
 			{
-				auto& main = cProps->gameView;
+				Camera& main = cProps->gameView;
 				Camera presented;
-				auto area = main.Presented(presented, width, height);
+				CameraRect area = main.Presented(presented, width, height);
 				Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
 				Graphics::SetView(Renderer::DescribeView(presented, {float(area.width), float(area.height)}, scene));
 				Gizmos::Render(true);
-				for (auto* c : cProps->gameCameras)
-					if (c->token == cProps->boundToken) c->camera.stats = main.stats;
+				for (ComponentCamera* c : cProps->gameCameras)
+					if (c->token == cProps->boundToken)
+						c->camera.stats = main.stats;
 			}
-			else Gizmos::Detail::ClearGeometry(true);
+			else
+				Gizmos::Detail::ClearGeometry(true);
 			app->ui->Draw(width, height, cProps->gameView);
 			Graphics::EndTarget();
 		}
-		else Gizmos::Detail::ClearGeometry(true);
+		else
+			Gizmos::Detail::ClearGeometry(true);
 	}
 	if (!frame.Recording())
 	{
@@ -236,9 +249,11 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 	}
 	scene.Clear();
 	const bool compose = app->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::HasGameGizmos());
-	if (frame.Recording()) LiveReflections::RetireInactive();
+	if (frame.Recording())
+		LiveReflections::RetireInactive();
 	Graphics::Present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
-	if (afterPresent) afterPresent();
+	if (afterPresent)
+		afterPresent();
 	return UPDATE_CONTINUE;
 }
 

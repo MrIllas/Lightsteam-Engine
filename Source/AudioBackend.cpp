@@ -13,7 +13,8 @@ namespace
 {
 	ma_result OpenFile(ma_vfs*, const char* path, ma_uint32 mode, ma_vfs_file* handle)
 	{
-		if (mode != MA_OPEN_MODE_READ) return MA_ACCESS_DENIED;
+		if (mode != MA_OPEN_MODE_READ)
+			return MA_ACCESS_DENIED;
 		*handle = PHYSFS_openRead(path);
 		return *handle ? MA_SUCCESS : MA_DOES_NOT_EXIST;
 	}
@@ -25,19 +26,24 @@ namespace
 
 	ma_result ReadFileData(ma_vfs*, ma_vfs_file handle, void* output, size_t size, size_t* read)
 	{
-		auto count = PHYSFS_readBytes(static_cast<PHYSFS_File*>(handle), output, size);
-		if (read) *read = count > 0 ? size_t(count) : 0;
-		if (count < 0) return MA_IO_ERROR;
+		int64_t count = PHYSFS_readBytes(static_cast<PHYSFS_File*>(handle), output, size);
+		if (read)
+			*read = count > 0 ? size_t(count) : 0;
+		if (count < 0)
+			return MA_IO_ERROR;
 		return count || !size ? MA_SUCCESS : MA_AT_END;
 	}
 
 	ma_result SeekFile(ma_vfs*, ma_vfs_file handle, ma_int64 offset, ma_seek_origin origin)
 	{
-		auto file = static_cast<PHYSFS_File*>(handle);
+		PHYSFS_File* file = static_cast<PHYSFS_File*>(handle);
 		ma_int64 start = 0;
-		if (origin == ma_seek_origin_current) start = PHYSFS_tell(file);
-		if (origin == ma_seek_origin_end) start = PHYSFS_fileLength(file);
-		if (start < 0 || offset < -start || offset > INT64_MAX - start) return MA_BAD_SEEK;
+		if (origin == ma_seek_origin_current)
+			start = PHYSFS_tell(file);
+		if (origin == ma_seek_origin_end)
+			start = PHYSFS_fileLength(file);
+		if (start < 0 || offset < -start || offset > INT64_MAX - start)
+			return MA_BAD_SEEK;
 		return PHYSFS_seek(file, start + offset) ? MA_SUCCESS : MA_BAD_SEEK;
 	}
 
@@ -49,8 +55,9 @@ namespace
 
 	ma_result FileInfo(ma_vfs*, ma_vfs_file handle, ma_file_info* info)
 	{
-		auto length = PHYSFS_fileLength(static_cast<PHYSFS_File*>(handle));
-		if (length < 0) return MA_IO_ERROR;
+		int64_t length = PHYSFS_fileLength(static_cast<PHYSFS_File*>(handle));
+		if (length < 0)
+			return MA_IO_ERROR;
 		info->sizeInBytes = length;
 		return MA_SUCCESS;
 	}
@@ -82,15 +89,18 @@ namespace
 
 	void DeviceRead(ma_device* device, void* output, const void*, ma_uint32 frames)
 	{
-		auto& backend = *static_cast<Backend*>(device->pUserData);
-		auto samples = static_cast<float*>(output);
-		if (backend.paused.load()) return;
-		auto start = std::chrono::steady_clock::now();
+		Audio::Backend& backend = *static_cast<Backend*>(device->pUserData);
+		float* samples = static_cast<float*>(output);
+		if (backend.paused.load())
+			return;
+		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 		backend.Render(samples, frames);
-		if (backend.silent.load()) std::fill_n(samples, 2 * frames, 0.f);
+		if (backend.silent.load())
+			std::fill_n(samples, 2 * frames, 0.f);
 		float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 		backend.milliseconds.store(ms);
-		if (ms * backend.rate > 1000.f * frames) ++backend.overruns;
+		if (ms * backend.rate > 1000.f * frames)
+			++backend.overruns;
 	}
 
 	void DeviceEvent(const ma_device_notification* event)
@@ -105,14 +115,16 @@ ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 	BackgroundJobManager::ThrowIfCancelled();
 	ClipInfo info;
 	ma_decoder decoder{};
-	auto config = ma_decoder_config_init(ma_format_f32, 0, 0);
-	if (ma_decoder_init_vfs(NativeFiles(), path.c_str(), &config, &decoder) != MA_SUCCESS) return info;
+	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+	if (ma_decoder_init_vfs(NativeFiles(), path.c_str(), &config, &decoder) != MA_SUCCESS)
+		return info;
 	const std::unique_ptr<ma_decoder, decltype(&ma_decoder_uninit)> cleanup(&decoder, ma_decoder_uninit);
 	ma_uint64 length = 0;
 	ma_decoder_get_length_in_pcm_frames(&decoder, &length);
 	info.rate = decoder.outputSampleRate;
 	info.channels = decoder.outputChannels;
-	if (info.rate > 0) info.seconds = double(length) / info.rate;
+	if (info.rate > 0)
+		info.seconds = double(length) / info.rate;
 	if (length && buckets && info.channels > 0)
 	{
 		info.peaks.resize(buckets);
@@ -122,10 +134,11 @@ ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 		{
 			BackgroundJobManager::ThrowIfCancelled();
 			ma_decoder_read_pcm_frames(&decoder, samples.data(), 4096, &count);
-			if (!count) break;
+			if (!count)
+				break;
 			for (ma_uint64 i = 0; i < count; ++i)
 			{
-				auto& peak = info.peaks[std::min<size_t>(buckets - 1, (cursor + i) * buckets / length)];
+				float& peak = info.peaks[std::min<size_t>(buckets - 1, (cursor + i) * buckets / length)];
 				for (int c = 0; c < info.channels; ++c)
 					peak = std::max(peak, std::abs(samples[i * info.channels + c]));
 			}
@@ -138,25 +151,32 @@ ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 
 Playback::~Playback()
 {
-	if (loaded) ma_sound_uninit(&sound);
+	if (loaded)
+		ma_sound_uninit(&sound);
 }
 
-bool Playback::Open(ma_engine& engine, const std::string& file, const Json& options, const Json& effects, bool stream, bool async, double cursor)
+bool Playback::Open(
+	ma_engine& engine, const std::string& file, const Json& options, const Json& effects, bool stream, bool async, double cursor)
 {
-	if (!rack.Open(engine, effects, options.value("mono", false))) return false;
-	auto cfg = ma_sound_config_init_2(&engine);
+	if (!rack.Open(engine, effects, options.value("mono", false)))
+		return false;
+	ma_sound_config cfg = ma_sound_config_init_2(&engine);
 	cfg.pFilePath = file.c_str();
 	cfg.pInitialAttachment = &rack.base;
 	cfg.flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
-	if (stream) cfg.flags |= MA_SOUND_FLAG_STREAM;
-	else if (options.value("load", "") != "Compressed in Memory") cfg.flags |= MA_SOUND_FLAG_DECODE;
-	if (async) cfg.flags |= MA_SOUND_FLAG_ASYNC;
+	if (stream)
+		cfg.flags |= MA_SOUND_FLAG_STREAM;
+	else if (options.value("load", "") != "Compressed in Memory")
+		cfg.flags |= MA_SOUND_FLAG_DECODE;
+	if (async)
+		cfg.flags |= MA_SOUND_FLAG_ASYNC;
 	unsigned rate = ma_engine_get_sample_rate(&engine);
 	cfg.initialSeekPointInPCMFrames = ma_uint64(std::clamp(cursor, 0., 864000.) * rate);
 	double begin = std::clamp(options.value("loopStart", 0.), 0., 864000.);
 	double end = std::clamp(options.value("loopEnd", 0.), 0., 864000.);
 	double duration = options.value("seconds", 0.);
-	if (begin > 0 && end == 0) end = duration;
+	if (begin > 0 && end == 0)
+		end = duration;
 	if (end > begin && (duration <= 0 || end <= duration))
 	{
 		cfg.loopPointBegInPCMFrames = ma_uint64(begin * rate);
@@ -169,14 +189,15 @@ bool Playback::Open(ma_engine& engine, const std::string& file, const Json& opti
 Backend::~Backend()
 {
 	Disconnect();
-	if (initialized) ma_engine_uninit(&engine);
+	if (initialized)
+		ma_engine_uninit(&engine);
 }
 
 bool Backend::Open(const Json& config, bool packed)
 {
 	rate = std::clamp(config.value("rate", 48000), 8000, 192000);
 	buffer = std::clamp(config.value("buffer", 512), 64, 4096);
-	auto cfg = ma_engine_config_init();
+	ma_engine_config cfg = ma_engine_config_init();
 	cfg.noDevice = true;
 	cfg.sampleRate = rate;
 	cfg.channels = 2;
@@ -189,7 +210,7 @@ bool Backend::Open(const Json& config, bool packed)
 bool Backend::Connect()
 {
 	Disconnect();
-	auto cfg = ma_device_config_init(ma_device_type_playback);
+	ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
 	cfg.playback.channels = 2;
 	cfg.playback.format = ma_format_f32;
 	cfg.sampleRate = rate;
@@ -198,7 +219,8 @@ bool Backend::Connect()
 	cfg.notificationCallback = DeviceEvent;
 	cfg.pUserData = this;
 	lost.store(false);
-	if (ma_device_init(nullptr, &cfg, &device) != MA_SUCCESS) return false;
+	if (ma_device_init(nullptr, &cfg, &device) != MA_SUCCESS)
+		return false;
 	if (device.playback.name[0] && device.pContext->backend != ma_backend_null && ma_device_start(&device) == MA_SUCCESS)
 	{
 		connected = true;
@@ -210,7 +232,8 @@ bool Backend::Connect()
 
 void Backend::Disconnect()
 {
-	if (connected) ma_device_uninit(&device);
+	if (connected)
+		ma_device_uninit(&device);
 	connected = false;
 }
 
@@ -218,7 +241,8 @@ void Backend::Render(float* samples, unsigned frames)
 {
 	ma_uint64 read = 0;
 	ma_engine_read_pcm_frames(&engine, samples, frames, &read);
-	if (read < frames) std::fill(samples + read * 2, samples + frames * 2, 0.f);
+	if (read < frames)
+		std::fill(samples + read * 2, samples + frames * 2, 0.f);
 }
 
 void Backend::Advance(double seconds)
@@ -227,7 +251,7 @@ void Backend::Advance(double seconds)
 	fraction += std::clamp(seconds, 0., 1.) * rate;
 	while (fraction >= 1)
 	{
-		auto frames = std::min(1024u, unsigned(fraction));
+		unsigned int frames = std::min(1024u, unsigned(fraction));
 		Render(samples, frames);
 		fraction -= frames;
 	}

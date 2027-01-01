@@ -21,10 +21,15 @@ public:
 		const std::vector<size_t>& visible, bool depth, Graphics::Handle vectors) const = 0;
 
 	// Additional lighting can reuse the Forward+ visibility prepass. A surface capture also records normals and roughness.
-	enum class LightingInput { None, Depth, Surface };
+	enum class LightingInput
+	{
+		None,
+		Depth,
+		Surface
+	};
 	virtual LightingInput LightingFor(const Camera& camera) const;
-	virtual void PrepareLighting(Camera& camera, const RenderScene& scene, Graphics::ViewData& view,
-		Graphics::SceneInputs& inputs, Graphics::Handle depth) const;
+	virtual void PrepareLighting(
+		Camera& camera, const RenderScene& scene, Graphics::ViewData& view, Graphics::SceneInputs& inputs, Graphics::Handle depth) const;
 
 	// The steps below keep the full-resolution view and the shared scene unless a pipeline overrides them.
 
@@ -34,13 +39,13 @@ public:
 	virtual bool PrepareScene(const Camera& camera, const CameraMapping& view, const RenderScene& scene, RenderScene& adjusted) const;
 	// Adds the meshes that this view samples outside its lens.
 	virtual void AddSources(const Camera& raster, const RenderScene& scene, std::vector<size_t>& visible) const;
-	virtual void DescribeView(Graphics::ViewData& data, const Camera& camera, const RenderScene& scene,
-		const float4x4& viewProjection, float2 size) const;
+	virtual void DescribeView(
+		Graphics::ViewData& data, const Camera& camera, const RenderScene& scene, const float4x4& viewProjection, float2 size) const;
 	// Ink needs a mask to keep lines off the edges of these holes.
 	virtual bool CutsHoles(const CameraOptions& options) const;
 	// Effects that depend on the finished view. Lens is false when overlays of other cameras are part of the image.
-	virtual void PreparePost(const Camera& camera, const CameraMapping& view, float frameSeconds, bool lens,
-		PostSettings& post, Graphics::CameraFinish& finish) const;
+	virtual void PreparePost(const Camera& camera, const CameraMapping& view, float frameSeconds, bool lens, PostSettings& post,
+		Graphics::CameraFinish& finish) const;
 
 	// Where a view shows something drawn outside the mesh list. Neither changes the simulation.
 

@@ -1,5 +1,5 @@
 #pragma once
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 #include <utility>
 #include <vector>
@@ -22,7 +22,7 @@ public:
 	// Clears references before a window is removed from the panel list.
 	void Forget(Window& closed);
 
-	const Window* Maximized() const { return panel; }
+	const Window* Maximized() const;
 
 private:
 	bool Maximize(Window& target);

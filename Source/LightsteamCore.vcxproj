@@ -29,6 +29,12 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="EditorLogo.h" />
+    <ClInclude Include="NativeWindow\WindowPlacement.h" />
+    <ClInclude Include="ScriptAPI.h" />
+    <ClInclude Include="SkinningGPU.h" />
+    <ClInclude Include="SkinningSpirv.h" />
+    <ClInclude Include="EmberPaths.h" />
     <ClInclude Include="Gizmos\Gizmos.h" />
     <ClCompile Include="Gizmos\Gizmos.cpp" />
     <ClCompile Include="Gizmos\GizmosRenderer.cpp" />
@@ -79,17 +85,16 @@
     <ClCompile Include="PhysicsCasts.cpp" />
     <ClInclude Include="PhysicsCasts.h" />
     <ClInclude Include="PhysicsBody.h" />
-    <ClCompile Include="JoltUtilities.cpp" />
-    <ClInclude Include="JoltUtilities.h" />
+    <ClCompile Include="Tools\JoltUtilities.cpp" />
+    <ClInclude Include="Tools\JoltUtilities.h" />
     <ClCompile Include="Prefabs.cpp" />
     <ClCompile Include="RenderTarget.cpp" />
     <ClCompile Include="RenderTrace.cpp" />
-    <ClCompile Include="Timer.cpp" />
     <ClCompile Include="LSUUID.cpp" />
-    <ClCompile Include="JsonUtils.cpp" />
+    <ClCompile Include="Tools\NlohmannUtilities.cpp" />
     <ClCompile Include="ProjectFolder.cpp" />
     <ClCompile Include="NumberField.cpp" />
-    <ClCompile Include="ImGuiUtilities.cpp" />
+    <ClCompile Include="Tools\ImGuiUtilities.cpp" />
     <ClCompile Include="EditorLogo.cpp" />
     <ClCompile Include="NativeWindow\WindowPlacement.cpp" />
     <ClCompile Include="EmberPaths.cpp" />
@@ -104,7 +109,7 @@
     <ClCompile Include="MeshProject.cpp" />
     <ClInclude Include="SceneFormat.h" />
     <ClCompile Include="SceneFormat.cpp" />
-    <ClCompile Include="ImGuiVulkanUtilities.cpp" />
+    <ClCompile Include="Tools\ImGuiVulkanUtilities.cpp" />
     <ClInclude Include="Presentation.h" />
     <ClInclude Include="Graphics.h" />
     <ClInclude Include="RenderTrace.h" />
@@ -253,7 +258,6 @@
     <ClCompile Include="External\MathGeoLib\include\Math\TransformOps.cpp" />
     <ClCompile Include="External\MathGeoLib\include\Time\Clock.cpp" />
     <ClCompile Include="External\PugiXml\src\pugixml.cpp" />
-    <ClCompile Include="FrameBuffer.cpp" />
     <ClInclude Include="Globals.h" />
     <ClCompile Include="Loggs.cpp" />
     <ClCompile Include="MeshRenderer.cpp" />
@@ -356,7 +360,7 @@
     <ClInclude Include="External\Nlohmann\thirdparty\hedley\hedley_undef.hpp" />
     <ClInclude Include="GameObject.h" />
     <ClInclude Include="GameTime.h" />
-    <ClInclude Include="JsonUtils.h" />
+    <ClInclude Include="Tools\NlohmannUtilities.h" />
     <ClInclude Include="ProjectFolder.h" />
     <ClInclude Include="ProjectManager.h" />
     <ClInclude Include="LSUUID.h" />
@@ -436,10 +440,8 @@
     <ClInclude Include="External\MathGeoLib\include\Time\Clock.h" />
     <ClInclude Include="External\PugiXml\src\pugiconfig.hpp" />
     <ClInclude Include="External\PugiXml\src\pugixml.hpp" />
-    <ClInclude Include="FrameBuffer.h" />
     <ClInclude Include="NumberField.h" />
-    <ClInclude Include="ImGuiUtilities.h" />
-    <ClInclude Include="List.h" />
+    <ClInclude Include="Tools\ImGuiUtilities.h" />
     <ClInclude Include="MemLeaks.h" />
     <ClInclude Include="MeshRenderer.h" />
     <ClInclude Include="Module.h" />
@@ -451,7 +453,6 @@
     <ClInclude Include="ModuleScene.h" />
     <ClInclude Include="NativeWindow\ModuleNativeWindow.h" />
     <ClInclude Include="NativeWindow\NativeWindowProperties.h" />
-    <ClInclude Include="Point.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ResourceAnimation.h" />
@@ -465,7 +466,6 @@
     <ClInclude Include="Shader.h" />
     <ClInclude Include="ShaderManager.h" />
     <ClInclude Include="TextureImporter.h" />
-    <ClInclude Include="Timer.hpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="External\MathGeoLib\include\Geometry\KDTree.inl" />

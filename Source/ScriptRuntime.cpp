@@ -1,4 +1,5 @@
 #include "ModuleAudio.h"
+#include "Tools/NlohmannUtilities.h"
 #include "ModuleUI.h"
 #include "Application.h"
 #include "ScriptRuntime.h"
@@ -62,7 +63,7 @@ namespace Scripts
 		template<class Fn> void Visit(GameObject* o, const Fn& fn)
 		{
 			fn(o);
-			for (auto child : o->children)
+			for (GameObject* child : o->children)
 			{
 				Visit(child, fn);
 			}
@@ -103,9 +104,10 @@ namespace Scripts
 		{
 			Visit(tree, [](GameObject* node)
 			{
-				auto it = handles.find(node->uuid);
-				if (it == handles.end()) return;
-				auto index = uint32_t(it->second);
+				std::unordered_map<std::string, uint64_t>::iterator it = handles.find(node->uuid);
+				if (it == handles.end())
+					return;
+				uint32_t index = uint32_t(it->second);
 				slots[index].object = nullptr;
 				freeSlots.push_back(index);
 				handles.erase(it);
@@ -114,15 +116,17 @@ namespace Scripts
 
 		GameObject* ObjectFor(uint64_t handle)
 		{
-			auto index = uint32_t(handle);
-			if (index >= slots.size() || slots[index].generation != uint32_t(handle >> 32)) return nullptr;
+			uint32_t index = uint32_t(handle);
+			if (index >= slots.size() || slots[index].generation != uint32_t(handle >> 32))
+				return nullptr;
 			return slots[index].object;
 		}
 
 		GameObject* Resolve(const std::string& id)
 		{
-			if (editFields) return Find(Root(), id);
-			auto it = handles.find(id);
+			if (editFields)
+				return Find(Root(), id);
+			std::unordered_map<std::string, uint64_t>::iterator it = handles.find(id);
 			return it == handles.end() ? nullptr : ObjectFor(it->second);
 		}
 
@@ -135,12 +139,15 @@ namespace Scripts
 
 		bool Eligible(GameObject* node)
 		{
-			if (!node) return false;
-			auto script = node->GetComponent(SCRIPT);
-			if (!script || !script->active) return false;
+			if (!node)
+				return false;
+			Component* script = node->GetComponent(SCRIPT);
+			if (!script || !script->active)
+				return false;
 			for (; node; node = node->parent)
 			{
-				if (!node->active) return false;
+				if (!node->active)
+					return false;
 			}
 			return true;
 		}
@@ -156,7 +163,8 @@ namespace Scripts
 			created.clear();
 			destroyed.clear();
 			parents.clear();
-			if (gameGizmos) Gizmos::ClearGame();
+			if (gameGizmos)
+				Gizmos::ClearGame();
 			gameGizmos = nextGameGizmos = consumedLeft = false;
 			pausedDrawings.clear();
 		}
@@ -165,25 +173,32 @@ namespace Scripts
 		{
 			firstByName.clear();
 			Physics::Invalidate();
-			for (auto& item : created)
+			for (std::unique_ptr<GameObject>& item : created)
 			{
 				Root()->AddChildren(item.release());
 			}
 			created.clear();
-			for (auto& [id, p] : parents)
+			for (std::pair<std::string, std::string>& idEntry : parents)
 			{
-				auto object = Resolve(id);
-				auto parent = p.empty() ? Root() : Resolve(p);
-				if (object && parent && object != Root()) object->SetParent(parent);
+				std::string& id = idEntry.first;
+				std::string& p = idEntry.second;
+				GameObject* object = Resolve(id);
+				GameObject* parent = p.empty() ? Root() : Resolve(p);
+				if (object && parent && object != Root())
+					object->SetParent(parent);
 			}
 			parents.clear();
-			auto queue = std::exchange(destroyed, {});
-			for (auto& id : queue)
+			std::vector<std::string> queue = std::exchange(destroyed, {});
+			for (std::string& id : queue)
 			{
-				auto object = Resolve(id);
-				if (!object || object == Root()) continue;
+				GameObject* object = Resolve(id);
+				if (!object || object == Root())
+					continue;
 				Json ids = Json::array();
-				Visit(object, [&](auto o) { ids.push_back(o->uuid); });
+				Visit(object, [&](GameObject* o)
+				{
+					ids.push_back(o->uuid);
+				});
 				Invoke({{"op", "remove"}, {"ids", ids}});
 				Physics::Invalidate();
 				firstByName.clear();
@@ -207,9 +222,9 @@ namespace Scripts
 			bool set = !value.is_null();
 			if (op == "localToWorld")
 			{
-				auto m = t.GetWorldMatrix().Transposed();
+				float4x4 m = t.GetWorldMatrix().Transposed();
 				Json data = Json::array();
-				for (auto& row : m.v)
+				for (float (&row)[4] : m.v)
 				{
 					for (float v : row)
 					{
@@ -220,27 +235,30 @@ namespace Scripts
 			}
 			if (op == "scale" || op == "position" || op == "euler")
 			{
-				auto& v = op == "scale" ? t.localScale : op == "position" ? t.position
-																		  : t.rotation;
-				if (set) v = Vector(value);
+				float3& v = op == "scale" ? t.localScale : op == "position" ? t.position : t.rotation;
+				if (set)
+					v = Vector(value);
 				return Vector(v);
 			}
-			auto parent = t.owner->parent ? t.owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+			ComponentTransform* parent = t.owner->parent ? t.owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 			if (op == "world")
 			{
-				auto m = parent ? parent->GetWorldMatrix().Transposed() : float4x4::identity;
+				float4x4 m = parent ? parent->GetWorldMatrix().Transposed() : float4x4::identity;
 				if (set)
 				{
-					if (fabsf(m.Determinant3()) < 1e-8f) throw std::runtime_error("Singular parent transform");
+					if (fabsf(m.Determinant3()) < 1e-8f)
+						throw std::runtime_error("Singular parent transform");
 					t.position = m.Inverted().TransformPos(Vector(value));
 				}
 				return Vector(m.TransformPos(t.position));
 			}
-			if (op != "orientation" && op != "rotation") throw std::runtime_error("Invalid transform operation");
+			if (op != "orientation" && op != "rotation")
+				throw std::runtime_error("Invalid transform operation");
 			Quat basis = Quat::identity;
 			if (op == "orientation")
 			{
-				for (auto p = parent; p; p = p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
+				for (ComponentTransform* p = parent; p;
+					p = p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
 				{
 					basis = p->GetRotationAsQuat() * basis;
 				}
@@ -248,35 +266,47 @@ namespace Scripts
 			if (set)
 			{
 				Quat q(value.at("X"), value.at("Y"), value.at("Z"), value.at("W"));
-				if (q.LengthSq() < 1e-10f) throw std::runtime_error("Zero quaternion");
+				if (q.LengthSq() < 1e-10f)
+					throw std::runtime_error("Zero quaternion");
 				t.rotation = MathGeoLibUtilities::ToEulerDegrees(basis.Inverted() * q.Normalized());
 			}
-			auto q = basis * t.GetRotationAsQuat();
+			Quat q = basis * t.GetRotationAsQuat();
 			return {{"X", q.x}, {"Y", q.y}, {"Z", q.z}, {"W", q.w}};
 		}
 
 		Json Process(const Json& r)
 		{
-			if (!app || thread != std::this_thread::get_id()) throw std::runtime_error("Engine thread required");
-			auto op = r.at("op").get<std::string>(), id = r.at("id").get<std::string>(), key = r.at("key").get<std::string>();
-			auto& value = r.at("value");
+			if (!app || thread != std::this_thread::get_id())
+				throw std::runtime_error("Engine thread required");
+			std::string op = r.at("op").get<std::string>(), id = r.at("id").get<std::string>(), key = r.at("key").get<std::string>();
+			const nlohmann::ordered_json& value = r.at("value");
 			bool set = !value.is_null();
-			if (set && (op == "enabled" || op == "mesh" || op == "active" || op == "addComponent" || op == "removeComponent" || PhysicsCommands::Changes(op))) Physics::Invalidate();
+			if (set &&
+				(op == "enabled" || op == "mesh" || op == "active" || op == "addComponent" || op == "removeComponent" ||
+					PhysicsCommands::Changes(op)))
+				Physics::Invalidate();
 			if (op == "log" || op == "fault")
 			{
-				auto text = op == "log" ? value.get<std::string>() : id + " / " + key + " / " + value.at("phase").get<std::string>() + " " + value.at("message").get<std::string>();
-				auto level = LOG_TYPE::ENGINE;
-				if (op == "fault" || key == "error") level = LOG_TYPE::ERRO;
-				else if (key == "warning") level = LOG_TYPE::ATTENTION;
-				else if (key == "success") level = LOG_TYPE::SUCCESS;
-				else if (key == "print") level = LOG_TYPE::NONE;
-				if (level == LOG_TYPE::ERRO) ++errorCount;
+				std::string text = op == "log"
+					? value.get<std::string>()
+					: id + " / " + key + " / " + value.at("phase").get<std::string>() + " " + value.at("message").get<std::string>();
+				LOG_TYPE level = LOG_TYPE::ENGINE;
+				if (op == "fault" || key == "error")
+					level = LOG_TYPE::ERRO;
+				else if (key == "warning")
+					level = LOG_TYPE::ATTENTION;
+				else if (key == "success")
+					level = LOG_TYPE::SUCCESS;
+				else if (key == "print")
+					level = LOG_TYPE::NONE;
+				if (level == LOG_TYPE::ERRO)
+					++errorCount;
 				LOG_GAME(level, "%s", text.c_str());
-				if (messages.size() >= 256) messages.erase(messages.begin());
-				auto message = r;
+				if (messages.size() >= 256)
+					messages.erase(messages.begin());
+				nlohmann::ordered_json message = r;
 				message["code"] = op == "fault" ? "LS600" : "LSLOG";
-				message["severity"] = level == LOG_TYPE::ERRO ? "Error" : level == LOG_TYPE::ATTENTION ? "Warning"
-																									   : "Info";
+				message["severity"] = level == LOG_TYPE::ERRO ? "Error" : level == LOG_TYPE::ATTENTION ? "Warning" : "Info";
 				if (op == "fault")
 				{
 					message["objectId"] = id;
@@ -287,20 +317,23 @@ namespace Scripts
 			}
 			if (op == "gizmoDraw" || op == "gizmoHandle")
 			{
-				auto& view = Gizmos::Detail::view;
-				if (!view.camera) throw std::runtime_error("No active gizmo viewport");
+				Gizmos::Detail::Viewport& view = Gizmos::Detail::view;
+				if (!view.camera)
+					throw std::runtime_error("No active gizmo viewport");
 				auto submit = [&](const Json& command)
 				{
-					auto result = Gizmos::Detail::Command(command);
+					nlohmann::ordered_json result = Gizmos::Detail::Command(command);
 					if (view.game)
 					{
 						consumedLeft |= view.submitted;
-						if (!app->game) pausedDrawings.push_back(command);
+						if (!app->game)
+							pausedDrawings.push_back(command);
 					}
 					return result;
 				};
-				if (op == "gizmoHandle") return submit(value);
-				for (auto& command : value)
+				if (op == "gizmoHandle")
+					return submit(value);
+				for (const nlohmann::ordered_json& command : value)
 				{
 					submit(command);
 				}
@@ -311,19 +344,24 @@ namespace Scripts
 				if (op == "gizmoEdit")
 				{
 					Physics::Invalidate();
-					if (!Gizmos::Detail::view.submitted) return false;
-					auto owner = Resolve(id);
-					auto t = owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-					auto& changes = value.at("transform");
-					if (!changes.empty() && !t) throw std::runtime_error("Transform required");
-					if (changes.empty()) (*editFields)(key, value.at("fields"));
+					if (!Gizmos::Detail::view.submitted)
+						return false;
+					GameObject* owner = Resolve(id);
+					ComponentTransform* t = owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+					const nlohmann::ordered_json& changes = value.at("transform");
+					if (!changes.empty() && !t)
+						throw std::runtime_error("Transform required");
+					if (changes.empty())
+						(*editFields)(key, value.at("fields"));
 					else
 					{
-						auto p = t->position, r = t->rotation, s = t->localScale;
+						float3 p = t->position, r = t->rotation, s = t->localScale;
 						try
 						{
-							for (auto& [name, data] : changes.items())
+							for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : changes.items())
 							{
+								const std::string& name = nameEntry.key();
+								const nlohmann::ordered_json& data = nameEntry.value();
 								Transform(*t, name, data);
 							}
 							(*editFields)(key, value.at("fields"));
@@ -338,8 +376,8 @@ namespace Scripts
 					}
 					return true;
 				}
-				if ((set && op != "key" && op != "mouse" && op != "projection" && !(op == "ignoreLayers" && value.size() == 2)) || (op == "player" && key == "quit") || op == "create" || op == "destroy" ||
-					op == "load" || (op == "camera" && !id.empty()))
+				if ((set && op != "key" && op != "mouse" && op != "projection" && !(op == "ignoreLayers" && value.size() == 2)) ||
+					(op == "player" && key == "quit") || op == "create" || op == "destroy" || op == "load" || (op == "camera" && !id.empty()))
 				{
 					throw std::runtime_error("Scene changes are restricted during Edit gizmo callbacks");
 				}
@@ -349,47 +387,56 @@ namespace Scripts
 			{
 				if ((op == "findCollider" || op == "findJoint") && result.is_null())
 				{
-					for (auto& pending : created)
+					for (std::unique_ptr<GameObject>& pending : created)
 					{
 						PhysicsCommands::Process(r, result, pending.get(), nullptr);
-						if (!result.is_null()) break;
+						if (!result.is_null())
+							break;
 					}
 				}
 				return result;
 			}
-			if (op == "root") return Root()->uuid;
-			if (op == "sceneCount") return app->scene->included.size();
+			if (op == "root")
+				return Root()->uuid;
+			if (op == "sceneCount")
+				return app->scene->included.size();
 			if (op == "buildIndex")
 			{
-				auto& paths = app->scene->included;
+				std::vector<std::string>& paths = app->scene->included;
 				for (size_t i = 0; i < paths.size(); ++i)
 				{
-					if (std::filesystem::path(paths[i]).lexically_normal() == std::filesystem::path(app->scene->CurrentPath()).lexically_normal()) return i;
+					if (std::filesystem::path(paths[i]).lexically_normal() ==
+						std::filesystem::path(app->scene->CurrentPath()).lexically_normal())
+						return i;
 				}
 				return -1;
 			}
 			if (op == "rootObjects")
 			{
-				auto ids = Json::array();
-				for (auto child : Root()->children)
+				nlohmann::ordered_json ids = Json::array();
+				for (GameObject* child : Root()->children)
 				{
-					if (id == "all" || (child->active && Root()->active)) ids.push_back(child->uuid);
+					if (id == "all" || (child->active && Root()->active))
+						ids.push_back(child->uuid);
 				}
 				return ids;
 			}
 			if (op == "objects" || op == "namedObjects" || op == "componentsOfType")
 			{
-				auto ids = Json::array();
+				nlohmann::ordered_json ids = Json::array();
 				auto collect = [&](auto& self, GameObject* node) -> void
 				{
-					if (id != "all" && !node->active) return;
+					if (id != "all" && !node->active)
+						return;
 					if (node != Root() && op == "componentsOfType")
 					{
-						auto token = RuntimeObjects::ParseComponent(*node, "componentId", key, nullptr);
-						if (token != "") ids.push_back(Json::array({node->uuid, std::move(token)}));
+						nlohmann::ordered_json token = RuntimeObjects::ParseComponent(*node, "componentId", key, nullptr);
+						if (token != "")
+							ids.push_back(Json::array({node->uuid, std::move(token)}));
 					}
-					else if (node != Root() && (op == "objects" || key == node->name)) ids.push_back(node->uuid);
-					for (auto child : node->children)
+					else if (node != Root() && (op == "objects" || key == node->name))
+						ids.push_back(node->uuid);
+					for (GameObject* child : node->children)
 					{
 						self(self, child);
 					}
@@ -399,7 +446,8 @@ namespace Scripts
 			}
 			if (op == "audioSources" || op == "audioSource" || op == "audioSourceEnabled" || op == "findAudioSource")
 				return app->audio->Command(id.empty() ? nullptr : Resolve(id), op, {{"id", key}, {"value", value}});
-			if (op == "audio") return app->audio->Command(id.empty() ? nullptr : Resolve(id), key, value);
+			if (op == "audio")
+				return app->audio->Command(id.empty() ? nullptr : Resolve(id), key, value);
 			if (op == "uiEvents")
 				return std::exchange(app->ui->events, Json::array());
 			if (op == "uiAction")
@@ -409,7 +457,7 @@ namespace Scripts
 			}
 			if (op == "uiCreate")
 			{
-				auto* node = UI::Create(id.empty() ? Root() : Resolve(id), key);
+				GameObject* node = UI::Create(id.empty() ? Root() : Resolve(id), key);
 				if (!node)
 					throw std::runtime_error("Invalid UI parent or preset");
 				RegisterUI(node);
@@ -417,14 +465,18 @@ namespace Scripts
 			}
 			if (op == "ambient" || op == "sceneLighting")
 			{
-				auto* lighting = CameraAsset::Find(Root()->lighting, RESOURCE_TYPE::LIGHTING);
-				if (op == "sceneLighting" && key == "linked") return lighting != nullptr;
+				CameraAsset* lighting = CameraAsset::Find(Root()->lighting, RESOURCE_TYPE::LIGHTING);
+				if (op == "sceneLighting" && key == "linked")
+					return lighting != nullptr;
 				if (op == "sceneLighting" && key == "rayQueriesSupported")
 					return ProjectGraphicsPipeline() == GraphicsPipeline::RayTracing && Graphics::RayQueriesSupported();
-				if (lighting) return lighting->RuntimeSetting(op == "ambient" ? "ambient" : key, value);
-				if (op != "ambient") throw std::runtime_error("Link a Lighting asset to this scene first.");
-				auto& ambient = Root()->ambient;
-				if (set) ambient = {value.at(0), value.at(1), value.at(2)};
+				if (lighting)
+					return lighting->RuntimeSetting(op == "ambient" ? "ambient" : key, value);
+				if (op != "ambient")
+					throw std::runtime_error("Link a Lighting asset to this scene first.");
+				float3& ambient = Root()->ambient;
+				if (set)
+					ambient = {value.at(0), value.at(1), value.at(2)};
 				return Json::array({ambient.x, ambient.y, ambient.z});
 			}
 			if (op == "postProcessing")
@@ -433,7 +485,8 @@ namespace Scripts
 				CameraAsset* profile = PostProfile::Find(*Root());
 				if (key == "profile")
 				{
-					if (!set) return profile ? profile->GetUUID() : "";
+					if (!set)
+						return profile ? profile->GetUUID() : "";
 					if (!value.get<std::string>().empty() && !CameraAsset::Find(value.get<std::string>(), RESOURCE_TYPE::RENDER_PROFILE))
 						throw std::runtime_error("Choose a post-processing asset");
 					Root()->postProcessing = value.get<std::string>();
@@ -442,19 +495,25 @@ namespace Scripts
 				if (key == "effects")
 				{
 					Json found = Json::array();
-					if (!profile) return found;
+					if (!profile)
+						return found;
 					// A deleted material draws nothing and has no name.
 					for (const Json& effect : PostProfile::List(profile->Settings()))
-						if (PostEffects::Find(effect.get<std::string>()) || ResourceProperties::Instance()->Find<Resource>(effect.get<std::string>().c_str()))
+						if (PostEffects::Find(effect.get<std::string>()) ||
+							ResourceProperties::Instance()->Find<Resource>(effect.get<std::string>().c_str()))
 							found.push_back(effect);
 					return found;
 				}
-				if (!profile) throw std::runtime_error("The scene has no post-processing asset");
+				if (!profile)
+					throw std::runtime_error("The scene has no post-processing asset");
 				return profile->RuntimeEffect(id, key, value);
 			}
-			if (op != "material" && RuntimeMaterials::Process(op, id, key, value, result)) return result;
-			if (op == "resources" || op == "resourceName") return RuntimeObjects::Resources(op, id);
-			if (op == "scene") return std::filesystem::path(app->scene->CurrentPath()).stem().string();
+			if (op != "material" && RuntimeMaterials::Process(op, id, key, value, result))
+				return result;
+			if (op == "resources" || op == "resourceName")
+				return RuntimeObjects::Resources(op, id);
+			if (op == "scene")
+				return std::filesystem::path(app->scene->CurrentPath()).stem().string();
 			if (op == "load")
 			{
 				if (ending || !(set ? app->scene->RequestBuildScene(value.get<size_t>()) : app->scene->RequestBuildScene(key)))
@@ -465,13 +524,15 @@ namespace Scripts
 			}
 			if (op == "resource")
 			{
-				auto& resources = ResourceProperties::Instance()->resources;
+				std::map<std::string, Resource*>& resources = ResourceProperties::Instance()->resources;
 				return resources.contains(id) && resources.at(id) ? int(resources.at(id)->GetType()) : -1;
 			}
 			if (op == "time")
 			{
-				if (key == "resume") WorldTime::Resume();
-				else if (set) WorldTime::SetScale(value.get<float>());
+				if (key == "resume")
+					WorldTime::Resume();
+				else if (set)
+					WorldTime::SetScale(value.get<float>());
 				return WorldTime::Get().scale;
 			}
 			if (op == "key" && app->ui->consumeKeys)
@@ -480,16 +541,17 @@ namespace Scripts
 				return KEY_IDLE;
 			if (syntheticInput)
 			{
-				const auto& data = *syntheticInput;
+				const nlohmann::ordered_json& data = *syntheticInput;
 				if (op == "key" || op == "mouse")
 				{
-					auto group = data.find(op);
+					nlohmann::ordered_json::const_iterator group = data.find(op);
 					return group == data.end() ? 0 : group->value(std::to_string(value.get<int>()), 0);
 				}
-				if (op == "wheel") return data.value(op, 0.f);
+				if (op == "wheel")
+					return data.value(op, 0.f);
 				if (op == "pointer" || op == "motion")
 				{
-					auto point = data.value(op, std::vector<float>{0, 0});
+					std::vector<float> point = data.value(op, std::vector<float>{0, 0});
 					return {{"X", point.at(0)}, {"Y", point.at(1)}};
 				}
 			}
@@ -502,28 +564,32 @@ namespace Scripts
 				}
 				return result;
 			}
-			auto in = app->input;
+			ModuleInput* in = app->input;
 			if (op == "key" || op == "mouse")
 			{
-				auto code = value.get<int>();
-				if (code < 1 || code >= (op == "key" ? SDL_SCANCODE_COUNT : 6)) throw std::runtime_error("Invalid input code");
-				return !input ? KEY_IDLE : op == "key" ? in->GetGameKey(code)
-													   : in->GetMouseButton(code);
+				int code = value.get<int>();
+				if (code < 1 || code >= (op == "key" ? SDL_SCANCODE_COUNT : 6))
+					throw std::runtime_error("Invalid input code");
+				return !input ? KEY_IDLE : op == "key" ? in->GetGameKey(code) : in->GetMouseButton(code);
 			}
-			if (op == "wheel") return input ? in->GetMouseZ() : 0.f;
+			if (op == "wheel")
+				return input ? in->GetMouseZ() : 0.f;
 			if (op == "animationEvents")
 			{
-				auto result = Json::array();
+				nlohmann::ordered_json result = Json::array();
 				Visit(Root(), [&](GameObject* node)
 				{
-					if (auto* director = node->GetComponent<ComponentDirector>(DIRECTOR))
+					if (ComponentDirector* director = node->GetComponent<ComponentDirector>(DIRECTOR))
 					{
-						for (auto& event : director->events) result.push_back({node->uuid, event});
+						for (nlohmann::ordered_json& event : director->events)
+							result.push_back({node->uuid, event});
 						director->events.clear();
 					}
-					auto* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
-					if (!animator) return;
-					for (auto& event : animator->events) result.push_back({node->uuid, event});
+					ComponentAnimator* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
+					if (!animator)
+						return;
+					for (nlohmann::ordered_json& event : animator->events)
+						result.push_back({node->uuid, event});
 					animator->events.clear();
 				});
 				return result;
@@ -534,22 +600,25 @@ namespace Scripts
 			}
 			if (op == "cloneSpatial")
 			{
-				auto source = Resolve(id);
-				if (!source || source == Root() || !source->children.empty() || source->components.size() != 1) return nullptr;
-				auto t = source->GetComponent<ComponentTransform>(TRANSFORM);
-				if (!t) return nullptr;
-				auto clone = std::make_unique<GameObject>(source->name);
+				GameObject* source = Resolve(id);
+				if (!source || source == Root() || !source->children.empty() || source->components.size() != 1)
+					return nullptr;
+				ComponentTransform* t = source->GetComponent<ComponentTransform>(TRANSFORM);
+				if (!t)
+					return nullptr;
+				std::unique_ptr<GameObject> clone = std::make_unique<GameObject>(source->name);
 				clone->active = source->active;
 				clone->layer = source->layer;
-				auto copy = clone->GetComponent<ComponentTransform>(TRANSFORM);
+				ComponentTransform* copy = clone->GetComponent<ComponentTransform>(TRANSFORM);
 				copy->active = t->active;
 				copy->localScale = t->localScale;
 				copy->position = t->GetWorldMatrix().Transposed().TransformPos(float3::zero);
 				Quat orientation = t->GetRotationAsQuat();
-				for (auto p = source->parent; p; p = p->parent)
+				for (GameObject* p = source->parent; p; p = p->parent)
 				{
-					auto basis = p->GetComponent<ComponentTransform>(TRANSFORM);
-					if (!basis) break;
+					ComponentTransform* basis = p->GetComponent<ComponentTransform>(TRANSFORM);
+					if (!basis)
+						break;
 					orientation = basis->GetRotationAsQuat() * orientation;
 				}
 				copy->rotation = MathGeoLibUtilities::ToEulerDegrees(orientation.Normalized());
@@ -558,20 +627,28 @@ namespace Scripts
 			}
 			if (op == "instantiate")
 			{
-				auto source = id.empty() ? nullptr : Resolve(id);
-				if (!id.empty() && (!source || source == Root())) throw std::runtime_error("Cannot clone this object.");
-				auto entries = Json::array();
+				GameObject* source = id.empty() ? nullptr : Resolve(id);
+				if (!id.empty() && (!source || source == Root()))
+					throw std::runtime_error("Cannot clone this object.");
+				nlohmann::ordered_json entries = Json::array();
 				Stage(RuntimeObjects::Spawn(source, key, value, entries));
 				return {{"id", created.back()->uuid}, {"entries", std::move(entries)}};
 			}
 			if (op == "cancelSpawn")
 			{
-				for (auto& node : created)
+				for (std::unique_ptr<GameObject>& node : created)
 				{
-					if (node->uuid == id) UnregisterTree(node.get());
+					if (node->uuid == id)
+						UnregisterTree(node.get());
 				}
-				std::erase_if(created, [&](auto& node) { return node->uuid == id; });
-				std::erase_if(parents, [&](auto& pair) { return pair.first == id; });
+				std::erase_if(created, [&](std::unique_ptr<GameObject>& node)
+				{
+					return node->uuid == id;
+				});
+				std::erase_if(parents, [&](std::pair<std::string, std::string>& pair)
+				{
+					return pair.first == id;
+				});
 				return true;
 			}
 			if (op == "create")
@@ -582,54 +659,68 @@ namespace Scripts
 			{
 				if (firstByName.empty())
 				{
-					Visit(Root(), [](GameObject* node) { firstByName.try_emplace(node->name, node); });
+					Visit(Root(), [](GameObject* node)
+					{
+						firstByName.try_emplace(node->name, node);
+					});
 				}
-				auto it = firstByName.find(key);
+				std::unordered_map<std::string, GameObject*>::iterator it = firstByName.find(key);
 				return it == firstByName.end() ? "" : it->second->uuid;
 			}
-			auto cams = CameraProperties::Instance();
+			CameraProperties* cams = CameraProperties::Instance();
 			if (op == "mainCamera")
 			{
-				auto* c = cams->Main();
-				if (!c) return nullptr;
+				ComponentCamera* c = cams->Main();
+				if (!c)
+					return nullptr;
 				return Json::array({c->owner->uuid, c->uuid});
 			}
-			if (op == "camera" && id.empty()) return cams->Main() ? cams->Main()->owner->uuid : "";
-			auto o = Resolve(id);
-			if (op == "exists") return o != nullptr;
-			if (!o) throw std::runtime_error("Stale object " + id);
+			if (op == "camera" && id.empty())
+				return cams->Main() ? cams->Main()->owner->uuid : "";
+			GameObject* o = Resolve(id);
+			if (op == "exists")
+				return o != nullptr;
+			if (!o)
+				throw std::runtime_error("Stale object " + id);
 			if (op == "timeline")
 			{
-				auto* director = o->GetComponent<ComponentDirector>(DIRECTOR);
-				if (!director) throw std::runtime_error("Director required");
+				ComponentDirector* director = o->GetComponent<ComponentDirector>(DIRECTOR);
+				if (!director)
+					throw std::runtime_error("Director required");
 				return director->Command(key, value);
 			}
 			if (op == "emit" || op == "particle")
 			{
-				auto* emitter = o->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
-				if (!emitter) throw std::runtime_error("Particle Emitter required");
+				ComponentParticleEmitter* emitter = o->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+				if (!emitter)
+					throw std::runtime_error("Particle Emitter required");
 				if (op == "particle" && (key == "own" || key == "shared"))
 					return RuntimeMaterials::ProcessParticle(emitter->materialSlot, key, value);
-				if (op == "particle") return emitter->RenderSetting(key, value);
+				if (op == "particle")
+					return emitter->RenderSetting(key, value);
 				emitter->Burst(value);
 				return true;
 			}
 			if (op == "animation")
 			{
-				auto animator = o->GetComponent<ComponentAnimator>(ANIMATOR);
-				if (!animator) throw std::runtime_error("Animator required");
+				ComponentAnimator* animator = o->GetComponent<ComponentAnimator>(ANIMATOR);
+				if (!animator)
+					throw std::runtime_error("Animator required");
 				return animator->Command(key, value);
 			}
 			if (op == "ui")
 				return app->ui->Command(o, key, value);
 			if (op == "subtree")
 			{
-				auto ids = Json::array();
-				Visit(o, [&](auto node) { ids.push_back(node->uuid); });
+				nlohmann::ordered_json ids = Json::array();
+				Visit(o, [&](GameObject* node)
+				{
+					ids.push_back(node->uuid);
+				});
 				return ids;
 			}
-			if (op == "componentId" || op == "enabled" || op == "addComponent" || op == "removeComponent" || op == "mesh" ||
-				op == "attach" || op == "detach")
+			if (op == "componentId" || op == "enabled" || op == "addComponent" || op == "removeComponent" || op == "mesh" || op == "attach" ||
+				op == "detach")
 			{
 				return RuntimeObjects::ParseComponent(*o, op, key, value);
 			}
@@ -640,17 +731,20 @@ namespace Scripts
 			}
 			if (op == "eligible" || op == "activeHierarchy")
 			{
-				for (auto p = o; p; p = p->parent)
+				for (GameObject* p = o; p; p = p->parent)
 				{
-					if (!p->active) return false;
+					if (!p->active)
+						return false;
 				}
-				if (op == "activeHierarchy") return true;
-				auto c = o->GetComponent(SCRIPT);
+				if (op == "activeHierarchy")
+					return true;
+				Component* c = o->GetComponent(SCRIPT);
 				return c && c->active;
 			}
 			if (op == "destroy")
 			{
-				if (o == Root()) throw std::runtime_error("Cannot destroy the scene root");
+				if (o == Root())
+					throw std::runtime_error("Cannot destroy the scene root");
 				destroyed.push_back(id);
 				return true;
 			}
@@ -665,18 +759,21 @@ namespace Scripts
 			}
 			if (op == "active")
 			{
-				if (set) o->active = value;
+				if (set)
+					o->active = value;
 				return o->active;
 			}
 			if (op == "parent")
 			{
 				if (set)
 				{
-					auto p = value == "" ? Root() : Resolve(value);
-					if (!p || o == Root()) throw std::runtime_error("Invalid parent");
-					for (auto a = p; a; a = a->parent)
+					GameObject* p = value == "" ? Root() : Resolve(value);
+					if (!p || o == Root())
+						throw std::runtime_error("Invalid parent");
+					for (GameObject* a = p; a; a = a->parent)
 					{
-						if (a == o) throw std::runtime_error("Cyclic parent");
+						if (a == o)
+							throw std::runtime_error("Cyclic parent");
 					}
 					parents.emplace_back(id, p->uuid);
 				}
@@ -685,7 +782,7 @@ namespace Scripts
 			if (op == "children")
 			{
 				Json ids = Json::array();
-				for (auto c : o->children)
+				for (GameObject* c : o->children)
 				{
 					ids.push_back(c->uuid);
 				}
@@ -693,32 +790,39 @@ namespace Scripts
 			}
 			if (op == "camera" || op == "fov")
 			{
-				auto c = o->GetComponent<ComponentCamera>(CAMERA);
-				if (!c) throw std::runtime_error("Camera required");
+				ComponentCamera* c = o->GetComponent<ComponentCamera>(CAMERA);
+				if (!c)
+					throw std::runtime_error("Camera required");
 				if (op == "camera")
 				{
 					c->MakeMain();
 					return id;
 				}
-				if (set) c->ApplySettings({{"fov", std::clamp(value.get<float>(), 1.f, 179.f)}});
+				if (set)
+					c->ApplySettings({{"fov", std::clamp(value.get<float>(), 1.f, 179.f)}});
 				return c->camera.options.fov;
 			}
 			if (op == "material")
 			{
-				auto c = o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-				if (!c) throw std::runtime_error("MeshRenderer required");
+				ComponentMeshRenderer* c = o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				if (!c)
+					throw std::runtime_error("MeshRenderer required");
 				// A private copy would change the authored scene.
-				if (editFields && key == "own") throw std::runtime_error("Use SharedMaterial during Edit gizmo callbacks");
+				if (editFields && key == "own")
+					throw std::runtime_error("Use SharedMaterial during Edit gizmo callbacks");
 				return RuntimeMaterials::ProcessRenderer(*c, key, value);
 			}
 			if (op == "light")
 			{
-				auto c = o->GetComponent<ComponentLight>(LIGHT);
-				if (!c) throw std::runtime_error("Light required");
-				if (set) c->settings.Set(key, value);
+				ComponentLight* c = o->GetComponent<ComponentLight>(LIGHT);
+				if (!c)
+					throw std::runtime_error("Light required");
+				if (set)
+					c->settings.Set(key, value);
 				return c->settings.Save().at(key);
 			}
-			if (auto t = o->GetComponent<ComponentTransform>(TRANSFORM)) return Transform(*t, op, value);
+			if (ComponentTransform* t = o->GetComponent<ComponentTransform>(TRANSFORM))
+				return Transform(*t, op, value);
 			throw std::runtime_error("Transform required");
 		}
 	}
@@ -730,8 +834,8 @@ namespace Scripts
 			thread_local std::vector<uint8_t> result;
 			try
 			{
-				auto request = Json::from_msgpack(data, data + length);
-				auto reply = Process(request);
+				nlohmann::ordered_json request = Json::from_msgpack(data, data + length);
+				nlohmann::ordered_json reply = Process(request);
 				result = Json::to_msgpack(reply);
 			}
 			catch (const std::exception& e)
@@ -746,7 +850,7 @@ namespace Scripts
 		{
 			try
 			{
-				auto it = handles.find(std::string(id, length));
+				std::unordered_map<std::string, uint64_t>::iterator it = handles.find(std::string(id, length));
 				return it == handles.end() ? 0 : it->second;
 			}
 			catch (...)
@@ -768,13 +872,16 @@ namespace Scripts
 
 		int Pose(uint64_t handle, int field, int write, float* values)
 		{
-			auto node = ObjectFor(handle);
-			auto t = node ? node->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-			if (!t || editFields) return 0;
-			if (write) Physics::Invalidate();
+			GameObject* node = ObjectFor(handle);
+			ComponentTransform* t = node ? node->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+			if (!t || editFields)
+				return 0;
+			if (write)
+				Physics::Invalidate();
 			auto vec = [&](float3& v)
 			{
-				if (write) v = {values[0], values[1], values[2]};
+				if (write)
+					v = {values[0], values[1], values[2]};
 				else
 				{
 					values[0] = v.x;
@@ -782,12 +889,18 @@ namespace Scripts
 					values[2] = v.z;
 				}
 			};
-			auto parent = node->parent ? node->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+			ComponentTransform* parent = node->parent ? node->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 			switch (field)
 			{
-				case 0: vec(t->position); break;
-				case 1: vec(t->rotation); break;
-				case 2: vec(t->localScale); break;
+				case 0:
+					vec(t->position);
+					break;
+				case 1:
+					vec(t->rotation);
+					break;
+				case 2:
+					vec(t->localScale);
+					break;
 				case 3:
 				{
 					if (!parent)
@@ -795,15 +908,16 @@ namespace Scripts
 						vec(t->position);
 						break;
 					}
-					auto m = parent->GetWorldMatrix().Transposed();
+					float4x4 m = parent->GetWorldMatrix().Transposed();
 					if (write)
 					{
-						if (fabsf(m.Determinant3()) < 1e-8f) return -1;
+						if (fabsf(m.Determinant3()) < 1e-8f)
+							return -1;
 						t->position = m.Inverted().TransformPos(float3(values[0], values[1], values[2]));
 					}
 					else
 					{
-						auto pos = m.TransformPos(t->position);
+						float3 pos = m.TransformPos(t->position);
 						vec(pos);
 					}
 					break;
@@ -814,7 +928,8 @@ namespace Scripts
 					Quat basis = Quat::identity;
 					if (field == 5)
 					{
-						for (auto p = parent; p; p = p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
+						for (ComponentTransform* p = parent; p;
+							p = p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
 						{
 							basis = p->GetRotationAsQuat() * basis;
 						}
@@ -822,12 +937,13 @@ namespace Scripts
 					if (write)
 					{
 						Quat q(values[0], values[1], values[2], values[3]);
-						if (q.LengthSq() < 1e-10f) return -2;
+						if (q.LengthSq() < 1e-10f)
+							return -2;
 						t->rotation = MathGeoLibUtilities::ToEulerDegrees(basis.Inverted() * q.Normalized());
 					}
 					else
 					{
-						auto q = basis * t->GetRotationAsQuat();
+						Quat q = basis * t->GetRotationAsQuat();
 						values[0] = q.x;
 						values[1] = q.y;
 						values[2] = q.z;
@@ -837,28 +953,17 @@ namespace Scripts
 				}
 				case 6:
 				{
-					auto m = t->GetWorldMatrix().Transposed();
+					float4x4 m = t->GetWorldMatrix().Transposed();
 					std::memcpy(values, m.v, 16 * sizeof(float));
 					break;
 				}
-				default: return 0;
+				default:
+					return 0;
 			}
 			return 1;
 		}
 
-		int Cast(const RayQuery* query, const RayResult** results) noexcept
-		{
-			try
-			{
-				return Physics::Cast(Root(), *query, results);
-			}
-			catch (...)
-			{
-				return -1;
-			}
-		}
-
-		int CastShape(const ShapeQuery* query, const RayResult** results) noexcept
+		template<class Query> int Cast(const Query* query, const RayResult** results) noexcept
 		{
 			try
 			{
@@ -874,7 +979,7 @@ namespace Scripts
 		{
 			try
 			{
-				auto* node = ObjectFor(handle);
+				GameObject* node = ObjectFor(handle);
 				return node && !editFields ? Physics::Control(Root(), node, BodyAction(action), values) : 0;
 			}
 			catch (...)
@@ -912,8 +1017,9 @@ namespace Scripts
 			firstByName.clear();
 			Physics::Invalidate();
 			Frame f{};
-			const auto& world = WorldTime::Get();
-			if (!gizmos) f.steps = Physics::BeginFrame(Root());
+			const WorldTime& world = WorldTime::Get();
+			if (!gizmos)
+				f.steps = Physics::BeginFrame(Root());
 			f.gameElapsed = GameTime::GetElapsed();
 			f.gameDelta = GameTime::GetDeltaTime();
 			f.frame = GameTime::GetFrameCount();
@@ -953,24 +1059,22 @@ namespace Scripts
 					std::fill(std::begin(f.keys), std::end(f.keys), 0);
 				for (int i = 1; i <= MAX_MOUSE_BUTTONS; ++i)
 				{
-					if (app->ui->ConsumesMouse(i)) f.mouse[i] = 0;
+					if (app->ui->ConsumesMouse(i))
+						f.mouse[i] = 0;
 				}
-				if (app->ui->ConsumesWheel()) f.wheel = 0;
+				if (app->ui->ConsumesWheel())
+					f.wheel = 0;
 			}
-			if (consumedLeft) f.mouse[SDL_BUTTON_LEFT] = 0;
+			if (consumedLeft)
+				f.mouse[SDL_BUTTON_LEFT] = 0;
 			return RunFrame(f);
 		}
 	}
-	const Api api{Dispatch, Lookup, Alive, Eligibility, Pose, Cast, Project, CastShape, Body, Simulate, Interpolate};
+	const Api api{Dispatch, Lookup, Alive, Eligibility, Pose, Cast<RayQuery>, Project, Cast<ShapeQuery>, Body, Simulate, Interpolate};
 
-	GameObject* Find(GameObject* o, const std::string& id)
+	GameObject* Find(GameObject* root, const std::string& id)
 	{
-		if (o->uuid == id) return o;
-		for (auto c : o->children)
-		{
-			if (auto match = Find(c, id)) return match;
-		}
-		return nullptr;
+		return root ? root->FindById(id) : nullptr;
 	}
 	Json Snapshot(GameObject* o)
 	{
@@ -990,18 +1094,21 @@ namespace Scripts
 
 	void ClosePreview()
 	{
-		if (previewAssembly.empty()) return;
+		if (previewAssembly.empty())
+			return;
 		previewAssembly.clear();
 		previewEntries.clear();
 		Invoke({{"op", "closePreview"}});
 	}
 
-	void DrawGizmos(Application& instance, const std::string& assembly, const std::string& selected, const GizmoFields& save, const Json& filters)
+	void DrawGizmos(
+		Application& instance, const std::string& assembly, const std::string& selected, const GizmoFields& save, const Json& filters)
 	{
 		Json request = {{"op", "gizmos"}, {"selected", selected}, {"filters", filters}};
 		if (instance.scene->Playing())
 		{
-			if (Running()) Invoke(request);
+			if (Running())
+				Invoke(request);
 			return;
 		}
 		if (assembly.empty())
@@ -1012,11 +1119,12 @@ namespace Scripts
 		Json entries = Json::array();
 		Visit(Root(), [&](GameObject* o)
 		{
-			auto* props = SceneProperties::Instance();
-			if (props->hidden && props->hidden(o)) return;
-			if (auto c = o->GetComponent<ComponentScript>(SCRIPT))
+			SceneProperties* props = SceneProperties::Instance();
+			if (props->hidden && props->hidden(o))
+				return;
+			if (ComponentScript* c = o->GetComponent<ComponentScript>(SCRIPT))
 			{
-				for (auto& e : c->entries)
+				for (ScriptEntry& e : c->entries)
 				{
 					Json data = e;
 					data["object"] = o->uuid;
@@ -1063,7 +1171,8 @@ namespace Scripts
 		messages = Json::array();
 		Physics::Clear();
 		Physics::Configure(PlayerAPI::GetSettings());
-		if (assembly.empty()) return;
+		if (assembly.empty())
+			return;
 		app = &instance;
 		thread = std::this_thread::get_id();
 		Invoke({{"op", "start"}, {"editor", instance.game == nullptr}, {"path", std::filesystem::absolute(assembly).generic_string()}});
@@ -1079,13 +1188,14 @@ namespace Scripts
 	void Bind()
 	{
 		firstByName.clear();
-		if (app) RegisterTree(Root());
+		if (app)
+			RegisterTree(Root());
 		Json entries = Json::array();
 		Visit(Root(), [&](GameObject* o)
 		{
-			if (auto c = o->GetComponent<ComponentScript>(SCRIPT))
+			if (ComponentScript* c = o->GetComponent<ComponentScript>(SCRIPT))
 			{
-				for (auto& entry : c->entries)
+				for (ScriptEntry& entry : c->entries)
 				{
 					Json data = entry;
 					data["object"] = o->uuid;
@@ -1093,8 +1203,10 @@ namespace Scripts
 				}
 			}
 		});
-		if (app) nextGameGizmos = gameGizmos = Invoke({{"op", "bind"}, {"entries", entries}}).at("gameGizmos");
-		else if (!entries.empty()) throw std::runtime_error("Missing GameScripts.dll");
+		if (app)
+			nextGameGizmos = gameGizmos = Invoke({{"op", "bind"}, {"entries", entries}}).at("gameGizmos");
+		else if (!entries.empty())
+			throw std::runtime_error("Missing GameScripts.dll");
 	}
 	bool HasGameGizmos()
 	{
@@ -1105,11 +1217,15 @@ namespace Scripts
 	{
 		auto fill = [](const char* key, std::span<uint8_t> states)
 		{
-			if (!syntheticInput->contains(key)) return;
-			for (auto& [code, state] : syntheticInput->at(key).items())
+			if (!syntheticInput->contains(key))
+				return;
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& codeEntry : syntheticInput->at(key).items())
 			{
-				auto index = std::strtoul(code.c_str(), nullptr, 10);
-				if (index < states.size()) states[index] = state.get<uint8_t>();
+				const std::string& code = codeEntry.key();
+				const nlohmann::ordered_json& state = codeEntry.value();
+				unsigned long index = std::strtoul(code.c_str(), nullptr, 10);
+				if (index < states.size())
+					states[index] = state.get<uint8_t>();
 			}
 		};
 		fill("key", keys);
@@ -1126,26 +1242,30 @@ namespace Scripts
 			pausedDrawings.clear();
 		}
 		gameGizmos = nextGameGizmos;
-		if (!consumedLeft) return;
-		auto state = app->input->GetMouseButton(SDL_BUTTON_LEFT);
-		if (state == KEY_IDLE || state == KEY_DOWN) consumedLeft = false;
+		if (!consumedLeft)
+			return;
+		KEY_STATE state = app->input->GetMouseButton(SDL_BUTTON_LEFT);
+		if (state == KEY_IDLE || state == KEY_DOWN)
+			consumedLeft = false;
 	}
 
 	void DrawGameGizmos(Camera& camera, float x, float y, float width, float height, bool hovered)
 	{
-		if (!gameGizmos) return;
+		if (!gameGizmos)
+			return;
 		bool paused = GameTime::IsPaused();
-		auto target = camera.renderer ? camera.renderer->size : float2(width, height);
-		if (target.x <= 0 || target.y <= 0 || width <= 0 || height <= 0) return;
+		float2 target = camera.renderer ? camera.renderer->size : float2(width, height);
+		if (target.x <= 0 || target.y <= 0 || width <= 0 || height <= 0)
+			return;
 		Camera presented;
-		auto area = camera.Presented(presented, int(target.x), int(target.y));
+		CameraRect area = camera.Presented(presented, int(target.x), int(target.y));
 		float2 origin(x + width * area.x / target.x, y + height * area.y / target.y);
 		float2 size(width * area.width / target.x, height * area.height / target.y);
 		hovered = hovered && ImGui::IsMouseHoveringRect({origin.x, origin.y}, {origin.x + size.x, origin.y + size.y}, false);
 		Gizmos::Begin(presented, origin, size, hovered, true, paused);
 		if (paused)
 		{
-			for (auto& command : pausedDrawings)
+			for (nlohmann::ordered_json& command : pausedDrawings)
 			{
 				Gizmos::Detail::Command(command);
 			}
@@ -1161,7 +1281,8 @@ namespace Scripts
 	void Leave()
 	{
 		ending = true;
-		if (app) Invoke({{"op", "leave"}});
+		if (app)
+			Invoke({{"op", "leave"}});
 		Discard();
 		ending = false;
 	}
@@ -1194,21 +1315,26 @@ namespace Scripts
 	}
 	void SpawnEffect(const std::string& prefab, const float4x4& world)
 	{
-		if (prefab.empty()) return;
-		auto entries = Json::array();
-		auto object = RuntimeObjects::Spawn(nullptr, prefab, Json::object(), entries);
-		if (auto* t = object->GetComponent<ComponentTransform>(TRANSFORM)) t->SetWorldMatrix(world);
+		if (prefab.empty())
+			return;
+		nlohmann::ordered_json entries = Json::array();
+		std::unique_ptr<GameObject> object = RuntimeObjects::Spawn(nullptr, prefab, Json::object(), entries);
+		if (ComponentTransform* t = object->GetComponent<ComponentTransform>(TRANSFORM))
+			t->SetWorldMatrix(world);
 		if (app)
 		{
 			Stage(std::move(object));
-			if (!entries.empty()) Invoke({{"op", "bind"}, {"entries", entries}});
+			if (!entries.empty())
+				Invoke({{"op", "bind"}, {"entries", entries}});
 		}
-		else Root()->AddChildren(object.release());
+		else
+			Root()->AddChildren(object.release());
 	}
 
 	void Step(ModuleAudio& audio)
 	{
-		if (!GameTime::ConsumeFrame()) return;
+		if (!GameTime::ConsumeFrame())
+			return;
 		ComponentDirector::Step(Root(), audio);
 		if (!app)
 		{

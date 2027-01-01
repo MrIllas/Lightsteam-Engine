@@ -38,8 +38,7 @@ public:
 	};
 
 	void Begin();
-	void Message(int index, bool user, const std::string& text, const Ember::Turn* reply = nullptr,
-		const std::string& document = {});
+	void Message(int index, bool user, const std::string& text, const Ember::Turn* reply = nullptr, const std::string& document = {});
 	static void ClearImages();
 	Selection End(bool chatActions = true);
 	void Reset();

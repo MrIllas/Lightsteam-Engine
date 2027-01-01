@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 #include <set>
 #include <string>
@@ -30,7 +30,7 @@ public:
 	// The inset is the room that Ember Chat takes on the right and the Library at the bottom.
 	void DrawDockSpace(ImVec2 inset);
 	// The space left for the Scene, the Game or an asset editor.
-	const ImRect& ViewArea() const { return viewArea; }
+	const ImRect& ViewArea() const;
 	// True for a panel beside the Scene, also while it is closed.
 	static bool Docked(const Window& panel);
 	// Leaves every panel floating. Call it only between frames.

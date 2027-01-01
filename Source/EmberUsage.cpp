@@ -1,4 +1,5 @@
 #include "EmberUsage.h"
+#include "Tools/NlohmannUtilities.h"
 #include "GameConfig.h"
 #include <ctime>
 #include <format>
@@ -24,9 +25,8 @@ namespace Ember
 {
 	Json SaveUsage(const Usage& usage)
 	{
-		Json data = {{"input", usage.input}, {"output", usage.output}, {"cached", usage.cached},
-			{"reasoning", usage.reasoning}, {"total", usage.total}, {"requests", usage.requests},
-			{"unreported", usage.unreported}, {"unpriced", usage.unpriced}};
+		Json data = {{"input", usage.input}, {"output", usage.output}, {"cached", usage.cached}, {"reasoning", usage.reasoning},
+			{"total", usage.total}, {"requests", usage.requests}, {"unreported", usage.unreported}, {"unpriced", usage.unpriced}};
 		if (usage.cost)
 		{
 			data["cost"] = *usage.cost;
@@ -121,13 +121,19 @@ namespace Ember
 			throw std::runtime_error("Unknown usage format.");
 		}
 		std::map<Day, ModelUsage> loaded;
-		for (const auto& [date, providers] : data.at("days").items())
+		for (const NlohmannUtilities::Item<const nlohmann::json>& dateEntry : data.at("days").items())
 		{
+			const std::string& date = dateEntry.key();
+			const nlohmann::json& providers = dateEntry.value();
 			ModelUsage& models = loaded[ReadDay(date)];
-			for (const auto& [provider, entries] : providers.items())
+			for (const NlohmannUtilities::Item<const nlohmann::json>& providerEntry : providers.items())
 			{
-				for (const auto& [model, usage] : entries.items())
+				const std::string& provider = providerEntry.key();
+				const nlohmann::json& entries = providerEntry.value();
+				for (const NlohmannUtilities::Item<const nlohmann::json>& modelEntry : entries.items())
 				{
+					const std::string& model = modelEntry.key();
+					const nlohmann::json& usage = modelEntry.value();
 					models[{provider, model}] = ReadUsage(usage);
 				}
 			}
@@ -138,14 +144,31 @@ namespace Ember
 	void UsageLog::Save() const
 	{
 		Json saved = Json::object();
-		for (const auto& [day, models] : days)
+		for (const std::pair<const Ember::Day, Ember::ModelUsage>& dayEntry : days)
 		{
+			const Ember::Day& day = dayEntry.first;
+			const Ember::ModelUsage& models = dayEntry.second;
 			Json& providers = saved[std::format("{:%F}", day)];
-			for (const auto& [key, usage] : models)
+			for (const std::pair<const Ember::UsageKey, Ember::Usage>& keyEntry : models)
 			{
+				const Ember::UsageKey& key = keyEntry.first;
+				const Ember::Usage& usage = keyEntry.second;
 				providers[key.provider][key.model] = SaveUsage(usage);
 			}
 		}
 		GameFiles::Replace(file, Json{{"format", 1}, {"days", std::move(saved)}}.dump(2));
+	}
+}
+
+namespace Ember
+{
+	bool UsageLog::IsOpen() const
+	{
+		return !file.empty();
+	}
+
+	const std::map<Day, ModelUsage>& UsageLog::Days() const
+	{
+		return days;
 	}
 }

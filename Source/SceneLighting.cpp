@@ -1,4 +1,5 @@
 #include "SceneLighting.h"
+#include "Tools/NlohmannUtilities.h"
 #include "PlayerAPI.h"
 #include "LSUUID.h"
 #include "GameConfig.h"
@@ -28,12 +29,12 @@ namespace
 		for (int i = 0; i < 3; ++i)
 		{
 			const float energy = radiance[i];
-			auto& first = view.skyIrradiance[i];
+			float (&first)[4] = view.skyIrradiance[i];
 			first[0] += energy * 2 * x;
 			first[1] += energy * 2 * y;
 			first[2] += energy * 2 * z;
 			first[3] += energy * (1 - .3125f * pole);
-			auto& second = view.skyIrradiance[i + 3];
+			float (&second)[4] = view.skyIrradiance[i + 3];
 			second[0] += energy * 3.75f * x * y;
 			second[1] += energy * 3.75f * y * z;
 			second[2] += energy * .9375f * pole;
@@ -55,9 +56,10 @@ namespace
 		const DiffuseSky sky(camera, parameters);
 		constexpr int bands = 16;
 		constexpr int slices = 8;
-		for (auto& coefficient : view.skyIrradiance)
+		for (float (&coefficient)[4] : view.skyIrradiance)
 		{
-			for (auto& value : coefficient) value = 0;
+			for (float& value : coefficient)
+				value = 0;
 		}
 		for (int band = 0; band < bands; ++band)
 		{
@@ -79,10 +81,12 @@ namespace
 
 	bool VectorInRange(const SceneLighting::Json& data, float minimum, float maximum)
 	{
-		if (!data.is_array() || data.size() != 3) return false;
-		for (const auto& value : data)
+		if (!data.is_array() || data.size() != 3)
+			return false;
+		for (const nlohmann::ordered_json& value : data)
 		{
-			if (!value.is_number() || !(value >= minimum && value <= maximum)) return false;
+			if (!value.is_number() || !(value >= minimum && value <= maximum))
+				return false;
 		}
 		return true;
 	}
@@ -90,30 +94,31 @@ namespace
 	bool ValidVolumes(const SceneLighting::Json& volumes, bool fog)
 	{
 		const int maximum = fog ? Graphics::fogVolumeCount : Graphics::detailVolumeCount;
-		if (!volumes.is_array() || volumes.size() > size_t(maximum)) return false;
-		for (const auto& entry : volumes)
+		if (!volumes.is_array() || volumes.size() > size_t(maximum))
+			return false;
+		for (const nlohmann::ordered_json& entry : volumes)
 		{
 			if (!entry.is_object() || !entry.contains("center") || !VectorInRange(entry.at("center"), -1e6f, 1e6f))
 				return false;
 			auto scalar = [&](const char* key, float minimum, float maximum)
 			{
-				return entry.contains(key) && entry.at(key).is_number() &&
-					entry.at(key) >= minimum && entry.at(key) <= maximum;
+				return entry.contains(key) && entry.at(key).is_number() && entry.at(key) >= minimum && entry.at(key) <= maximum;
 			};
 			if (fog)
 			{
 				if (entry.size() != 5 || !entry.contains("extents") || !VectorInRange(entry.at("extents"), .001f, 1e6f) ||
-					!entry.contains("color") || !VectorInRange(entry.at("color"), 0, 1) ||
-					!scalar("density", 0, 2) || !scalar("fade", 0, 1)) return false;
+					!entry.contains("color") || !VectorInRange(entry.at("color"), 0, 1) || !scalar("density", 0, 2) || !scalar("fade", 0, 1))
+					return false;
 			}
-			else if (entry.size() != 2 || !scalar("spacing", .1f, 1000)) return false;
+			else if (entry.size() != 2 || !scalar("spacing", .1f, 1000))
+				return false;
 		}
 		return true;
 	}
 }
 
-DiffuseSky::DiffuseSky(const Camera& camera, const float4& parameters) :
-	sun(camera.sunDirection), light(camera.sunColor), aerosol(.022f * parameters.x), cover(parameters.y)
+DiffuseSky::DiffuseSky(const Camera& camera, const float4& parameters)
+	: sun(camera.sunDirection), light(camera.sunColor), aerosol(.022f * parameters.x), cover(parameters.y)
 {
 	if (sun.LengthSq() < .5f)
 	{
@@ -146,33 +151,37 @@ float3 DiffuseSky::Radiance(const float3& ray) const
 		const float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
 		const float air = (1 - expf(-extinction * mass)) / extinction * (scatter + multiple[i]);
 		rgb[i] += light[i] * std::lerp(.08f * day + .04f, air, horizon);
-		if (ray.y > 0) rgb[i] = std::lerp(rgb[i], rgb[i] * .18f + light[i] * (.24f + .38f * day), cover);
+		if (ray.y > 0)
+			rgb[i] = std::lerp(rgb[i], rgb[i] * .18f + light[i] * (.24f + .38f * day), cover);
 	}
 	return rgb;
 }
 
 SceneLighting::Json SceneLighting::Validate(const Json& values)
 {
-	Json result = {{"version", 1}, {"skybox", ""}, {"sun", ""}, {"followSun", true},
-		{"daylight", 1.f}, {"rotation", 0.f}, {"exposure", 1.f}, {"tint", {1.f, 1.f, 1.f}},
-		{"ambient", {.35f, .37f, .42f}}, {"irradianceIntensity", .65f}, {"specularIntensity", 1.f},
-		{"atmosphere", false}, {"clouds", false}, {"turbidity", 2.f}, {"cloudCoverage", .5f}, {"cloudSpeed", .02f},
-		{"volumetricClouds", false}, {"cloudHeight", 350.f}, {"cloudDepth", 90.f},
-		{"cloudShadows", 0.f}, {"aerialPerspective", 0.f},
-		{"volumetricFog", false}, {"lightShafts", false}, {"volumeDensity", .015f}, {"volumeDistance", 80.f},
-		{"shaftStrength", 1.f}, {"localFog", Json::array()},
-		{"dynamicGI", false}, {"giCenter", {0.f, 2.f, 0.f}}, {"giSpacing", 3.f}, {"giStrength", 1.f},
-		{"giAdaptive", false}, {"giVolumes", Json::array()},
-		{"fogDensity", 0.f}, {"fogHeight", 0.f}, {"fogFalloff", .1f}, {"fogColor", {.7f, .78f, .87f}}};
-	if (!values.is_object()) throw std::runtime_error("Expected a Lighting asset.");
-	for (const auto& [key, value] : values.items())
+	Json result = {{"version", 1}, {"skybox", ""}, {"sun", ""}, {"followSun", true}, {"daylight", 1.f}, {"rotation", 0.f}, {"exposure", 1.f},
+		{"tint", {1.f, 1.f, 1.f}}, {"ambient", {.35f, .37f, .42f}}, {"irradianceIntensity", .65f}, {"specularIntensity", 1.f},
+		{"atmosphere", false}, {"clouds", false}, {"turbidity", 2.f}, {"cloudCoverage", .5f}, {"cloudSpeed", .02f}, {"volumetricClouds", false},
+		{"cloudHeight", 350.f}, {"cloudDepth", 90.f}, {"cloudShadows", 0.f}, {"aerialPerspective", 0.f}, {"volumetricFog", false},
+		{"lightShafts", false}, {"volumeDensity", .015f}, {"volumeDistance", 80.f}, {"shaftStrength", 1.f}, {"localFog", Json::array()},
+		{"dynamicGI", false}, {"giCenter", {0.f, 2.f, 0.f}}, {"giSpacing", 3.f}, {"giStrength", 1.f}, {"giAdaptive", false},
+		{"giVolumes", Json::array()}, {"fogDensity", 0.f}, {"fogHeight", 0.f}, {"fogFalloff", .1f}, {"fogColor", {.7f, .78f, .87f}}};
+	if (!values.is_object())
+		throw std::runtime_error("Expected a Lighting asset.");
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& keyEntry : values.items())
 	{
-		if (!result.contains(key)) throw std::runtime_error("Unknown lighting setting " + key);
-		const auto& expected = result.at(key);
+		const std::string& key = keyEntry.key();
+		const nlohmann::ordered_json& value = keyEntry.value();
+		if (!result.contains(key))
+			throw std::runtime_error("Unknown lighting setting " + key);
+		const nlohmann::ordered_json& expected = result.at(key);
 		bool valid = false;
-		if (key == "version") valid = value.is_number_integer() && value == 1;
-		else if (key == "localFog" || key == "giVolumes") valid = ValidVolumes(value, key == "localFog");
-		else if (expected.is_boolean()) valid = value.is_boolean();
+		if (key == "version")
+			valid = value.is_number_integer() && value == 1;
+		else if (key == "localFog" || key == "giVolumes")
+			valid = ValidVolumes(value, key == "localFog");
+		else if (expected.is_boolean())
+			valid = value.is_boolean();
 		else if (expected.is_string())
 		{
 			valid = value.is_string() && value.get_ref<const std::string&>().find_first_of("/\\\r\n") == std::string::npos;
@@ -180,33 +189,47 @@ SceneLighting::Json SceneLighting::Validate(const Json& values)
 		else if (expected.is_array())
 		{
 			valid = value.is_array() && value.size() == 3;
-			for (const auto& v : value)
+			for (const nlohmann::ordered_json& v : value)
 			{
-				if (key == "giCenter") valid = valid && v.is_number() && std::abs(v.get<float>()) <= 1e6f;
-				else valid = valid && v.is_number() && v >= 0 && v <= 1;
+				if (key == "giCenter")
+					valid = valid && v.is_number() && std::abs(v.get<float>()) <= 1e6f;
+				else
+					valid = valid && v.is_number() && v >= 0 && v <= 1;
 			}
 		}
 		else if (value.is_number())
 		{
 			const float v = value.get<float>();
-			if (key == "fogHeight" || key == "rotation") valid = std::abs(v) <= 1e6f;
-			else if (key == "turbidity") valid = v >= 1 && v <= 10;
-			else if (key == "cloudSpeed") valid = std::abs(v) <= 1;
-			else if (key == "cloudCoverage" || key == "cloudShadows" || key == "aerialPerspective") valid = v >= 0 && v <= 1;
-			else if (key == "cloudHeight" || key == "cloudDepth") valid = v >= 1 && v <= 100000;
-			else if (key == "volumeDensity") valid = v >= 0 && v <= 2;
-			else if (key == "volumeDistance") valid = v >= .1f && v <= 10000;
-			else if (key == "giSpacing") valid = v >= .1f && v <= 1000;
+			if (key == "fogHeight" || key == "rotation")
+				valid = std::abs(v) <= 1e6f;
+			else if (key == "turbidity")
+				valid = v >= 1 && v <= 10;
+			else if (key == "cloudSpeed")
+				valid = std::abs(v) <= 1;
+			else if (key == "cloudCoverage" || key == "cloudShadows" || key == "aerialPerspective")
+				valid = v >= 0 && v <= 1;
+			else if (key == "cloudHeight" || key == "cloudDepth")
+				valid = v >= 1 && v <= 100000;
+			else if (key == "volumeDensity")
+				valid = v >= 0 && v <= 2;
+			else if (key == "volumeDistance")
+				valid = v >= .1f && v <= 10000;
+			else if (key == "giSpacing")
+				valid = v >= .1f && v <= 1000;
 			else
 			{
 				float limit = 64;
-				if (key == "daylight") limit = 8;
-				if (key == "fogDensity") limit = 2;
-				if (key == "fogFalloff") limit = 10;
+				if (key == "daylight")
+					limit = 8;
+				if (key == "fogDensity")
+					limit = 2;
+				if (key == "fogFalloff")
+					limit = 10;
 				valid = v >= 0 && v <= limit;
 			}
 		}
-		if (!valid) throw std::runtime_error("Invalid lighting setting " + key);
+		if (!valid)
+			throw std::runtime_error("Invalid lighting setting " + key);
 		result[key] = value;
 	}
 	return result;
@@ -244,7 +267,7 @@ SceneLighting::SceneLighting(const Json& data)
 	volumeDensity = data.at("volumeDensity");
 	volumeDistance = data.at("volumeDistance");
 	shaftStrength = data.at("shaftStrength");
-	for (const auto& region : data.at("localFog"))
+	for (const nlohmann::ordered_json& region : data.at("localFog"))
 	{
 		if (region.at("density") > 0)
 			localFog.push_back({Color(region.at("center")), Color(region.at("extents")), Color(region.at("color")),
@@ -252,7 +275,7 @@ SceneLighting::SceneLighting(const Json& data)
 	}
 	dynamicGI = data.at("dynamicGI");
 	giAdaptive = data.at("giAdaptive");
-	for (const auto& region : data.at("giVolumes"))
+	for (const nlohmann::ordered_json& region : data.at("giVolumes"))
 		giVolumes.push_back({Color(region.at("center")), region.at("spacing").get<float>()});
 	giCenter = Color(data.at("giCenter"));
 	giSpacing = data.at("giSpacing");
@@ -284,18 +307,21 @@ void SceneLighting::Collect(const GameObject& root, RenderScene& scene)
 	float brightest = -1;
 	for (size_t i = 0; i < scene.lights.size(); ++i)
 	{
-		const auto& light = scene.lights[i];
-		if (light.position[3] != 0) continue;
-		const auto* owner = scene.lightOwners[i];
+		const Graphics::LightData& light = scene.lights[i];
+		if (light.position[3] != 0)
+			continue;
+		const GameObject* owner = scene.lightOwners[i];
 		const bool selected = owner && !authored.empty() && owner->uuid == authored;
 		const float power = light.color[0] + light.color[1] + light.color[2];
 		const unsigned id = unsigned(light.spot[3]);
-		if (!selected && (power < brightest || (power == brightest && id >= scene.sunId))) continue;
+		if (!selected && (power < brightest || (power == brightest && id >= scene.sunId)))
+			continue;
 		brightest = power;
 		scene.sunId = id;
 		scene.sunDirection = -float3(light.direction[0], light.direction[1], light.direction[2]);
 		scene.sunColor = float3(light.color[0], light.color[1], light.color[2]);
-		if (selected) break;
+		if (selected)
+			break;
 	}
 }
 
@@ -304,8 +330,9 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 	camera.environment = camera.options.overrideEnvironment ? nullptr : scene.lighting;
 	camera.sunDirection = scene.sunDirection;
 	camera.sunColor = scene.sunColor;
-	if (!camera.environment) return;
-	const auto& lighting = *camera.environment;
+	if (!camera.environment)
+		return;
+	const SceneLighting& lighting = *camera.environment;
 	camera.options.skybox = lighting.skybox;
 	camera.options.daylight = lighting.daylight;
 	if (lighting.atmosphere && lighting.skybox.empty() && camera.Pipeline() != GraphicsPipeline::Polyx)
@@ -371,7 +398,8 @@ void SceneLighting::Apply(Graphics::ViewData& view, const Json* sky) const
 		angle += sky->at("rotation").get<float>();
 		color = color.Mul(ShaderValues::ToLinear(float4(Color(sky->at("tint")), 1))) * sky->at("exposure").get<float>();
 	}
-	else color *= daylight;
+	else
+		color *= daylight;
 	angle = math::DegToRad(angle);
 	view.environment[0] = cosf(angle);
 	view.environment[1] = sinf(angle);
@@ -388,18 +416,19 @@ float4 SceneLighting::SkyParameters(float time) const
 
 float4 SceneLighting::CloudLayer() const
 {
-	return float4(cloudHeight, clouds && volumetricClouds ? cloudDepth : 0.f,
-		clouds ? cloudShadows : 0.f, atmosphere && skybox.empty() ? aerialPerspective : 0.f);
+	return float4(cloudHeight, clouds && volumetricClouds ? cloudDepth : 0.f, clouds ? cloudShadows : 0.f,
+		atmosphere && skybox.empty() ? aerialPerspective : 0.f);
 }
 
 void SceneLighting::ApplyWorld(Graphics::ViewData& view, const Camera& camera) const
 {
 	ApplySun(view, camera);
-	const auto sky = SkyParameters(view.time[1]);
+	const float4 sky = SkyParameters(view.time[1]);
 	memcpy(view.worldSky, sky.ptr(), sizeof view.worldSky);
-	const auto layer = CloudLayer();
+	const float4 layer = CloudLayer();
 	memcpy(view.cloudLayer, layer.ptr(), sizeof view.cloudLayer);
-	if (sky.x > 0 && view.environment[2] > 0) IntegrateSky(view, camera, sky);
+	if (sky.x > 0 && view.environment[2] > 0)
+		IntegrateSky(view, camera, sky);
 	if (!camera.showFog || camera.options.debugView)
 	{
 		view.cloudLayer[3] = 0;
@@ -407,11 +436,11 @@ void SceneLighting::ApplyWorld(Graphics::ViewData& view, const Camera& camera) c
 	}
 	for (size_t i = 0; i < localFog.size(); ++i)
 	{
-		const auto& volume = localFog[i];
-		auto& region = view.localFog[i];
+		const SceneLighting::FogVolume& volume = localFog[i];
+		Graphics::LocalFog& region = view.localFog[i];
 		const float4 center(volume.center, volume.density);
 		const float4 extents(volume.extents, volume.fade);
-		const auto color = ShaderValues::ToLinear(float4(volume.color, 1));
+		const float4 color = ShaderValues::ToLinear(float4(volume.color, 1));
 		memcpy(region.centerDensity, center.ptr(), sizeof region.centerDensity);
 		memcpy(region.extentsFade, extents.ptr(), sizeof region.extentsFade);
 		memcpy(region.color, color.ptr(), sizeof region.color);

@@ -3,7 +3,7 @@
 
 void WindowProjectSettings::DrawPolyxQuality(PolyxQuality& polyx)
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
 	if (ImGui::CollapsingHeader("Pixel grid", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		int fit = int(polyx.pixelFit);

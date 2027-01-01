@@ -21,7 +21,8 @@ namespace Ember
 	using Microsoft::WRL::ComPtr;
 	static void Check(HRESULT hr)
 	{
-		if (FAILED(hr)) throw std::runtime_error("Cannot decode or play this media format.");
+		if (FAILED(hr))
+			throw std::runtime_error("Cannot decode or play this media format.");
 	}
 	static ComPtr<IWICImagingFactory> Factory()
 	{
@@ -30,7 +31,8 @@ namespace Ember
 			HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 			~Apartment()
 			{
-				if (SUCCEEDED(hr)) CoUninitialize();
+				if (SUCCEEDED(hr))
+					CoUninitialize();
 			}
 		};
 		thread_local Apartment apartment;
@@ -41,14 +43,15 @@ namespace Ember
 
 	static Picture Pixels(IWICBitmapSource* source, int limit)
 	{
-		auto wic = Factory();
+		Microsoft::WRL::ComPtr<IWICImagingFactory> wic = Factory();
 		UINT w = 0, h = 0;
 		Check(source->GetSize(&w, &h));
-		if (!w || !h || uint64_t(w) * h > 100000000) throw std::runtime_error("Unsupported image dimensions.");
+		if (!w || !h || uint64_t(w) * h > 100000000)
+			throw std::runtime_error("Unsupported image dimensions.");
 		ComPtr<IWICBitmapScaler> scale;
 		if (std::max(w, h) > unsigned(limit))
 		{
-			auto ratio = double(limit) / std::max(w, h);
+			double ratio = double(limit) / std::max(w, h);
 			w = std::max(1u, UINT(w * ratio));
 			h = std::max(1u, UINT(h * ratio));
 			Check(wic->CreateBitmapScaler(&scale));
@@ -66,17 +69,17 @@ namespace Ember
 	Picture FileIcon(const std::string& filename)
 	{
 		SHFILEINFOW info{};
-		const auto type = Native("file" + Extension(filename));
-		if (!SHGetFileInfoW(type.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info),
-				SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES)) return {};
-		auto icon = std::unique_ptr<std::remove_pointer_t<HICON>, decltype(&DestroyIcon)>(info.hIcon, DestroyIcon);
+		const std::filesystem::path type = Native("file" + Extension(filename));
+		if (!SHGetFileInfoW(type.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES))
+			return {};
+		std::unique_ptr<std::remove_pointer_t<HICON>, decltype(&DestroyIcon)> icon(info.hIcon, DestroyIcon);
 		ComPtr<IWICBitmap> bitmap;
 		Check(Factory()->CreateBitmapFromHICON(icon.get(), &bitmap));
 		return Pixels(bitmap.Get(), 48);
 	}
 	Picture Decode(const std::string& data, int limit)
 	{
-		auto wic = Factory();
+		Microsoft::WRL::ComPtr<IWICImagingFactory> wic = Factory();
 		ComPtr<IWICStream> stream;
 		Check(wic->CreateStream(&stream));
 		Check(stream->InitializeFromMemory((BYTE*)data.data(), DWORD(data.size())));
@@ -92,13 +95,18 @@ namespace Ember
 	}
 	Picture DecodeTexture(const std::string& data, const std::string& path, int limit)
 	{
-		auto ext = Extension(path);
+		std::string ext = Extension(path);
 		ILenum type = IL_TYPE_UNKNOWN;
-		if (data.starts_with("8BPS")) type = IL_PSD;
-		else if (data.starts_with("DDS ")) type = IL_DDS;
-		else if (ext == ".tga" || data.ends_with(std::string_view("TRUEVISION-XFILE.\0", 18))) type = IL_TGA;
-		else return Decode(data, limit);
-		if (data.empty() || data.size() > UINT32_MAX) throw std::runtime_error("Invalid texture size.");
+		if (data.starts_with("8BPS"))
+			type = IL_PSD;
+		else if (data.starts_with("DDS "))
+			type = IL_DDS;
+		else if (ext == ".tga" || data.ends_with(std::string_view("TRUEVISION-XFILE.\0", 18)))
+			type = IL_TGA;
+		else
+			return Decode(data, limit);
+		if (data.empty() || data.size() > UINT32_MAX)
+			throw std::runtime_error("Invalid texture size.");
 		struct Scope
 		{
 			std::lock_guard<std::mutex> lock{DevILUtilities::imageMutex};
@@ -121,15 +129,17 @@ namespace Ember
 		{
 			throw std::runtime_error("Invalid texture.");
 		}
-		auto w = ilGetInteger(IL_IMAGE_WIDTH), h = ilGetInteger(IL_IMAGE_HEIGHT);
-		if (w <= 0 || h <= 0 || int64_t(w) * h > 100000000) throw std::runtime_error("Invalid texture dimensions.");
+		ILint w = ilGetInteger(IL_IMAGE_WIDTH), h = ilGetInteger(IL_IMAGE_HEIGHT);
+		if (w <= 0 || h <= 0 || int64_t(w) * h > 100000000)
+			throw std::runtime_error("Invalid texture dimensions.");
 		ComPtr<IWICBitmap> bitmap;
 		Check(Factory()->CreateBitmapFromMemory(w, h, GUID_WICPixelFormat32bppRGBA, w * 4, w * h * 4, ilGetData(), &bitmap));
 		return Pixels(bitmap.Get(), limit);
 	}
 	std::string Picture::Png() const
 	{
-		if (rgba.empty()) throw std::runtime_error("Missing pixels.");
+		if (rgba.empty())
+			throw std::runtime_error("Missing pixels.");
 		ComPtr<IStream> stream;
 		Check(CreateStreamOnHGlobal(nullptr, TRUE, &stream));
 		ComPtr<IWICBitmapEncoder> encoder;
@@ -139,10 +149,11 @@ namespace Ember
 		Check(encoder->CreateNewFrame(&frame, nullptr));
 		Check(frame->Initialize(nullptr));
 		Check(frame->SetSize(width, height));
-		auto format = GUID_WICPixelFormat32bppBGRA;
+		_GUID format = GUID_WICPixelFormat32bppBGRA;
 		Check(frame->SetPixelFormat(&format));
-		if (format != GUID_WICPixelFormat32bppBGRA) throw std::runtime_error("PNG format unavailable.");
-		auto bgra = rgba;
+		if (format != GUID_WICPixelFormat32bppBGRA)
+			throw std::runtime_error("PNG format unavailable.");
+		std::vector<unsigned char> bgra = rgba;
 		for (size_t i = 0; i < bgra.size(); i += 4)
 		{
 			std::swap(bgra[i], bgra[i + 2]);
@@ -159,40 +170,49 @@ namespace Ember
 	}
 	Picture Clipboard()
 	{
-		if (!OpenClipboard(nullptr)) return {};
+		if (!OpenClipboard(nullptr))
+			return {};
 		struct Close
 		{
-			~Close() { CloseClipboard(); }
+			~Close()
+			{
+				CloseClipboard();
+			}
 		} close;
-		if (auto png = GetClipboardData(RegisterClipboardFormatW(L"PNG")))
+		if (HANDLE png = GetClipboardData(RegisterClipboardFormatW(L"PNG")))
 		{
-			auto size = GlobalSize(png);
+			SIZE_T size = GlobalSize(png);
 			if (size && size <= 128 * 1024 * 1024)
 			{
-				if (auto* data = static_cast<const char*>(GlobalLock(png)))
+				if (const char* data = static_cast<const char*>(GlobalLock(png)))
 				{
 					struct Unlock
 					{
 						HANDLE mem;
-						~Unlock() { GlobalUnlock(mem); }
+						~Unlock()
+						{
+							GlobalUnlock(mem);
+						}
 					} unlock{png};
 					return Decode(std::string(data, size), 8192);
 				}
 			}
 		}
-		auto handle = (HBITMAP)GetClipboardData(CF_BITMAP);
-		if (!handle) return {};
+		HBITMAP handle = (HBITMAP)GetClipboardData(CF_BITMAP);
+		if (!handle)
+			return {};
 		ComPtr<IWICBitmap> bitmap;
 		Check(Factory()->CreateBitmapFromHBITMAP(handle, nullptr, WICBitmapIgnoreAlpha, &bitmap));
 		return Pixels(bitmap.Get(), 8192);
 	}
 	void Picture::Copy() const
 	{
-		auto encoded = Png();
-		if (rgba.empty() || !OpenClipboard(GetActiveWindow())) throw std::runtime_error("Cannot open clipboard.");
+		std::string encoded = Png();
+		if (rgba.empty() || !OpenClipboard(GetActiveWindow()))
+			throw std::runtime_error("Cannot open clipboard.");
 		EmptyClipboard();
-		auto mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(BITMAPINFOHEADER) + rgba.size());
-		auto* head = (BITMAPINFOHEADER*)GlobalLock(mem);
+		void* mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(BITMAPINFOHEADER) + rgba.size());
+		tagBITMAPINFOHEADER* head = (BITMAPINFOHEADER*)GlobalLock(mem);
 		if (head)
 		{
 			head->biSize = sizeof(*head);
@@ -200,7 +220,7 @@ namespace Ember
 			head->biHeight = -height;
 			head->biPlanes = 1;
 			head->biBitCount = 32;
-			auto* out = (BYTE*)(head + 1);
+			unsigned char* out = (BYTE*)(head + 1);
 			for (size_t i = 0; i < rgba.size(); i += 4)
 			{
 				out[i] = rgba[i + 2];
@@ -211,20 +231,24 @@ namespace Ember
 			GlobalUnlock(mem);
 		}
 		bool ok = head && SetClipboardData(CF_DIB, mem);
-		if (!ok) GlobalFree(mem);
-		if (auto bytes = GlobalAlloc(GMEM_MOVEABLE, encoded.size()))
+		if (!ok)
+			GlobalFree(mem);
+		if (void* bytes = GlobalAlloc(GMEM_MOVEABLE, encoded.size()))
 		{
-			auto* data = GlobalLock(bytes);
+			void* data = GlobalLock(bytes);
 			if (data)
 			{
 				memcpy(data, encoded.data(), encoded.size());
 				GlobalUnlock(bytes);
 			}
-			if (data && SetClipboardData(RegisterClipboardFormatW(L"PNG"), bytes)) ok = true;
-			else GlobalFree(bytes);
+			if (data && SetClipboardData(RegisterClipboardFormatW(L"PNG"), bytes))
+				ok = true;
+			else
+				GlobalFree(bytes);
 		}
 		CloseClipboard();
-		if (!ok) throw std::runtime_error("Cannot copy image.");
+		if (!ok)
+			throw std::runtime_error("Cannot copy image.");
 	}
 
 	void MediaPlayer::Play(const fs::path& source, bool showWindow)
@@ -232,8 +256,8 @@ namespace Ember
 		Stop();
 		Factory();
 		Check(MFStartup(MF_VERSION));
-		auto hwnd = CreateWindowExW(0, L"STATIC", L"Ember media", WS_OVERLAPPEDWINDOW | (showWindow ? WS_VISIBLE : 0),
-			CW_USEDEFAULT, CW_USEDEFAULT, 760, 460, GetActiveWindow(), nullptr, GetModuleHandleW(nullptr), nullptr);
+		HWND hwnd = CreateWindowExW(0, L"STATIC", L"Ember media", WS_OVERLAPPEDWINDOW | (showWindow ? WS_VISIBLE : 0), CW_USEDEFAULT,
+			CW_USEDEFAULT, 760, 460, GetActiveWindow(), nullptr, GetModuleHandleW(nullptr), nullptr);
 		if (!hwnd)
 		{
 			MFShutdown();
@@ -241,7 +265,7 @@ namespace Ember
 		}
 		window = hwnd;
 		IMFPMediaPlayer* media = nullptr;
-		auto hr = MFPCreateMediaPlayer(fs::absolute(source).c_str(), TRUE, 0, nullptr, hwnd, &media);
+		HRESULT hr = MFPCreateMediaPlayer(fs::absolute(source).c_str(), TRUE, 0, nullptr, hwnd, &media);
 		if (FAILED(hr))
 		{
 			Stop();
@@ -251,7 +275,7 @@ namespace Ember
 	}
 	void MediaPlayer::Stop()
 	{
-		if (auto* p = (IMFPMediaPlayer*)player)
+		if (IMFPMediaPlayer* p = (IMFPMediaPlayer*)player)
 		{
 			p->Shutdown();
 			p->Release();
@@ -259,9 +283,18 @@ namespace Ember
 		}
 		if (window)
 		{
-			if (IsWindow((HWND)window)) DestroyWindow((HWND)window);
+			if (IsWindow((HWND)window))
+				DestroyWindow((HWND)window);
 			window = nullptr;
 			MFShutdown();
 		}
+	}
+}
+
+namespace Ember
+{
+	MediaPlayer::~MediaPlayer()
+	{
+		Stop();
 	}
 }

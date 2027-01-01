@@ -25,7 +25,6 @@
 #include "EmberVault.h"
 #include "Renderer.h"
 #include "GameTime.h"
-#include "FrameBuffer.h"
 #include "GameObject.h"
 #include <algorithm>
 #include <utility>
@@ -36,7 +35,7 @@ namespace
 	// popups, tooltips and viewport-wide foreground lists are separate owners.
 	Ember::Picture CapturePanel(ImGuiWindow* root, const ImRect* region = nullptr)
 	{
-		auto* source = root->Viewport->DrawData;
+		ImDrawData* source = root->Viewport->DrawData;
 		if (!source || !source->Valid || source->FrameCount != ImGui::GetFrameCount())
 		{
 			throw std::runtime_error("Window has no current drawing data.");
@@ -54,26 +53,28 @@ namespace
 		{
 			heading._ResetForNewFrame();
 			heading.PushTexture(ImGui::GetIO().Fonts->TexRef);
-			const auto pos = root->Pos;
+			const ImVec2 pos = root->Pos;
 			ImVec2 end{pos.x + root->Size.x, pos.y + ImGui::GetFrameHeight()};
 			heading.PushClipRect(pos, end);
 			heading.AddRectFilled(pos, end, ImGui::GetColorU32(ImGuiCol_TabSelected));
-			auto padding = ImGui::GetStyle().FramePadding;
+			ImVec2 padding = ImGui::GetStyle().FramePadding;
 			heading.AddText({pos.x + padding.x, pos.y + padding.y}, ImGui::GetColorU32(ImGuiCol_Text), root->Name);
 			heading.PopClipRect();
 			heading.PopTexture();
 			data.AddDrawList(&heading);
 		}
-		for (auto* list : source->CmdLists)
+		for (ImDrawList* list : source->CmdLists)
 		{
-			for (auto* child : ImGui::GetCurrentContext()->Windows)
+			for (ImGuiWindow* child : ImGui::GetCurrentContext()->Windows)
 			{
-				if (child->DrawList != list || child->RootWindow != root || !child->Active || child->Hidden) continue;
-				if (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_DockNodeHost)) continue;
-				const auto& platform = ImGui::GetPlatformIO();
-				for (auto& command : list->CmdBuffer)
+				if (child->DrawList != list || child->RootWindow != root || !child->Active || child->Hidden)
+					continue;
+				if (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_DockNodeHost))
+					continue;
+				const ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+				for (ImDrawCmd& command : list->CmdBuffer)
 				{
-					auto callback = command.UserCallback;
+					ImDrawCallback callback = command.UserCallback;
 					if (callback && callback != platform.DrawCallback_SetSamplerNearest && callback != platform.DrawCallback_SetSamplerLinear)
 						throw std::runtime_error("Cannot isolate a panel with custom drawing callbacks.");
 				}
@@ -99,7 +100,7 @@ namespace
 			original = ImGui::GetCurrentContext();
 			frame = ImGui::CreateContext(original->IO.Fonts);
 			ImGui::SetCurrentContext(frame);
-			auto& io = ImGui::GetIO();
+			ImGuiIO& io = ImGui::GetIO();
 			io.DisplaySize = {960, 680};
 			io.ConfigFlags = ImGuiConfigFlags_DockingEnable;
 			io.BackendRendererUserData = original->IO.BackendRendererUserData;
@@ -127,7 +128,7 @@ namespace
 				paint();
 				ImGui::Render();
 			}
-			auto& data = *ImGui::GetDrawData();
+			ImDrawData& data = *ImGui::GetDrawData();
 			ImGui::SetCurrentContext(original);
 			data.OwnerViewport = ImGui::GetMainViewport();
 			Ember::Picture picture;
@@ -173,14 +174,17 @@ struct EmberCapture
 	Ember::Picture result, workerImage;
 	std::string error;
 
-	explicit EmberCapture(ModuleEditor& editor) : editor(editor) {}
+	explicit EmberCapture(ModuleEditor& editor) : editor(editor)
+	{
+	}
 
 	void Restore(int id)
 	{
-		if (!target || (id && id != owner)) return;
+		if (!target || (id && id != owner))
+			return;
 		if (clean)
 		{
-			auto* renderer = CameraProperties::Instance()->editorCamera.renderer;
+			Renderer* renderer = CameraProperties::Instance()->editorCamera.renderer;
 			if (renderer && renderer->cleanTarget == clean)
 			{
 				renderer->cleanTarget = 0;
@@ -203,7 +207,7 @@ struct EmberCapture
 
 	void DrawPreview()
 	{
-		auto* authored = editor.app->scene->Authored();
+		GameObject* authored = editor.app->scene->Authored();
 		const bool game = sources == Ember::Access::Game;
 		RenderScene scene;
 		Camera camera;
@@ -214,36 +218,39 @@ struct EmberCapture
 		{
 			Renderer::Collect(authored, scene);
 			GameCameras cameras;
-			if (cameraId.empty()) cameras.Collect(authored);
+			if (cameraId.empty())
+				cameras.Collect(authored);
 			else
 			{
-				auto* node = Scripts::Find(authored, cameraId);
-				auto* component = node ? node->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-				if (!component) throw std::runtime_error("No matching Game camera.");
+				GameObject* node = Scripts::Find(authored, cameraId);
+				ComponentCamera* component = node ? node->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+				if (!component)
+					throw std::runtime_error("No matching Game camera.");
 				component->SyncTransform();
 				cameras.primary = &component->camera;
 				cameras.screen.push_back(cameras.primary);
 			}
-			for (auto* source : cameras.screen)
+			for (Camera* source : cameras.screen)
 			{
-				auto& view = *copies.emplace_back(std::make_unique<Camera>());
+				Camera& view = *copies.emplace_back(std::make_unique<Camera>());
 				view.CopyView(*source);
-				if (source == cameras.primary) primary = &view;
+				if (source == cameras.primary)
+					primary = &view;
 				stack.push_back(&view);
 			}
 		}
 		else
 		{
 			Renderer::Collect(authored, scene, SceneProperties::Instance()->hidden);
-			const auto& own = editor.perspectives[owner].camera;
+			const std::shared_ptr<Camera>& own = editor.perspectives[owner].camera;
 			camera.CopyView(own ? *own : CameraProperties::Instance()->editorCamera);
 			stack.push_back(&camera);
 		}
 
-		auto* ui = editor.app->ui;
+		ModuleUI* ui = editor.app->ui;
 		if (stack.empty() && (!cameraId.empty() || !ui->HasOverlay(authored)))
 			throw std::runtime_error("No matching Game camera.");
-		const auto resolution = editor.gameView->Resolution();
+		const ImVec2 resolution = editor.gameView->Resolution();
 		width = game ? int(resolution.x) : 960;
 		height = game ? int(resolution.y) : 540;
 		if (width < 1 || height < 1)
@@ -253,10 +260,10 @@ struct EmberCapture
 		}
 		if (!cameraId.empty() && primary->options.mode == CameraOptions::Mode::Texture)
 		{
-			auto* asset = CameraAsset::Find(primary->options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+			CameraAsset* asset = CameraAsset::Find(primary->options.target, RESOURCE_TYPE::RENDER_TEXTURE);
 			if (asset && !asset->GetProjectFile().empty())
 			{
-				auto& dimensions = asset->Settings();
+				const nlohmann::ordered_json& dimensions = asset->Settings();
 				width = dimensions.at("width");
 				height = dimensions.at("height");
 			}
@@ -268,7 +275,8 @@ struct EmberCapture
 		try
 		{
 			Renderer::DrawStack(stack, width, height, scene);
-			if (cameraId.empty()) ui->DrawPreview(authored, width, height, *primary, !game);
+			if (cameraId.empty())
+				ui->DrawPreview(authored, width, height, *primary, !game);
 		}
 		catch (...)
 		{
@@ -281,14 +289,17 @@ struct EmberCapture
 
 	bool Poll(int id, Ember::Step& step, Ember::Permissions allowed, Ember::Picture& output)
 	{
-		if (target && id != owner) return false;
+		if (target && id != owner)
+			return false;
 		if (!target)
 		{
-			auto title = step.args.at("window").get<std::string>();
-			auto bit = Ember::WindowBit(title);
-			if (!bit || !(bit & allowed)) throw std::runtime_error("Window permission is missing.");
+			std::string title = step.args.at("window").get<std::string>();
+			unsigned int bit = Ember::WindowBit(title);
+			if (!bit || !(bit & allowed))
+				throw std::runtime_error("Window permission is missing.");
 			target = editor.PanelByTitle(title);
-			if (!target) throw std::runtime_error("Window is unavailable.");
+			if (!target)
+				throw std::runtime_error("Window is unavailable.");
 			owner = id;
 			sources = bit;
 			viewport = step.args.value("mode", "window") == "viewport";
@@ -298,7 +309,8 @@ struct EmberCapture
 			detached = editor.history->Detached();
 			liveOnly = step.args.value("view", "") == "user";
 			userView = cameraId.empty() && (liveOnly || (!detached && !step.args.contains("view") && step.args.value("save", false)));
-			if (!userView && (bit == Ember::Access::Game || bit == Ember::Access::Scene)) preview = Preview::Requested;
+			if (!userView && (bit == Ember::Access::Game || bit == Ember::Access::Scene))
+				preview = Preview::Requested;
 			attempts = 0;
 			frame = Graphics::FrameCount();
 		}
@@ -312,18 +324,23 @@ struct EmberCapture
 				if (view)
 				{
 					sources |= Ember::Access::Code | Ember::Access::Hierarchy | Ember::Access::Inspector | Ember::Access::Console;
-					if (sources & ~allowed) throw std::runtime_error("Background Play access was revoked.");
+					if (sources & ~allowed)
+						throw std::runtime_error("Background Play access was revoked.");
 					preview = Preview::Simulation;
 					if (!result.width && !workerImage.width)
 					{
 						Ember::Picture image;
-						if (!view->capture(cameraId, image)) return false;
+						if (!view->capture(cameraId, image))
+							return false;
 						workerImage = std::move(image);
 					}
 				}
-				else if (preview == Preview::Simulation) throw std::runtime_error("Isolated Play stopped during capture.");
-				else if (liveOnly) preview = Preview::Camera;
-				else if (Graphics::Recording()) DrawPreview();
+				else if (preview == Preview::Simulation)
+					throw std::runtime_error("Isolated Play stopped during capture.");
+				else if (liveOnly)
+					preview = Preview::Camera;
+				else if (Graphics::Recording())
+					DrawPreview();
 			}
 			catch (...)
 			{
@@ -333,7 +350,7 @@ struct EmberCapture
 		}
 		if (!error.empty())
 		{
-			auto message = error;
+			std::string message = error;
 			Restore(id);
 			throw std::runtime_error(message);
 		}
@@ -358,9 +375,10 @@ struct EmberCapture
 		using namespace Ember;
 		auto inspect = [](std::string_view text)
 		{
-			if (SensitiveText(text)) throw std::runtime_error("Capture blocked. The panel may contain credentials.");
+			if (SensitiveText(text))
+				throw std::runtime_error("Capture blocked. The panel may contain credentials.");
 		};
-		auto* context = ImGui::GetCurrentContext();
+		ImGuiContext* context = ImGui::GetCurrentContext();
 		if (context->ActiveIdWindow && context->ActiveIdWindow->RootWindow == ImGui::FindWindowByName(target->name.c_str()) &&
 			context->InputTextState.ID == context->ActiveId && (context->InputTextState.Flags & ImGuiInputTextFlags_Password))
 		{
@@ -368,53 +386,59 @@ struct EmberCapture
 		}
 		if (sources == Access::Console)
 		{
-			auto* logs = static_cast<WindowConsole*>(target)->loggs;
-			for (unsigned i = 0; i < logs->Size(); ++i)
+			Loggs* logs = static_cast<WindowConsole*>(target)->loggs;
+			for (size_t i = 0; i < logs->Size(); ++i)
 			{
-				inspect(logs->GetString(i));
+				inspect(logs->Get(i).text);
 			}
 		}
 		else if (sources == Access::Code)
 		{
 			WindowCodeEditor& code = *editor.eProps->codeEditor;
-			if (code.tabs.contains(code.activePath)) inspect(code.tabs.at(code.activePath).editor.GetText());
+			if (code.tabs.contains(code.activePath))
+				inspect(code.tabs.at(code.activePath).editor.GetText());
 			for (const WindowCodeEditor::DocumentPane& pane : code.panes)
 			{
-				if (pane.path != code.activePath && code.tabs.contains(pane.path)) inspect(code.tabs.at(pane.path).editor.GetText());
+				if (pane.path != code.activePath && code.tabs.contains(pane.path))
+					inspect(code.tabs.at(pane.path).editor.GetText());
 			}
 		}
 		else if (sources == Access::Inspector && userView)
 		{
-			auto& inspector = *static_cast<WindowInspector*>(target);
+			WindowInspector& inspector = *static_cast<WindowInspector*>(target);
 			if (inspector.showingAssets)
 			{
-				if (!inspector.CanCapture()) throw std::runtime_error("The inspected asset is in a folder unavailable to Ember.");
+				if (!inspector.CanCapture())
+					throw std::runtime_error("The inspected asset is in a folder unavailable to Ember.");
 				sources |= Access::Library;
-				for (const auto& path : inspector.assets)
+				for (const std::string& path : inspector.assets)
 				{
-					if (SourceCode(path) || DocumentFile(path)) sources |= Access::Code;
+					if (SourceCode(path) || DocumentFile(path))
+						sources |= Access::Code;
 				}
 			}
 		}
 		else if (sources == Access::Library)
 		{
-			auto& vault = editor.ember->Vault();
-			auto& library = *static_cast<WindowLibrary*>(target);
-			for (auto& [id, file] : vault.files)
+			Ember::Vault& vault = editor.ember->Vault();
+			WindowLibrary& library = *static_cast<WindowLibrary*>(target);
+			for (std::pair<const std::string, Ember::File>& idEntry : vault.files)
 			{
+				Ember::File& file = idEntry.second;
 				if (!file.asset.empty() && file.sourceWindows)
 				{
-					auto path = vault.resolve(file.asset);
-					for (auto& entry : library.VisibleEntries())
+					std::string path = vault.resolve(file.asset);
+					for (WindowLibrary::Entry& entry : library.VisibleEntries())
 					{
-						if (entry.Path() == path) sources |= file.sourceWindows;
+						if (entry.Path() == path)
+							sources |= file.sourceWindows;
 					}
 				}
 			}
 		}
 		else if (sources == Access::Chat)
 		{
-			auto& panel = *editor.ember;
+			WindowAIChat& panel = *editor.ember;
 			if (&panel.chatSession.Current() != &chat || panel.browser.visible || !chat.draft.empty() || !chat.attached.empty())
 			{
 				throw std::runtime_error("Capture blocked. Close the Vault and clear unsent drafts before capturing this chat.");
@@ -425,23 +449,25 @@ struct EmberCapture
 				sources |= chat.task->required;
 				inspect(SaveChecklist(*chat.task).dump());
 			}
-			for (auto& turn : chat.turns)
+			for (Ember::Turn& turn : chat.turns)
 			{
 				sources |= turn.plan.required;
 				inspect(turn.messages.user);
 				inspect(turn.messages.assistant);
 				inspect(turn.progress);
-				if (turn.archived) inspect(SaveChecklist(*turn.archived).dump());
-				for (auto& step : turn.plan.steps)
+				if (turn.archived)
+					inspect(SaveChecklist(*turn.archived).dump());
+				for (Ember::Step& step : turn.plan.steps)
 				{
 					inspect(step.result);
-					if (step.action != "deliver_file") inspect(step.args.dump());
+					if (step.action != "deliver_file")
+						inspect(step.args.dump());
 				}
-				for (auto ids : {&turn.attached, &turn.generated})
+				for (std::vector<std::string>* ids : {&turn.attached, &turn.generated})
 				{
-					for (auto& id : *ids)
+					for (std::string& id : *ids)
 					{
-						if (auto it = panel.Vault().files.find(id); it != panel.Vault().files.end())
+						if (std::map<std::string, Ember::File>::iterator it = panel.Vault().files.find(id); it != panel.Vault().files.end())
 						{
 							sources |= it->second.Needs();
 						}
@@ -454,8 +480,8 @@ struct EmberCapture
 	Ember::Picture RenderPanel(Ember::Conversation& chat)
 	{
 		using namespace Ember;
-		const auto panel = WindowBit(target->name);
-		auto& view = editor.perspectives[owner];
+		const Permissions panel = WindowBit(target->name);
+		ModuleEditor::Perspective& view = editor.perspectives[owner];
 		InspectionFrame frame;
 		std::unique_ptr<Window> copy;
 		EditorHierarchy hierarchy;
@@ -463,36 +489,38 @@ struct EmberCapture
 		{
 			case Access::Hierarchy:
 			{
-				auto tree = std::make_unique<WindowHierarchy>();
+				std::unique_ptr<WindowHierarchy> tree = std::make_unique<WindowHierarchy>();
 				tree->Start();
 				hierarchy = *tree->tree;
 				tree->tree = &hierarchy;
-				auto* selected = SceneProperties::Instance()->GetSelectedGO();
-				if (selected) tree->previous = selected->uuid;
+				GameObject* selected = SceneProperties::Instance()->GetSelectedGO();
+				if (selected)
+					tree->previous = selected->uuid;
 				copy = std::move(tree);
 				break;
 			}
 			case Access::Inspector:
 			{
-				auto inspector = std::make_unique<WindowInspector>(editor.projectSettings->settings.game);
+				std::unique_ptr<WindowInspector> inspector = std::make_unique<WindowInspector>(editor.projectSettings->settings.game);
 				inspector->Start();
 				if (!userView && !view.selected.empty())
 				{
 					inspector->previewObject = Scripts::Find(editor.app->scene->Authored(), view.selected);
-					if (!inspector->previewObject) throw std::runtime_error("The inspected node no longer exists.");
+					if (!inspector->previewObject)
+						throw std::runtime_error("The inspected node no longer exists.");
 				}
 				copy = std::move(inspector);
 				break;
 			}
 			case Access::Code:
 			{
-				auto code = std::make_unique<WindowCodeEditor>(*editor.app);
-				auto& source = *editor.eProps->codeEditor;
+				std::unique_ptr<WindowCodeEditor> code = std::make_unique<WindowCodeEditor>(*editor.app);
+				WindowCodeEditor& source = *editor.eProps->codeEditor;
 				code->status = source.status;
-				const auto& path = source.activePath;
-				if (auto it = source.tabs.find(path); it != source.tabs.end())
+				const std::string& path = source.activePath;
+				if (std::map<std::string, WindowCodeEditor::Tab>::iterator it = source.tabs.find(path); it != source.tabs.end())
 				{
-					auto& tab = code->tabs.try_emplace(path, it->second.kind).first->second;
+					WindowCodeEditor::Tab& tab = code->tabs.try_emplace(path, it->second.kind).first->second;
 					tab.editor.SetText(it->second.Text());
 					tab.savedText = it->second.savedText;
 					tab.shaderId = it->second.shaderId;
@@ -501,14 +529,15 @@ struct EmberCapture
 				}
 				return frame.Draw([&]
 				{
-					if (ImGui::Begin("Code Editor")) code->DrawDocuments();
+					if (ImGui::Begin("Code Editor"))
+						code->DrawDocuments();
 					ImGui::End();
 				});
 			}
 			case Access::Library:
 			{
-				auto& source = *static_cast<WindowLibrary*>(target);
-				auto library = std::make_unique<WindowLibrary>(editor.thumbnails);
+				WindowLibrary& source = *static_cast<WindowLibrary*>(target);
+				std::unique_ptr<WindowLibrary> library = std::make_unique<WindowLibrary>(editor.thumbnails);
 				library->inspection = true;
 				library->fsInstance = source.fsInstance;
 				library->resInstance = source.resInstance;
@@ -520,7 +549,7 @@ struct EmberCapture
 			}
 			case Access::Console:
 			{
-				auto console = std::make_unique<WindowConsole>();
+				std::unique_ptr<WindowConsole> console = std::make_unique<WindowConsole>();
 				console->ownsLogs = false;
 				console->logError = view.errors;
 				console->logAttention = view.warnings;
@@ -531,14 +560,18 @@ struct EmberCapture
 			}
 			case Access::Project:
 			{
-				auto project = std::make_unique<WindowProjectSettings>(*editor.app->scene);
+				std::unique_ptr<WindowProjectSettings> project = std::make_unique<WindowProjectSettings>(*editor.app->scene);
 				project->settings = editor.projectSettings->settings;
 				project->loaded = true;
 				copy = std::move(project);
 				break;
 			}
-			case Access::Configuration: copy = std::make_unique<WindowConfiguration>(*editor.ai); break;
-			case Access::About: copy = std::make_unique<WindowAbout>(); break;
+			case Access::Configuration:
+				copy = std::make_unique<WindowConfiguration>(*editor.ai);
+				break;
+			case Access::About:
+				copy = std::make_unique<WindowAbout>();
+				break;
 			case Access::Chat:
 			{
 				EmberTranscript transcript;
@@ -550,7 +583,7 @@ struct EmberCapture
 					ImGui::Separator();
 					transcript.Begin();
 					int index = 0;
-					for (const auto& turn : chat.turns)
+					for (const Ember::Turn& turn : chat.turns)
 					{
 						transcript.Message(index++, true, turn.messages.user);
 						transcript.Message(index++, false, turn.messages.assistant);
@@ -559,10 +592,14 @@ struct EmberCapture
 					ImGui::End();
 				});
 			}
-			default: throw std::runtime_error("Unknown private panel.");
+			default:
+				throw std::runtime_error("Unknown private panel.");
 		}
 		copy->enabled = true;
-		return frame.Draw([&] { copy->Update(); });
+		return frame.Draw([&]
+		{
+			copy->Update();
+		});
 	}
 
 	Ember::Picture Inspection(Graphics::Handle texture)
@@ -593,20 +630,21 @@ struct EmberCapture
 
 	void AfterPresent()
 	{
-		if (!target || result.width || !error.empty() || frame == Graphics::FrameCount()) return;
+		if (!target || result.width || !error.empty() || frame == Graphics::FrameCount())
+			return;
 		frame = Graphics::FrameCount();
 		try
 		{
-			auto* chat = &editor.ember->chatSession.Current();
+			Ember::Conversation* chat = &editor.ember->chatSession.Current();
 			if (!editor.ai->IsEnabled() || chat->id != owner || !chat->Busy())
 			{
 				throw std::runtime_error("Capture cancelled because the active task changed.");
 			}
-			auto& plan = chat->turns.back().plan;
-			auto allowed = editor.ai->GetPermissions() | plan.once;
-			if ((plan.required | sources) & ~allowed) throw std::runtime_error("Capture permission was revoked.");
-			ImGuiWindow* w = ImGui::FindWindowByName(target == editor.eProps->codeEditor ?
-				"Documents##Code Editor" : target->name.c_str());
+			Ember::Plan& plan = chat->turns.back().plan;
+			Ember::Permissions allowed = editor.ai->GetPermissions() | plan.once;
+			if ((plan.required | sources) & ~allowed)
+				throw std::runtime_error("Capture permission was revoked.");
+			ImGuiWindow* w = ImGui::FindWindowByName(target == editor.eProps->codeEditor ? "Documents##Code Editor" : target->name.c_str());
 			const bool visible = target->enabled && w && w->Active && !w->Hidden && !w->Collapsed && !w->SkipItems &&
 				(!w->DockIsActive || w->DockTabIsVisible) && !w->Appearing && w->Size.x >= 2 && w->Size.y >= 2;
 			CheckContent(*chat);
@@ -628,7 +666,7 @@ struct EmberCapture
 				}
 				if (visible && userView && !clean)
 				{
-					const auto area = static_cast<WindowGame*>(target)->VisibleViewport();
+					const ImRect area = static_cast<WindowGame*>(target)->VisibleViewport();
 					if (viewport && (area.GetWidth() <= 0 || area.GetHeight() <= 0))
 					{
 						throw std::runtime_error("Game has no visible camera image.");
@@ -639,16 +677,21 @@ struct EmberCapture
 					gameSource = editor.app->scene->Playing() ? "Live Game window during editor Play" : "Live Game window outside editor Play";
 					return;
 				}
-				if (userView && target->enabled && w && w->Appearing) return;
-				if (preview == Preview::None) preview = Preview::Requested;
-				if (preview == Preview::Requested) return;
+				if (userView && target->enabled && w && w->Appearing)
+					return;
+				if (preview == Preview::None)
+					preview = Preview::Requested;
+				if (preview == Preview::Requested)
+					return;
 				gameSource = visible ? "Private Game" : "Hidden Game";
 				gameSource += ", camera preview without runtime overlays.";
 			}
 			if (clean && preview == Preview::Camera)
 			{
-				if (viewport) result.rgba = Graphics::CaptureCamera(clean, result.width, result.height);
-				else result = Inspection(clean);
+				if (viewport)
+					result.rgba = Graphics::CaptureCamera(clean, result.width, result.height);
+				else
+					result = Inspection(clean);
 				return;
 			}
 			if (!viewport && visible && userView)
@@ -661,7 +704,7 @@ struct EmberCapture
 				result = RenderPanel(*chat);
 				return;
 			}
-			auto* cameras = CameraProperties::Instance();
+			CameraProperties* cameras = CameraProperties::Instance();
 			Graphics::Handle texture = 0;
 			if (sources == Ember::Access::Game)
 			{
@@ -672,16 +715,19 @@ struct EmberCapture
 				}
 				if (cameras->Bound(editor.app->scene->generation))
 				{
-					auto& camera = cameras->gameView;
-					auto* renderer = camera.renderer;
-					if (renderer) texture = renderer->GetFrameBufffer()->GetTexture();
+					Camera& camera = cameras->gameView;
+					Renderer* renderer = camera.renderer;
+					if (renderer)
+						texture = renderer->GetTexture();
 				}
-				if (!texture) throw std::runtime_error("Game has no active camera.");
+				if (!texture)
+					throw std::runtime_error("Game has no active camera.");
 			}
 			else if (sources == Ember::Access::Scene)
 			{
-				auto* renderer = cameras->editorCamera.renderer;
-				if (!renderer) throw std::runtime_error("Scene camera is unavailable.");
+				Renderer* renderer = cameras->editorCamera.renderer;
+				if (!renderer)
+					throw std::runtime_error("Scene camera is unavailable.");
 				if (!clean || width != int(renderer->size.x) || height != int(renderer->size.y))
 				{
 					width = int(renderer->size.x);
@@ -695,9 +741,12 @@ struct EmberCapture
 				}
 				texture = clean;
 			}
-			else throw std::runtime_error("Only Scene and Game support viewport capture.");
-			if (viewport) result.rgba = Graphics::CaptureCamera(texture, result.width, result.height);
-			else result = Inspection(texture);
+			else
+				throw std::runtime_error("Only Scene and Game support viewport capture.");
+			if (viewport)
+				result.rgba = Graphics::CaptureCamera(texture, result.width, result.height);
+			else
+				result = Inspection(texture);
 		}
 		catch (const std::exception& e)
 		{
@@ -708,19 +757,29 @@ struct EmberCapture
 
 void ModuleEditor::ConnectCapture(Ember::Executor& executor)
 {
-	auto state = std::make_shared<EmberCapture>(*this);
+	std::shared_ptr<EmberCapture> state = std::make_shared<EmberCapture>(*this);
 	executor.capture = [state](int id, Ember::Step& step, Ember::Permissions allowed, Ember::Picture& out)
 	{
 		return state->Poll(id, step, allowed, out);
 	};
-	executor.cancelCapture = [state](int id) { state->Restore(id); };
-	executor.playing = [this] { return app->scene->Playing(); };
+	executor.cancelCapture = [state](int id)
+	{
+		state->Restore(id);
+	};
+	executor.playing = [this]
+	{
+		return app->scene->Playing();
+	};
 	app->renderer3D->afterPresent = [this, state]
 	{
 		if (state->target && state->detached && !state->userView)
 		{
-			history->WithEmberScene([&] { state->AfterPresent(); });
+			history->WithEmberScene([&]
+			{
+				state->AfterPresent();
+			});
 		}
-		else state->AfterPresent();
+		else
+			state->AfterPresent();
 	};
 }

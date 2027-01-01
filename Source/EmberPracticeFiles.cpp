@@ -1,4 +1,5 @@
 #include "EmberPracticeFiles.h"
+#include "Tools/NlohmannUtilities.h"
 #include "BackgroundJobManager.h"
 #include "EmberVault.h"
 #include "GameConfig.h"
@@ -16,7 +17,7 @@ namespace Ember::PracticeFiles
 	{
 		using Json = nlohmann::ordered_json; // Scenes keep their order.
 		using Names = std::map<std::string, std::string>; // Old IDs and paths with their new ones.
-		constexpr auto packagesFile = "packages.json";
+		constexpr const char* packagesFile = "packages.json";
 
 		void Discard(const fs::path& staging)
 		{
@@ -43,25 +44,29 @@ namespace Ember::PracticeFiles
 		// Assets that point to other assets by ID.
 		bool HasReferences(const fs::path& path)
 		{
-			const auto extension = Extension(Name(path));
-			return extension == ".sc" || extension == ".prefab" || extension == ".skybox" || extension == ".rendertexture" || extension == ".material" || extension == ".mat";
+			const std::string extension = Extension(Name(path));
+			return extension == ".sc" || extension == ".prefab" || extension == ".skybox" || extension == ".rendertexture" ||
+				extension == ".material" || extension == ".mat";
 		}
 
 		std::string ReadText(const fs::path& path)
 		{
-			auto text = GameFiles::Read(path);
-			if (text.starts_with("\xef\xbb\xbf")) text.erase(0, 3);
+			std::string text = GameFiles::Read(path);
+			if (text.starts_with("\xef\xbb\xbf"))
+				text.erase(0, 3);
 			return text;
 		}
 
 		std::vector<fs::path> ListFiles(const fs::path& root)
 		{
 			std::vector<fs::path> files;
-			if (!fs::is_directory(root)) return files;
-			for (const auto& entry : fs::recursive_directory_iterator(root))
+			if (!fs::is_directory(root))
+				return files;
+			for (const std::filesystem::directory_entry& entry : fs::recursive_directory_iterator(root))
 			{
-				const auto extension = Extension(Name(entry.path()));
-				if (entry.is_regular_file() && extension != ".meta" && extension != ".tmp") files.push_back(entry.path().lexically_relative(root));
+				const std::string extension = Extension(Name(entry.path()));
+				if (entry.is_regular_file() && extension != ".meta" && extension != ".tmp")
+					files.push_back(entry.path().lexically_relative(root));
 			}
 			std::ranges::sort(files);
 			return files;
@@ -69,9 +74,10 @@ namespace Ember::PracticeFiles
 
 		Json ReadSidecar(const fs::path& asset)
 		{
-			const auto path = Sidecar(asset);
-			if (!fs::exists(path)) return Json::object();
-			auto data = Json::parse(GameFiles::Read(path), nullptr, false);
+			const std::filesystem::path path = Sidecar(asset);
+			if (!fs::exists(path))
+				return Json::object();
+			nlohmann::ordered_json data = Json::parse(GameFiles::Read(path), nullptr, false);
 			return data.is_object() ? data : Json::object();
 		}
 
@@ -82,7 +88,8 @@ namespace Ember::PracticeFiles
 
 		bool Same(const fs::path& first, const fs::path& second)
 		{
-			if (!fs::exists(second) || fs::file_size(first) != fs::file_size(second)) return false;
+			if (!fs::exists(second) || fs::file_size(first) != fs::file_size(second))
+				return false;
 			// Copies keep the time of their original, so large assets are rarely read.
 			return fs::last_write_time(first) == fs::last_write_time(second) || GameFiles::Read(first) == GameFiles::Read(second);
 		}
@@ -91,11 +98,11 @@ namespace Ember::PracticeFiles
 		Json ReadPackages(const fs::path& project)
 		{
 			Json packages = Json::object();
-			for (const auto& file : ListFiles(project / "Packages"))
+			for (const std::filesystem::path& file : ListFiles(project / "Packages"))
 			{
-				const auto data = ReadSidecar(project / "Packages" / file);
-				auto& ids = packages[Name(file)] = Json::array({data.value("UUID", "")});
-				for (const auto& mesh : data.value("Model Meshes", Json::array()))
+				const nlohmann::ordered_json data = ReadSidecar(project / "Packages" / file);
+				nlohmann::ordered_json& ids = packages[Name(file)] = Json::array({data.value("UUID", "")});
+				for (const nlohmann::ordered_json& mesh : data.value("Model Meshes", Json::array()))
 				{
 					ids.push_back(mesh.value("Uuid", ""));
 				}
@@ -105,13 +112,17 @@ namespace Ember::PracticeFiles
 
 		void MapPackages(const Json& from, const Json& to, Names& names)
 		{
-			for (const auto& [file, ids] : from.items())
+			for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& fileEntry : from.items())
 			{
-				if (!to.contains(file) || to.at(file).size() != ids.size()) continue;
+				const std::string& file = fileEntry.key();
+				const nlohmann::ordered_json& ids = fileEntry.value();
+				if (!to.contains(file) || to.at(file).size() != ids.size())
+					continue;
 				for (size_t i = 0; i < ids.size(); ++i)
 				{
-					const auto before = ids[i].get<std::string>(), after = to.at(file)[i].get<std::string>();
-					if (!before.empty() && !after.empty()) names[before] = after;
+					const std::string before = ids[i].get<std::string>(), after = to.at(file)[i].get<std::string>();
+					if (!before.empty() && !after.empty())
+						names[before] = after;
 				}
 			}
 		}
@@ -123,11 +134,12 @@ namespace Ember::PracticeFiles
 			size_t position = 0;
 			while (position < text.size())
 			{
-				const auto start = text.find('"', position);
-				const auto end = start == text.npos ? text.npos : text.find('"', start + 1);
-				if (end == text.npos) break;
+				const size_t start = text.find('"', position);
+				const size_t end = start == text.npos ? text.npos : text.find('"', start + 1);
+				if (end == text.npos)
+					break;
 				result += text.substr(position, start + 1 - position);
-				const auto name = names.find(text.substr(start + 1, end - start - 1));
+				const std::map<std::string, std::string>::const_iterator name = names.find(text.substr(start + 1, end - start - 1));
 				if (name == names.end())
 				{
 					position = start + 1;
@@ -150,8 +162,9 @@ namespace Ember::PracticeFiles
 		{
 			// Fields hold a type, an array or a list of it.
 			const bool list = type.starts_with("List<") && type.ends_with('>'), array = type.ends_with("[]");
-			auto name = list ? type.substr(5, type.size() - 6) : array ? type.substr(0, type.size() - 2) : type;
-			if (!types.contains(name)) return type;
+			std::string name = list ? type.substr(5, type.size() - 6) : array ? type.substr(0, type.size() - 2) : type;
+			if (!types.contains(name))
+				return type;
 			name = scope + "." + name;
 			return list ? "List<" + name + ">" : array ? name + "[]" : name;
 		}
@@ -159,18 +172,20 @@ namespace Ember::PracticeFiles
 		// Scenes and prefabs name the class and the field types of every attached script.
 		void RenameClasses(Json& data, const Scripts& scripts, const std::string& scope)
 		{
-			if (!data.is_structured()) return;
+			if (!data.is_structured())
+				return;
 			if (data.is_object() && data.contains("className") && data.contains("assetId") && data.at("assetId").is_string() &&
 				scripts.ids.contains(data.at("assetId").get<std::string>()))
 			{
 				data["className"] = scope + "." + data.at("className").get<std::string>();
-				for (auto& field : data.value("fields", Json::object()))
+				for (nlohmann::ordered_json& field : data.value("fields", Json::object()))
 				{
-					if (field.contains("type") && field.at("type").is_string()) field["type"] = ScopedType(field.at("type"), scripts.types, scope);
+					if (field.contains("type") && field.at("type").is_string())
+						field["type"] = ScopedType(field.at("type"), scripts.types, scope);
 				}
 				return;
 			}
-			for (auto& value : data)
+			for (nlohmann::ordered_json& value : data)
 			{
 				RenameClasses(value, scripts, scope);
 			}
@@ -179,13 +194,13 @@ namespace Ember::PracticeFiles
 		Json ReadScripts(const fs::path& project)
 		{
 			Json scripts = Json::array();
-			for (const auto* root : {"Assets", folder})
+			for (const char* root : {"Assets", folder})
 			{
-				for (const auto& file : ListFiles(project / root))
+				for (const std::filesystem::path& file : ListFiles(project / root))
 				{
 					if (IsScript(file))
 					{
-						const auto path = project / root / file;
+						const std::filesystem::path path = project / root / file;
 						scripts.push_back({{"path", Name(fs::path(root) / file)}, {"id", ReadId(path)}, {"text", ReadText(path)}});
 					}
 				}
@@ -195,14 +210,14 @@ namespace Ember::PracticeFiles
 
 		bool Compiles(const Json& scripts, const Json& projectScripts)
 		{
-			auto files = projectScripts;
+			nlohmann::ordered_json files = projectScripts;
 			std::set<std::string> paths;
-			for (const auto& script : scripts)
+			for (const nlohmann::ordered_json& script : scripts)
 			{
 				files.push_back(script);
 				paths.insert(script.at("path").get<std::string>());
 			}
-			const auto result = ::Scripts::Invoke({{"tool", "analyze"}, {"files", files}});
+			const nlohmann::ordered_json result = ::Scripts::Invoke({{"tool", "analyze"}, {"files", files}});
 			// Errors in the user's own scripts say nothing about this run.
 			return std::ranges::none_of(result.at("diagnostics"), [&](const Json& item)
 			{
@@ -214,32 +229,37 @@ namespace Ember::PracticeFiles
 			const std::string& scope, const Names& names)
 		{
 			Scripts scripts;
-			for (const auto& file : files)
+			for (const std::filesystem::path& file : files)
 			{
-				if (!IsScript(file)) continue;
-				const auto id = names.find(ReadId(source / file));
-				if (id != names.end()) scripts.ids.insert(id->second);
+				if (!IsScript(file))
+					continue;
+				const std::map<std::string, std::string>::const_iterator id = names.find(ReadId(source / file));
+				if (id != names.end())
+					scripts.ids.insert(id->second);
 				scripts.files.push_back({{"path", name + "/" + Name(file)}, {"id", id == names.end() ? "" : id->second},
 					{"text", ReplaceQuoted(ReadText(source / file), names)}});
 			}
-			if (scripts.files.empty()) return scripts;
-			const auto enclosed = ::Scripts::Invoke({{"tool", "enclose"}, {"files", scripts.files}, {"scope", scope}});
+			if (scripts.files.empty())
+				return scripts;
+			const nlohmann::ordered_json enclosed = ::Scripts::Invoke({{"tool", "enclose"}, {"files", scripts.files}, {"scope", scope}});
 			enclosed.at("types").get_to(scripts.types);
-			auto scoped = scripts.files;
+			nlohmann::ordered_json scoped = scripts.files;
 			for (size_t i = 0; i < scoped.size(); ++i)
 			{
 				scoped[i]["text"] = enclosed.at("texts").at(i);
 			}
 			scripts.compiles = Compiles(scoped, ReadScripts(project));
-			if (scripts.compiles) scripts.files = std::move(scoped);
+			if (scripts.compiles)
+				scripts.files = std::move(scoped);
 			return scripts;
 		}
 
 		void WriteSidecar(const fs::path& source, const fs::path& target, const std::string& path, const Names& names)
 		{
-			auto data = ReadSidecar(source);
-			const auto id = names.find(data.value("UUID", ""));
-			if (id == names.end()) return; // The editor creates it.
+			nlohmann::ordered_json data = ReadSidecar(source);
+			const std::map<std::string, std::string>::const_iterator id = names.find(data.value("UUID", ""));
+			if (id == names.end())
+				return; // The editor creates it.
 			data["UUID"] = id->second;
 			data["Asset Filepath"] = path;
 			data["Project Filepath"] = ""; // The generated cache belongs to the practice copy.
@@ -253,20 +273,21 @@ namespace Ember::PracticeFiles
 			for (size_t i = 0; i < files.size(); ++i)
 			{
 				BackgroundJobManager::ReportProgress(i, files.size());
-				const auto& file = files[i];
-				const auto path = name + "/" + Name(file);
+				const std::filesystem::path& file = files[i];
+				const std::string path = name + "/" + Name(file);
 				if (IsScript(file))
 				{
-					const auto text = scripts.files.at(script++).at("text").get<std::string>();
+					const std::string text = scripts.files.at(script++).at("text").get<std::string>();
 					// One script with errors would stop the whole project from compiling.
 					GameFiles::Write(target / (scripts.compiles ? file : fs::path(file.wstring() + L".txt")), text);
-					if (scripts.compiles) WriteSidecar(source / file, target / file, path, names);
+					if (scripts.compiles)
+						WriteSidecar(source / file, target / file, path, names);
 					continue;
 				}
 				if (HasReferences(file))
 				{
-					auto text = ReplaceQuoted(ReadText(source / file), names);
-					auto data = Json::parse(text, nullptr, false);
+					std::string text = ReplaceQuoted(ReadText(source / file), names);
+					nlohmann::ordered_json data = Json::parse(text, nullptr, false);
 					if (scripts.compiles && !scripts.ids.empty() && !data.is_discarded())
 					{
 						RenameClasses(data, scripts, work.scope);
@@ -287,23 +308,27 @@ namespace Ember::PracticeFiles
 
 	void Keep(const fs::path& project, const fs::path& original, const std::string& scenePath, const fs::path& target)
 	{
-		const auto source = project / "Assets";
-		const auto files = ListFiles(source);
+		const std::filesystem::path source = project / "Assets";
+		const std::vector<std::filesystem::path> files = ListFiles(source);
 		std::set<fs::path> kept;
 		std::set<std::string> ids;
 		const auto keep = [&](const fs::path& file)
 		{
-			if (!kept.insert(file).second) return;
-			if (const auto id = ReadId(source / file); !id.empty()) ids.insert(id);
+			if (!kept.insert(file).second)
+				return;
+			if (const std::string id = ReadId(source / file); !id.empty())
+				ids.insert(id);
 		};
 
 		bool replacedScript = false;
-		for (const auto& file : files)
+		for (const std::filesystem::path& file : files)
 		{
 			const bool scene = "Assets/" + Name(file) == scenePath;
-			if (!original.empty() && !scene && Same(source / file, original / "Assets" / file)) continue;
+			if (!original.empty() && !scene && Same(source / file, original / "Assets" / file))
+				continue;
 			// Practice cannot make models. A moved one is still in the user's project.
-			if (!original.empty() && ReadSidecar(source / file).contains("Model Meshes")) continue;
+			if (!original.empty() && ReadSidecar(source / file).contains("Model Meshes"))
+				continue;
 			keep(file);
 			replacedScript |= IsScript(file) && fs::exists(original / "Assets" / file);
 		}
@@ -311,47 +336,57 @@ namespace Ember::PracticeFiles
 		for (size_t before = 0; before != kept.size();)
 		{
 			before = kept.size();
-			for (const auto& file : files)
+			for (const std::filesystem::path& file : files)
 			{
-				if (kept.contains(file)) continue;
+				if (kept.contains(file))
+					continue;
 				if (IsScript(file))
 				{
-					if (replacedScript) keep(file);
+					if (replacedScript)
+						keep(file);
 					continue;
 				}
-				if (!HasReferences(file) || Extension(Name(file)) == ".sc") continue;
-				const auto text = ReadText(source / file);
-				if (std::ranges::any_of(ids, [&](const std::string& id) { return text.contains(id); })) keep(file);
+				if (!HasReferences(file) || Extension(Name(file)) == ".sc")
+					continue;
+				const std::string text = ReadText(source / file);
+				if (std::ranges::any_of(ids, [&](const std::string& id)
+				{
+					return text.contains(id);
+				}))
+					keep(file);
 			}
 		}
 
-		for (const auto& file : kept)
+		for (const std::filesystem::path& file : kept)
 		{
-			const auto to = target / "Assets" / file;
+			const std::filesystem::path to = target / "Assets" / file;
 			fs::create_directories(to.parent_path());
 			fs::copy_file(source / file, to);
-			if (fs::exists(Sidecar(source / file))) fs::copy_file(Sidecar(source / file), Sidecar(to));
+			if (fs::exists(Sidecar(source / file)))
+				fs::copy_file(Sidecar(source / file), Sidecar(to));
 		}
 		GameFiles::Write(target / packagesFile, ReadPackages(project).dump());
 	}
 
 	Staged Stage(const fs::path& project, const Work& run)
 	{
-		const auto source = run.files / "Assets";
-		const auto files = ListFiles(source);
-		const auto name = std::string(folder) + "/" + run.name;
+		const std::filesystem::path source = run.files / "Assets";
+		const std::vector<std::filesystem::path> files = ListFiles(source);
+		const std::string name = std::string(folder) + "/" + run.name;
 
 		Names names;
 		MapPackages(Json::parse(GameFiles::Read(run.files / packagesFile)), ReadPackages(project), names);
-		for (const auto& file : files)
+		for (const std::filesystem::path& file : files)
 		{
-			if (const auto id = ReadId(source / file); !id.empty()) names[id] = LS_UUID::Generate();
+			if (const std::string id = ReadId(source / file); !id.empty())
+				names[id] = LS_UUID::Generate();
 			names["Assets/" + Name(file)] = name + "/" + Name(file);
 		}
-		const auto scripts = PrepareScripts(project, source, files, name, run.scope, names);
+		const Ember::PracticeFiles::Scripts scripts = PrepareScripts(project, source, files, name, run.scope, names);
 
 		Staged staged{project / ".lightsteam" / ("Practice-" + LS_UUID::Generate()), project / Native(name)};
-		if (!scripts.compiles) staged.notes = run.name + ": its scripts do not compile, so they were saved as .cs.txt files.\n";
+		if (!scripts.compiles)
+			staged.notes = run.name + ": its scripts do not compile, so they were saved as .cs.txt files.\n";
 		try
 		{
 			WriteFiles(source, files, name, run, names, scripts, staged.files);
@@ -368,7 +403,8 @@ namespace Ember::PracticeFiles
 	{
 		try
 		{
-			if (fs::exists(run.target)) throw std::runtime_error("The folder already exists.");
+			if (fs::exists(run.target))
+				throw std::runtime_error("The folder already exists.");
 			fs::create_directories(run.target.parent_path());
 			fs::rename(run.files, run.target);
 		}

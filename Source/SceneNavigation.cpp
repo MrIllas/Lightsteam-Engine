@@ -14,9 +14,10 @@ namespace
 
 	float FocusDistance(Camera& camera)
 	{
-		auto& f = camera.frustum;
+		CameraLens& f = camera.frustum;
 		float distance = (camera.reference - f.pos).Dot(f.front);
-		if (distance < .1f || !std::isfinite(distance)) distance = 10.f;
+		if (distance < .1f || !std::isfinite(distance))
+			distance = 10.f;
 		camera.reference = f.pos + f.front * distance;
 		return distance;
 	}
@@ -29,9 +30,9 @@ float SceneNavigation::Width()
 
 void SceneNavigation::ToggleProjection(Camera& camera)
 {
-	auto& f = camera.frustum;
-	const float ratio = f.type == OrthographicFrustum ? f.orthographicWidth / f.orthographicHeight
-		: tanf(f.horizontalFov * .5f) / tanf(f.verticalFov * .5f);
+	CameraLens& f = camera.frustum;
+	const float ratio =
+		f.type == OrthographicFrustum ? f.orthographicWidth / f.orthographicHeight : tanf(f.horizontalFov * .5f) / tanf(f.verticalFov * .5f);
 	distance = FocusDistance(camera);
 	if (f.type == PerspectiveFrustum)
 	{
@@ -55,8 +56,9 @@ void SceneNavigation::Align(Camera& camera, float3 direction)
 	start = Quat(camera.frustum.WorldMatrix());
 	Frustum goal = camera.frustum;
 	goal.front = -direction.Normalized();
-	auto up = float3::unitY;
-	if (fabsf(goal.front.y) > .999f) up = -float3::unitZ * goal.front.y;
+	float3 up = float3::unitY;
+	if (fabsf(goal.front.y) > .999f)
+		up = -float3::unitZ * goal.front.y;
 	goal.up = goal.front.Cross(up.Cross(goal.front)).Normalized();
 	target = Quat(goal.WorldMatrix());
 	elapsed = 0;
@@ -64,7 +66,8 @@ void SceneNavigation::Align(Camera& camera, float3 direction)
 
 void SceneNavigation::Animate(Camera& camera)
 {
-	if (elapsed >= duration) return;
+	if (elapsed >= duration)
+		return;
 	elapsed = (std::min)(duration, elapsed + ImGui::GetIO().DeltaTime);
 	const float t = elapsed / duration;
 	const Quat q = start.Slerp(target, t * t * (3.f - 2.f * t)).Normalized();
@@ -83,12 +86,13 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	Animate(camera);
 	float unit = ImGui::GetFontSize();
 	float r = (std::min)({unit * radiusInEm, size.x * .38f, size.y * .32f});
-	if (r < unit * 1.65f) return false;
+	if (r < unit * 1.65f)
+		return false;
 	const ImVec2 center(origin.x + size.x - r - rightMargin, origin.y + r + 8);
 	const ImVec2 mouse = io.MousePos;
 	const ImVec2 cursor(mouse.x - center.x, mouse.y - center.y);
-	const bool inside = hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) && !io.MouseDown[2] &&
-		fabsf(cursor.x) < r + 5 && cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
+	const bool inside = hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) && !io.MouseDown[2] && fabsf(cursor.x) < r + 5 &&
+		cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
 	Frustum& f = camera.frustum;
 	ImDrawList* list = ImGui::GetWindowDrawList();
 	const ImU32 white = IM_COL32(245, 245, 245, 255);
@@ -111,17 +115,21 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	int hit = -1;
 	for (const Arm& arm : arms)
 	{
-		if (fabsf(arm.depth) > .965f) continue;
+		if (fabsf(arm.depth) > .965f)
+			continue;
 		float dx = mouse.x - arm.point.x;
 		float dy = mouse.y - arm.point.y;
-		if (inside && dx * dx + dy * dy < r * r * .046f) hit = arm.index;
+		if (inside && dx * dx + dy * dy < r * r * .046f)
+			hit = arm.index;
 	}
 	for (const Arm& arm : arms)
 	{
-		if (fabsf(arm.depth) > .965f) continue;
+		if (fabsf(arm.depth) > .965f)
+			continue;
 		const int i = arm.index;
 		ImU32 color = i < 3 ? colors[i] : IM_COL32(175, 181, 190, 230);
-		if (hit == i && !locked) color = white;
+		if (hit == i && !locked)
+			color = white;
 		const ImVec2 p = arm.point;
 		const ImVec2 dir((p.x - center.x) * .17f, (p.y - center.y) * .17f);
 		const ImVec2 base(p.x - 3 * dir.x, p.y - 3 * dir.y);
@@ -144,7 +152,8 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	};
 	for (const Arm& arm : arms)
 	{
-		if (arm.depth >= -.001f) continue;
+		if (arm.depth >= -.001f)
+			continue;
 		const float3 n = axes[arm.index];
 		const float3 u = axes[(arm.index + 1) % 3];
 		const float3 v = u.Cross(n);
@@ -158,35 +167,45 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	list->AddText(p, white, label);
 	ImVec2 badge(center.x + r - unit, center.y - r);
 	const ImTextureID icon = ImGui::GetLabelIcon(locked ? "Hierarchy.lock" : "Hierarchy.lock-open");
-	if (icon) list->AddImage(icon, badge, {badge.x + unit, badge.y + unit}, {0, 0}, {1, 1}, locked ? colors[0] : white);
+	if (icon)
+		list->AddImage(icon, badge, {badge.x + unit, badge.y + unit}, {0, 0}, {1, 1}, locked ? colors[0] : white);
 	bool lockHit = inside && mouse.x >= badge.x - 2 && mouse.y <= badge.y + unit + 2;
 	const bool text = inside && cursor.y >= r && fabsf(cursor.x) < r * .65f;
-	if (inside && ImGui::IsMouseClicked(1)) ImGui::OpenPopup("Scene views");
+	if (inside && ImGui::IsMouseClicked(1))
+		ImGui::OpenPopup("Scene views");
 	if (ImGui::BeginPopup("Scene views"))
 	{
 		for (int i = 0; i < 6; ++i)
 		{
-			if (ImGui::MenuItem(views[i], nullptr, false, !locked)) Align(camera, axes[i]);
+			if (ImGui::MenuItem(views[i], nullptr, false, !locked))
+				Align(camera, axes[i]);
 		}
 		ImGui::Separator();
-		if (ImGui::MenuItem("Orthographic", nullptr, f.type == OrthographicFrustum)) ToggleProjection(camera);
+		if (ImGui::MenuItem("Orthographic", nullptr, f.type == OrthographicFrustum))
+			ToggleProjection(camera);
 		ImGui::MenuItem("Lock rotation", nullptr, &locked);
 		ImGui::EndPopup();
 		return true;
 	}
-	if (lockHit) ImGui::SetTooltip(locked ? "Unlock rotation" : "Lock rotation");
-	else if (cube || text) ImGui::SetTooltip("Switch projection. Drag the cube to orbit.");
-	else if (hit >= 0) ImGui::SetTooltip("%s", views[hit]);
+	if (lockHit)
+		ImGui::SetTooltip(locked ? "Unlock rotation" : "Lock rotation");
+	else if (cube || text)
+		ImGui::SetTooltip("Switch projection. Drag the cube to orbit.");
+	else if (hit >= 0)
+		ImGui::SetTooltip("%s", views[hit]);
 	if (inside && ImGui::IsMouseClicked(0))
 	{
-		if (lockHit) locked = !locked;
-		else if (text) ToggleProjection(camera);
+		if (lockHit)
+			locked = !locked;
+		else if (text)
+			ToggleProjection(camera);
 		else if (cube)
 		{
 			orbiting = true;
 			distance = FocusDistance(camera);
 		}
-		else if (hit >= 0 && !locked) Align(camera, axes[hit]);
+		else if (hit >= 0 && !locked)
+			Align(camera, axes[hit]);
 	}
 	if (orbiting)
 	{
@@ -205,10 +224,12 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 			{
 				if (io.KeyShift && !locked)
 				{
-					if (f.type == OrthographicFrustum) ToggleProjection(camera);
+					if (f.type == OrthographicFrustum)
+						ToggleProjection(camera);
 					Align(camera, float3(1, .8f, -1));
 				}
-				else ToggleProjection(camera);
+				else
+					ToggleProjection(camera);
 			}
 		}
 		return true;

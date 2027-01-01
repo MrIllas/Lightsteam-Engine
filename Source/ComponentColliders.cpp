@@ -1,4 +1,5 @@
 #include "ComponentColliders.h"
+#include "Tools/NlohmannUtilities.h"
 #include "NumberField.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
@@ -17,7 +18,8 @@ namespace
 
 	void CheckShape(const std::string& shape)
 	{
-		if (!ComponentColliders::IsShape(shape)) throw std::runtime_error("Invalid collider shape: " + shape);
+		if (!ComponentColliders::IsShape(shape))
+			throw std::runtime_error("Invalid collider shape: " + shape);
 	}
 }
 
@@ -26,16 +28,20 @@ nlohmann::ordered_json ColliderSettings::Describe() const
 	nlohmann::ordered_json j = *this;
 	j["friction"] = friction;
 	j["bounciness"] = bounciness;
-	if (shape == "MeshCollider") j["convex"] = convex;
+	if (shape == "MeshCollider")
+		j["convex"] = convex;
 	return j;
 }
 
 void ColliderSettings::Update(const nlohmann::ordered_json& values)
 {
-	auto next = Describe();
-	for (auto& [name, value] : values.items())
+	nlohmann::ordered_json next = Describe();
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : values.items())
 	{
-		if (!next.contains(name) || name == "shape" || name == "instanceId") throw std::runtime_error("Unknown " + shape + " setting '" + name + "'.");
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& value = nameEntry.value();
+		if (!next.contains(name) || name == "shape" || name == "instanceId")
+			throw std::runtime_error("Unknown " + shape + " setting '" + name + "'.");
 		next[name] = value;
 	}
 	*this = next.get<ColliderSettings>();
@@ -43,7 +49,10 @@ void ColliderSettings::Update(const nlohmann::ordered_json& values)
 
 bool ColliderSettings::operator==(const ColliderSettings& other) const
 {
-	auto same = [](const float3& a, const float3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+	auto same = [](const float3& a, const float3& b)
+	{
+		return a.x == b.x && a.y == b.y && a.z == b.z;
+	};
 	return instanceId == other.instanceId && shape == other.shape && enabled == other.enabled && trigger == other.trigger &&
 		friction == other.friction && bounciness == other.bounciness && same(center, other.center) && same(size, other.size) &&
 		radius == other.radius && height == other.height && direction == other.direction && convex == other.convex;
@@ -53,16 +62,21 @@ void to_json(nlohmann::ordered_json& j, const ColliderSettings& c)
 {
 	j = {{"shape", c.shape}, {"instanceId", c.instanceId}, {"enabled", c.enabled}, {"trigger", c.trigger}};
 	// Older scenes do not have these settings, so only store the ones that differ.
-	if (c.friction != defaultFriction) j["friction"] = c.friction;
-	if (c.bounciness != 0) j["bounciness"] = c.bounciness;
+	if (c.friction != defaultFriction)
+		j["friction"] = c.friction;
+	if (c.bounciness != 0)
+		j["bounciness"] = c.bounciness;
 	if (c.shape == "MeshCollider")
 	{
-		if (c.convex) j["convex"] = true;
+		if (c.convex)
+			j["convex"] = true;
 		return;
 	}
 	j["center"] = SettingValues::FromVector(c.center);
-	if (c.shape == "BoxCollider") j["size"] = SettingValues::FromVector(c.size);
-	else j["radius"] = c.radius;
+	if (c.shape == "BoxCollider")
+		j["size"] = SettingValues::FromVector(c.size);
+	else
+		j["radius"] = c.radius;
 	if (c.shape == "CapsuleCollider")
 	{
 		j["height"] = c.height;
@@ -79,23 +93,27 @@ void from_json(const nlohmann::ordered_json& j, ColliderSettings& c)
 	j.at("trigger").get_to(c.trigger);
 	c.friction = defaultFriction;
 	c.bounciness = 0;
-	if (j.contains("friction")) c.friction = SettingValues::ToNumber("friction", j.at("friction"), 0, 100);
-	if (j.contains("bounciness")) c.bounciness = SettingValues::ToNumber("bounciness", j.at("bounciness"), 0, 1);
+	if (j.contains("friction"))
+		c.friction = SettingValues::ToNumber("friction", j.at("friction"), 0, 100);
+	if (j.contains("bounciness"))
+		c.bounciness = SettingValues::ToNumber("bounciness", j.at("bounciness"), 0, 1);
 	if (c.shape == "MeshCollider")
 	{
 		c.convex = j.contains("convex") && SettingValues::ToToggle("convex", j.at("convex"));
 		return;
 	}
 	c.center = SettingValues::ToVector("center", j.at("center"));
-	if (c.shape == "BoxCollider") c.size = SettingValues::ToVector("size", j.at("size"));
-	else j.at("radius").get_to(c.radius);
+	if (c.shape == "BoxCollider")
+		c.size = SettingValues::ToVector("size", j.at("size"));
+	else
+		j.at("radius").get_to(c.radius);
 	if (c.shape == "CapsuleCollider")
 	{
 		j.at("height").get_to(c.height);
 		j.at("direction").get_to(c.direction);
 	}
-	if (!std::isfinite(c.radius) || !std::isfinite(c.height) || c.size.x <= 0 || c.size.y <= 0 || c.size.z <= 0 ||
-		c.radius <= 0 || c.height <= 0 || c.direction < 0 || c.direction > 2)
+	if (!std::isfinite(c.radius) || !std::isfinite(c.height) || c.size.x <= 0 || c.size.y <= 0 || c.size.z <= 0 || c.radius <= 0 ||
+		c.height <= 0 || c.direction < 0 || c.direction > 2)
 	{
 		throw std::runtime_error("Invalid collider dimensions or direction");
 	}
@@ -113,19 +131,21 @@ bool ComponentColliders::IsShape(const std::string& name)
 
 const Meshe* ComponentColliders::MeshOf(GameObject* object)
 {
-	auto* renderer = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-	auto* resource = renderer ? renderer->Resource() : nullptr;
-	auto* mesh = resource ? resource->meshRenderer : nullptr;
+	ComponentMeshRenderer* renderer = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+	ResourceMesh* resource = renderer ? renderer->Resource() : nullptr;
+	MeshRenderer* mesh = resource ? resource->meshRenderer : nullptr;
 	return mesh && !mesh->planDelete ? &mesh->mesh : nullptr;
 }
 
 ColliderSettings& ComponentColliders::Add(GameObject* object, const std::string& shape)
 {
 	CheckShape(shape);
-	if (!object->GetComponent(TRANSFORM)) object->CreateComponent(TRANSFORM);
-	auto* group = object->GetComponent<ComponentColliders>(COLLIDERS);
-	if (!group) group = static_cast<ComponentColliders*>(object->CreateComponent(COLLIDERS));
-	auto& collider = group->entries.emplace_back();
+	if (!object->GetComponent(TRANSFORM))
+		object->CreateComponent(TRANSFORM);
+	ComponentColliders* group = object->GetComponent<ComponentColliders>(COLLIDERS);
+	if (!group)
+		group = static_cast<ComponentColliders*>(object->CreateComponent(COLLIDERS));
+	ColliderSettings& collider = group->entries.emplace_back();
 	collider.shape = shape;
 	collider.instanceId = LS_UUID::Generate();
 	return collider;
@@ -134,34 +154,39 @@ ColliderSettings& ComponentColliders::Add(GameObject* object, const std::string&
 void ComponentColliders::AddPrimitive(GameObject* object, const std::string& primitive)
 {
 	std::string shape = "MeshCollider";
-	if (primitive == "Cube") shape = "BoxCollider";
-	else if (primitive.ends_with("Sphere")) shape = "SphereCollider";
-	auto& collider = Add(object, shape);
+	if (primitive == "Cube")
+		shape = "BoxCollider";
+	else if (primitive.ends_with("Sphere"))
+		shape = "SphereCollider";
+	ColliderSettings& collider = Add(object, shape);
 	// A cylinder is already convex, and the hull lets it roll without a warning.
 	collider.convex = primitive == "Cylinder";
-	auto* mesh = MeshOf(object);
-	if (!mesh || shape == "MeshCollider") return;
+	const Meshe* mesh = MeshOf(object);
+	if (!mesh || shape == "MeshCollider")
+		return;
 
 	collider.center = mesh->localAABB.CenterPoint();
-	auto size = mesh->localAABB.Size();
-	if (size.x > 0 && size.y > 0 && size.z > 0) collider.size = size;
+	float3 size = mesh->localAABB.Size();
+	if (size.x > 0 && size.y > 0 && size.z > 0)
+		collider.size = size;
 	if (shape == "SphereCollider")
 	{
 		float radius = 0;
-		for (auto& vertex : mesh->vertices)
+		for (const Vertex& vertex : mesh->vertices)
 		{
 			radius = std::max(radius, (vertex.position - collider.center).Length());
 		}
-		if (radius > 0) collider.radius = radius;
+		if (radius > 0)
+			collider.radius = radius;
 	}
 }
 
 void ComponentColliders::UpdateGUI()
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
-	for (auto it = entries.begin(); it != entries.end();)
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
+	for (std::vector<ColliderSettings>::iterator it = entries.begin(); it != entries.end();)
 	{
-		auto& c = *it;
+		ColliderSettings& c = *it;
 		ImGui::PushID(c.instanceId.c_str());
 		ImGui::SeparatorText(c.shape.c_str());
 		ImGui::Checkbox("Enabled", &c.enabled);
@@ -172,13 +197,16 @@ void ComponentColliders::UpdateGUI()
 			ImGui::SameLine();
 			ImGui::Checkbox("Convex", &c.convex);
 			ImGui::SetItemTooltip("Collide with the convex hull. Dynamic bodies always use the hull.");
-			if (!MeshOf(owner)) ImGui::TextWrapped("Assign a mesh to this object's Mesh Renderer.");
+			if (!MeshOf(owner))
+				ImGui::TextWrapped("Assign a mesh to this object's Mesh Renderer.");
 		}
 		else
 		{
 			ImGui::DragNumbers("Center", &c.center.x, 3, .01f);
-			if (c.shape == "BoxCollider") ImGui::DragNumbers("Size", &c.size.x, 3, .01f, .0001f, FLT_MAX, " m", clamp);
-			else ImGui::DragNumber("Radius", &c.radius, .01f, .0001f, FLT_MAX, " m", clamp);
+			if (c.shape == "BoxCollider")
+				ImGui::DragNumbers("Size", &c.size.x, 3, .01f, .0001f, FLT_MAX, " m", clamp);
+			else
+				ImGui::DragNumber("Radius", &c.radius, .01f, .0001f, FLT_MAX, " m", clamp);
 			if (c.shape == "CapsuleCollider")
 			{
 				ImGui::DragNumber("Height", &c.height, .01f, .0001f, FLT_MAX, " m", clamp);
@@ -192,8 +220,10 @@ void ComponentColliders::UpdateGUI()
 		}
 		bool remove = ImGui::SmallButton("Remove collider");
 		ImGui::PopID();
-		if (remove) it = entries.erase(it);
-		else ++it;
+		if (remove)
+			it = entries.erase(it);
+		else
+			++it;
 	}
 }
 

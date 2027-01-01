@@ -16,7 +16,8 @@ namespace LS_UUID
 
 		for (int i = 0; i < 16; i++)
 		{
-			if (dash[i]) toReturn += "-";
+			if (dash[i])
+				toReturn += "-";
 
 			toReturn += pool[dist(random)];
 			toReturn += pool[dist(random)];

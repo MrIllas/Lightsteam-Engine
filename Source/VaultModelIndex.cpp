@@ -21,7 +21,8 @@ namespace AssetVault
 
 		void Require(bool valid)
 		{
-			if (!valid) throw std::runtime_error("Invalid model metadata.");
+			if (!valid)
+				throw std::runtime_error("Invalid model metadata.");
 		}
 
 		struct Contents
@@ -35,8 +36,10 @@ namespace AssetVault
 				// Match Animation::ImportRig, including the suffix for duplicate names.
 				Require(clips.size() < maxClips && name.size() <= 4096);
 				name.erase(0, name.rfind('|') + 1);
-				if (name.empty()) name = "Clip";
-				if (std::ranges::contains(clips, name)) name += "." + std::to_string(clips.size());
+				if (name.empty())
+					name = "Clip";
+				if (std::ranges::contains(clips, name))
+					name += "." + std::to_string(clips.size());
 				clips.push_back(std::move(name));
 			}
 		};
@@ -51,16 +54,19 @@ namespace AssetVault
 
 			void Connect(uint64_t model, uint64_t cluster)
 			{
-				if (!clusters.contains(cluster)) return;
-				auto found = models.find(model);
-				if (found == models.end() || found->second.empty()) return;
+				if (!clusters.contains(cluster))
+					return;
+				std::unordered_map<uint64_t, std::string>::iterator found = models.find(model);
+				if (found == models.end() || found->second.empty())
+					return;
 				names.insert(found->second);
 				clusters.erase(cluster);
 			}
 
 			Paths Joints() const
 			{
-				if (!clusters.empty() || names.size() > maxJoints) return {};
+				if (!clusters.empty() || names.size() > maxJoints)
+					return {};
 				return Paths(names.begin(), names.end());
 			}
 		};
@@ -73,8 +79,7 @@ namespace AssetVault
 			return text;
 		}
 
-		template<typename T>
-		T Number(std::string_view bytes, size_t offset)
+		template<typename T> T Number(std::string_view bytes, size_t offset)
 		{
 			Require(offset <= bytes.size() && bytes.size() - offset >= sizeof(T));
 			T value;
@@ -86,8 +91,7 @@ namespace AssetVault
 		class BinaryFbx
 		{
 		public:
-			BinaryFbx(std::ifstream& stream, uint64_t size, uint32_t version)
-				: input(stream), length(size), width(version >= 7500 ? 8 : 4)
+			BinaryFbx(std::ifstream& stream, uint64_t size, uint32_t version) : input(stream), length(size), width(version >= 7500 ? 8 : 4)
 			{
 			}
 
@@ -98,10 +102,14 @@ namespace AssetVault
 				Node node;
 				while (Next(offset, length, node))
 				{
-					if (node.name == "Objects") objects = node;
-					if (node.name == "Definitions") definitions = node;
-					if (node.name == "Takes") takes = node;
-					if (node.name == "Connections") connections = node;
+					if (node.name == "Objects")
+						objects = node;
+					if (node.name == "Definitions")
+						definitions = node;
+					if (node.name == "Takes")
+						takes = node;
+					if (node.name == "Connections")
+						connections = node;
 				}
 				Require(objects.children < objects.end);
 				Contents result;
@@ -110,19 +118,26 @@ namespace AssetVault
 				offset = definitions.children;
 				while (Next(offset, definitions.end, node))
 				{
-					if (node.name != "ObjectType") continue;
-					auto type = String(Properties(node));
-					auto child = node.children;
+					if (node.name != "ObjectType")
+						continue;
+					std::string type = String(Properties(node));
+					uint64_t child = node.children;
 					Node count;
-					if (!Next(child, node.end, count) || count.name != "Count") continue;
-					auto value = Properties(count);
+					if (!Next(child, node.end, count) || count.name != "Count")
+						continue;
+					std::string_view value = Properties(count);
 					Require(value.starts_with('I'));
-					auto amount = Number<uint32_t>(value, 1);
-					if (type == "Geometry") result.mesh = amount > 0;
-					if (type == "Model") models = amount;
-					if (type == "Deformer") deformers = amount;
-					if (type == "AnimationStack") stacks = amount;
-					if (type == "AnimationCurve") curves = amount > 0;
+					unsigned int amount = Number<uint32_t>(value, 1);
+					if (type == "Geometry")
+						result.mesh = amount > 0;
+					if (type == "Model")
+						models = amount;
+					if (type == "Deformer")
+						deformers = amount;
+					if (type == "AnimationStack")
+						stacks = amount;
+					if (type == "AnimationCurve")
+						curves = amount > 0;
 				}
 
 				result.skin = deformers > 0;
@@ -134,9 +149,11 @@ namespace AssetVault
 					offset = takes.children;
 					while (Next(offset, takes.end, node))
 					{
-						if (node.name == "Take") result.AddTake(String(Properties(node)));
+						if (node.name == "Take")
+							result.AddTake(String(Properties(node)));
 					}
-					if (result.clips.size() != stacks) result = InspectObjects(objects);
+					if (result.clips.size() != stacks)
+						result = InspectObjects(objects);
 				}
 				if (result.mesh && result.skin && connections.end)
 					result.joints = InspectJoints(objects, connections, models, deformers);
@@ -171,13 +188,15 @@ namespace AssetVault
 
 			bool Next(uint64_t& offset, uint64_t limit, Node& node)
 			{
-				if (offset == limit) return false;
+				if (offset == limit)
+					return false;
 				const size_t header = 3 * width + 1;
-				auto bytes = Read(offset, header);
+				std::string_view bytes = Read(offset, header);
 				node.end = width == 8 ? Number<uint64_t>(bytes, 0) : Number<uint32_t>(bytes, 0);
-				if (!node.end) return false;
-				auto size = width == 8 ? Number<uint64_t>(bytes, 16) : Number<uint32_t>(bytes, 8);
-				const auto count = static_cast<uint8_t>(bytes.back());
+				if (!node.end)
+					return false;
+				uint64_t size = width == 8 ? Number<uint64_t>(bytes, 16) : Number<uint32_t>(bytes, 8);
+				const unsigned char count = static_cast<uint8_t>(bytes.back());
 				node.data = offset + header + count;
 				Require(node.data <= node.end && node.end <= limit && size <= node.end - node.data);
 				node.name = Read(offset + header, count);
@@ -194,9 +213,9 @@ namespace AssetVault
 			static std::string String(std::string_view data)
 			{
 				Require(data.starts_with('S'));
-				auto size = Number<uint32_t>(data, 1);
+				unsigned int size = Number<uint32_t>(data, 1);
 				Require(size <= data.size() - 5);
-				auto value = data.substr(5, size);
+				std::string_view value = data.substr(5, size);
 				return std::string(value.substr(0, value.find('\0')));
 			}
 
@@ -214,27 +233,34 @@ namespace AssetVault
 			Paths InspectJoints(const Node& objects, const Node& connections, unsigned models, unsigned deformers)
 			{
 				SkinLinks links;
-				auto offset = objects.children;
+				uint64_t offset = objects.children;
 				Node node;
 				size_t seen = 0;
 				while (Next(offset, objects.end, node))
 				{
-					if (node.name != "Model" && node.name != "Deformer") continue;
-					auto data = Properties(node);
-					auto id = Number<uint64_t>(data, 1);
-					auto name = ObjectName(data);
-					if (node.name == "Model") links.models.emplace(id, String(name));
-					else if (ObjectType(name) == "Cluster") links.clusters.insert(id);
-					if (++seen > 65536) return {};
+					if (node.name != "Model" && node.name != "Deformer")
+						continue;
+					std::string_view data = Properties(node);
+					uint64_t id = Number<uint64_t>(data, 1);
+					std::string_view name = ObjectName(data);
+					if (node.name == "Model")
+						links.models.emplace(id, String(name));
+					else if (ObjectType(name) == "Cluster")
+						links.clusters.insert(id);
+					if (++seen > 65536)
+						return {};
 					// Animation arrays often follow all the models and skin objects.
-					if (models && deformers && seen == uint64_t(models) + deformers) break;
+					if (models && deformers && seen == uint64_t(models) + deformers)
+						break;
 				}
 				offset = connections.children;
 				while (!links.clusters.empty() && Next(offset, connections.end, node))
 				{
-					if (node.name != "C") continue;
-					auto data = Properties(node);
-					if (data.size() != 25 || data.substr(5, 2) != "OO" || data[7] != 'L' || data[16] != 'L') continue;
+					if (node.name != "C")
+						continue;
+					std::string_view data = Properties(node);
+					if (data.size() != 25 || data.substr(5, 2) != "OO" || data[7] != 'L' || data[16] != 'L')
+						continue;
 					links.Connect(Number<uint64_t>(data, 8), Number<uint64_t>(data, 17));
 				}
 				return links.Joints();
@@ -242,12 +268,13 @@ namespace AssetVault
 
 			bool HasMotion(const Node& curve)
 			{
-				auto offset = curve.children;
+				uint64_t offset = curve.children;
 				Node key;
 				while (Next(offset, curve.end, key))
 				{
-					if (key.name != "KeyTime" || key.children - key.data < 5) continue;
-					auto times = Read(key.data, 5);
+					if (key.name != "KeyTime" || key.children - key.data < 5)
+						continue;
+					std::string_view times = Read(key.data, 5);
 					return times.starts_with('l') && Number<uint32_t>(times, 1) > 1;
 				}
 				return false;
@@ -257,32 +284,40 @@ namespace AssetVault
 			{
 				Contents result;
 				bool curves = false;
-				auto offset = objects.children;
+				uint64_t offset = objects.children;
 				Node node;
 				while (Next(offset, objects.end, node))
 				{
-					if (!curves && node.name == "AnimationCurve") curves = HasMotion(node);
-					if (node.name != "Geometry" && node.name != "Deformer" && node.name != "AnimationStack") continue;
-					auto name = ObjectName(Properties(node));
-					if (node.name == "AnimationStack") result.AddTake(String(name));
+					if (!curves && node.name == "AnimationCurve")
+						curves = HasMotion(node);
+					if (node.name != "Geometry" && node.name != "Deformer" && node.name != "AnimationStack")
+						continue;
+					std::string_view name = ObjectName(Properties(node));
+					if (node.name == "AnimationStack")
+						result.AddTake(String(name));
 					else
 					{
-						auto type = ObjectType(name);
-						if (node.name == "Geometry" && type == "Mesh") result.mesh = true;
-						if (node.name == "Deformer" && type == "Skin") result.skin = true;
+						std::string type = ObjectType(name);
+						if (node.name == "Geometry" && type == "Mesh")
+							result.mesh = true;
+						if (node.name == "Deformer" && type == "Skin")
+							result.skin = true;
 					}
 				}
-				if (!curves) result.clips.clear();
+				if (!curves)
+					result.clips.clear();
 				return result;
 			}
 		};
 
 		bool ReadId(std::string_view& line, uint64_t& id)
 		{
-			auto at = line.find_first_not_of(" \t,");
-			if (at == line.npos) return false;
-			auto parsed = std::from_chars(line.data() + at, line.data() + line.size(), id);
-			if (parsed.ec != std::errc{}) return false;
+			size_t at = line.find_first_not_of(" \t,");
+			if (at == line.npos)
+				return false;
+			std::from_chars_result parsed = std::from_chars(line.data() + at, line.data() + line.size(), id);
+			if (parsed.ec != std::errc{})
+				return false;
 			line.remove_prefix(parsed.ptr - line.data());
 			return true;
 		}
@@ -292,33 +327,42 @@ namespace AssetVault
 			uint64_t id;
 			if (line.starts_with("C:"))
 			{
-				if (links.clusters.empty()) return;
-				auto type = line.find("\"OO\"");
-				if (type == line.npos) return;
+				if (links.clusters.empty())
+					return;
+				size_t type = line.find("\"OO\"");
+				if (type == line.npos)
+					return;
 				line.remove_prefix(type + 4);
 				uint64_t cluster;
-				if (ReadId(line, id) && ReadId(line, cluster)) links.Connect(id, cluster);
+				if (ReadId(line, id) && ReadId(line, cluster))
+					links.Connect(id, cluster);
 				return;
 			}
-			if (!line.starts_with("Model:") && !line.starts_with("Deformer:")) return;
-			if (links.models.size() + links.clusters.size() > 65536) return;
-			auto fields = line.substr(line.find(':') + 1);
-			if (!ReadId(fields, id)) return;
+			if (!line.starts_with("Model:") && !line.starts_with("Deformer:"))
+				return;
+			if (links.models.size() + links.clusters.size() > 65536)
+				return;
+			std::string_view fields = line.substr(line.find(':') + 1);
+			if (!ReadId(fields, id))
+				return;
 			if (line.starts_with("Deformer:"))
 			{
-				if (fields.contains("\"Cluster\"")) links.clusters.insert(id);
+				if (fields.contains("\"Cluster\""))
+					links.clusters.insert(id);
 				return;
 			}
-			auto first = fields.find('"');
-			if (first == fields.npos) return;
+			size_t first = fields.find('"');
+			if (first == fields.npos)
+				return;
 			fields.remove_prefix(first + 1);
-			if (fields.starts_with("Model::")) fields.remove_prefix(7);
+			if (fields.starts_with("Model::"))
+				fields.remove_prefix(7);
 			links.models.emplace(id, fields.substr(0, fields.find('"')));
 		}
 
 		Contents InspectFbx(std::ifstream& stream, uint64_t size)
 		{
-			auto header = ReadText(stream, 27);
+			std::string header = ReadText(stream, 27);
 			if (header.starts_with("Kaydara FBX Binary  "))
 			{
 				Require(header.compare(20, 3, "\0\x1a\0", 3) == 0);
@@ -326,7 +370,7 @@ namespace AssetVault
 			}
 
 			stream.seekg(0);
-			auto text = ReadText(stream, size);
+			std::string text = ReadText(stream, size);
 			std::string_view rest(text);
 			Contents result;
 			SkinLinks links;
@@ -335,38 +379,52 @@ namespace AssetVault
 			while (!rest.empty())
 			{
 				BackgroundJobManager::ThrowIfCancelled();
-				auto end = rest.find('\n');
-				auto line = rest.substr(0, end);
+				size_t end = rest.find('\n');
+				std::string_view line = rest.substr(0, end);
 				rest.remove_prefix(end == rest.npos ? rest.size() : end + 1);
-				auto indent = line.find_first_not_of(" \t\r");
-				if (indent == line.npos) continue;
+				size_t indent = line.find_first_not_of(" \t\r");
+				if (indent == line.npos)
+					continue;
 				line.remove_prefix(indent);
-				if (line.starts_with("Objects:")) objects = true;
-				if (!objects) continue;
-				if (hasClusters) ReadLink(line, links);
-				if (line.starts_with("Geometry:") && line.contains("\"Mesh\"")) result.mesh = true;
-				if (line.starts_with("Deformer:") && line.contains("\"Skin\"")) result.skin = true;
-				if (line.starts_with("AnimationCurve:")) curves = true;
+				if (line.starts_with("Objects:"))
+					objects = true;
+				if (!objects)
+					continue;
+				if (hasClusters)
+					ReadLink(line, links);
+				if (line.starts_with("Geometry:") && line.contains("\"Mesh\""))
+					result.mesh = true;
+				if (line.starts_with("Deformer:") && line.contains("\"Skin\""))
+					result.skin = true;
+				if (line.starts_with("AnimationCurve:"))
+					curves = true;
 				if (curves && line.starts_with("KeyTime:"))
 				{
-					auto array = line.find('*');
-					if (array == line.npos) continue;
+					size_t array = line.find('*');
+					if (array == line.npos)
+						continue;
 					unsigned count = 0;
-					auto parsed = std::from_chars(line.data() + array + 1, line.data() + line.size(), count);
-					if (parsed.ec == std::errc{} && count > 1) keyed = true;
+					std::from_chars_result parsed = std::from_chars(line.data() + array + 1, line.data() + line.size(), count);
+					if (parsed.ec == std::errc{} && count > 1)
+						keyed = true;
 				}
-				if (!line.starts_with("AnimationStack:")) continue;
-				auto first = line.find('"');
+				if (!line.starts_with("AnimationStack:"))
+					continue;
+				size_t first = line.find('"');
 				Require(first != line.npos);
-				auto last = line.find('"', first + 1);
+				size_t last = line.find('"', first + 1);
 				Require(last != line.npos);
-				auto name = line.substr(first + 1, last - first - 1);
-				if (name.starts_with("AnimStack::")) name.remove_prefix(11);
-				else if (name.starts_with("AnimationStack::")) name.remove_prefix(16);
+				std::string_view name = line.substr(first + 1, last - first - 1);
+				if (name.starts_with("AnimStack::"))
+					name.remove_prefix(11);
+				else if (name.starts_with("AnimationStack::"))
+					name.remove_prefix(16);
 				result.AddTake(std::string(name));
 			}
-			if (!keyed) result.clips.clear();
-			if (result.mesh && result.skin) result.joints = links.Joints();
+			if (!keyed)
+				result.clips.clear();
+			if (result.mesh && result.skin)
+				result.joints = links.Joints();
 			return result;
 		}
 
@@ -384,70 +442,83 @@ namespace AssetVault
 		{
 			Contents result;
 			Require(data.at("asset").at("version") == "2.0");
-			const auto& nodes = data.at("nodes");
+			const nlohmann::json& nodes = data.at("nodes");
 			Require(nodes.is_array());
 			std::set<size_t> skins;
-			for (const auto& node : nodes)
+			for (const nlohmann::json& node : nodes)
 			{
-				if (!node.contains("mesh")) continue;
-				const auto& mesh = data.at("meshes").at(node.at("mesh").get<size_t>());
-				if (mesh.at("primitives").empty()) continue;
+				if (!node.contains("mesh"))
+					continue;
+				const nlohmann::json& mesh = data.at("meshes").at(node.at("mesh").get<size_t>());
+				if (mesh.at("primitives").empty())
+					continue;
 				result.mesh = true;
-				if (node.contains("skin")) skins.insert(node.at("skin").get<size_t>());
+				if (node.contains("skin"))
+					skins.insert(node.at("skin").get<size_t>());
 			}
 			std::set<size_t> joints;
-			for (auto index : skins)
+			for (uint64_t index : skins)
 			{
-				const auto& skin = data.at("skins").at(index);
-				for (const auto& joint : skin.at("joints")) joints.insert(joint.get<size_t>());
+				const nlohmann::json& skin = data.at("skins").at(index);
+				for (const nlohmann::json& joint : skin.at("joints"))
+					joints.insert(joint.get<size_t>());
 			}
 			result.skin = !joints.empty();
 			if (joints.size() <= maxJoints)
 			{
 				std::set<std::string> names;
-				for (auto index : joints)
+				for (uint64_t index : joints)
 				{
-					auto name = nodes.at(index).value("name", "Node" + std::to_string(index));
-					auto base = name;
-					for (int i = 2; !names.insert(name).second; ++i) name = base + "." + std::to_string(i);
+					std::string name = nodes.at(index).value("name", "Node" + std::to_string(index));
+					std::string base = name;
+					for (int i = 2; !names.insert(name).second; ++i)
+						name = base + "." + std::to_string(i);
 				}
 				result.joints.assign(names.begin(), names.end());
 			}
-			if (!data.contains("animations")) return result;
-			const auto& animations = data.at("animations");
+			if (!data.contains("animations"))
+				return result;
+			const nlohmann::json& animations = data.at("animations");
 			Require(animations.is_array() && animations.size() <= maxClips);
 			std::map<std::string, unsigned> suffixes;
-			for (const auto& animation : animations)
+			for (const nlohmann::json& animation : animations)
 			{
-				const auto& samplers = animation.at("samplers");
-				const auto& channels = animation.at("channels");
+				const nlohmann::json& samplers = animation.at("samplers");
+				const nlohmann::json& channels = animation.at("channels");
 				Require(samplers.is_array() && channels.is_array() && !channels.empty());
 				bool targetsNode = false;
-				for (const auto& channel : channels)
+				for (const nlohmann::json& channel : channels)
 				{
-					const auto& target = channel.at("target");
-					if (!target.contains("node")) continue;
+					const nlohmann::json& target = channel.at("target");
+					if (!target.contains("node"))
+						continue;
 					Require(target.at("node").get<size_t>() < nodes.size());
-					const auto& sampler = samplers.at(channel.at("sampler").get<size_t>());
-					const auto& accessors = data.at("accessors");
-					const auto& times = accessors.at(sampler.at("input").get<size_t>());
-					const auto& values = accessors.at(sampler.at("output").get<size_t>());
-					const auto& path = target.at("path");
+					const nlohmann::json& sampler = samplers.at(channel.at("sampler").get<size_t>());
+					const nlohmann::json& accessors = data.at("accessors");
+					const nlohmann::json& times = accessors.at(sampler.at("input").get<size_t>());
+					const nlohmann::json& values = accessors.at(sampler.at("output").get<size_t>());
+					const nlohmann::json& path = target.at("path");
 					Require(times.at("type") == "SCALAR" && times.at("componentType") == 5126);
 					Require(times.at("count").is_number_unsigned() && times.at("count") > 0);
 					Require(values.at("count").is_number_unsigned() && values.at("count") > 0);
-					if (path == "rotation") Require(values.at("type") == "VEC4");
-					else if (path == "weights") Require(values.at("type") == "SCALAR");
-					else Require((path == "translation" || path == "scale") && values.at("type") == "VEC3");
+					if (path == "rotation")
+						Require(values.at("type") == "VEC4");
+					else if (path == "weights")
+						Require(values.at("type") == "SCALAR");
+					else
+						Require((path == "translation" || path == "scale") && values.at("type") == "VEC3");
 					targetsNode = true;
 				}
-				if (!targetsNode) continue;
+				if (!targetsNode)
+					continue;
 				// glTF uses its own naming rules in Document::Animate.
-				auto base = animation.value("name", "");
+				std::string base = animation.value("name", "");
 				Require(base.size() <= 4096);
-				if (base.empty()) base = "Clip" + std::to_string(result.clips.size() + 1);
-				auto name = base;
-				while (suffixes.contains(name)) name = base + "." + std::to_string(++suffixes.at(base));
+				if (base.empty())
+					base = "Clip" + std::to_string(result.clips.size() + 1);
+				std::string name = base;
+				while (suffixes.contains(name))
+					name = base + "." + std::to_string(++suffixes.at(base));
 				suffixes.emplace(name, 1);
 				result.clips.push_back(std::move(name));
 			}
@@ -457,11 +528,11 @@ namespace AssetVault
 		Contents InspectAnimation(const Json& data)
 		{
 			Contents result;
-			const auto& clips = data.at("take").at("clips");
+			const nlohmann::json& clips = data.at("take").at("clips");
 			Require(clips.is_array() && clips.size() <= maxClips);
-			for (const auto& clip : clips)
+			for (const nlohmann::json& clip : clips)
 			{
-				auto name = clip.at(0).get<std::string>();
+				std::string name = clip.at(0).get<std::string>();
 				Require(name.size() <= 4096 && clip.at(1).is_number() && clip.at(2).is_array());
 				result.clips.push_back(std::move(name));
 			}
@@ -480,16 +551,18 @@ namespace AssetVault
 
 			// Assimp can combine several COLLADA channels into a single, renamed clip.
 			BackgroundJobManager::ThrowIfCancelled();
-			auto scene = AssimpUtilities::Import(Ember::Utf8(path));
+			AssimpUtilities::Scene scene = AssimpUtilities::Import(Ember::Utf8(path));
 			result.mesh = scene->HasMeshes();
 			std::set<std::string> joints;
 			for (unsigned i = 0; i < scene->mNumMeshes; ++i)
 			{
-				const auto& mesh = *scene->mMeshes[i];
-				for (unsigned j = 0; j < mesh.mNumBones; ++j) joints.insert(mesh.mBones[j]->mName.C_Str());
+				const aiMesh& mesh = *scene->mMeshes[i];
+				for (unsigned j = 0; j < mesh.mNumBones; ++j)
+					joints.insert(mesh.mBones[j]->mName.C_Str());
 			}
 			result.skin = !joints.empty();
-			if (joints.size() <= maxJoints) result.joints.assign(joints.begin(), joints.end());
+			if (joints.size() <= maxJoints)
+				result.joints.assign(joints.begin(), joints.end());
 			for (unsigned i = 0; i < scene->mNumAnimations; ++i)
 			{
 				result.AddTake(scene->mAnimations[i]->mName.C_Str());
@@ -500,15 +573,18 @@ namespace AssetVault
 		Contents InspectFile(const fs::path& path, uint64_t size, const std::string& ext)
 		{
 			std::ifstream stream(path, std::ios::binary);
-			if (ext == ".fbx") return InspectFbx(stream, size);
-			if (ext == ".dae") return InspectCollada(path, ReadText(stream, size));
-			if (ext == ".lsanim") return InspectAnimation(Parse(ReadText(stream, size)));
+			if (ext == ".fbx")
+				return InspectFbx(stream, size);
+			if (ext == ".dae")
+				return InspectCollada(path, ReadText(stream, size));
+			if (ext == ".lsanim")
+				return InspectAnimation(Parse(ReadText(stream, size)));
 			if (ext == ".glb")
 			{
-				auto header = ReadText(stream, 20);
+				std::string header = ReadText(stream, 20);
 				Require(header.starts_with("glTF") && Number<uint32_t>(header, 4) == 2);
 				Require(Number<uint32_t>(header, 8) == size && header.substr(16) == "JSON");
-				auto length = Number<uint32_t>(header, 12);
+				unsigned int length = Number<uint32_t>(header, 12);
 				Require(length <= size - 20);
 				size = length;
 			}
@@ -521,32 +597,38 @@ namespace AssetVault
 		}
 	}
 
-	ModelIndex::ModelIndex(const fs::path& directory, const Index& current, bool full)
-		: root(directory), previous(current)
+	ModelIndex::ModelIndex(const fs::path& directory, const Index& current, bool full) : root(directory), previous(current)
 	{
-		if (!full || !current.files.empty()) return;
+		if (!full || !current.files.empty())
+			return;
 		try
 		{
-			auto file = CacheFile(root, "ModelIndex.json");
-			if (!fs::is_regular_file(file)) return;
+			std::filesystem::path file = CacheFile(root, "ModelIndex.json");
+			if (!fs::is_regular_file(file))
+				return;
 			std::ifstream stream(file, std::ios::binary);
-			auto cache = Parse(ReadText(stream, fs::file_size(file)));
-			if (cache.at("version") != cacheVersion || !cache.at("files").is_array()) return;
-			for (auto& row : cache.at("files"))
+			nlohmann::json cache = Parse(ReadText(stream, fs::file_size(file)));
+			if (cache.at("version") != cacheVersion || !cache.at("files").is_array())
+				return;
+			for (nlohmann::json& row : cache.at("files"))
 			{
 				BackgroundJobManager::ThrowIfCancelled();
 				Require(row.is_array() && row.size() == 7 && row[1].is_string() && row[2].is_string());
 				Require(row[3].is_boolean() && row[4].is_boolean() && row[5].is_array() && row[5].size() <= maxClips);
 				Require(row[6].is_array() && row[6].size() <= maxJoints);
-				for (auto i : {5, 6})
+				for (int i : {5, 6})
 				{
-					for (const auto& name : row[i]) Require(name.is_string() && name.get_ref<const std::string&>().size() <= 4096);
+					for (const nlohmann::json& name : row[i])
+						Require(name.is_string() && name.get_ref<const std::string&>().size() <= 4096);
 				}
-				auto path = row.at(0).get<std::string>();
+				std::string path = row.at(0).get<std::string>();
 				records.emplace(std::move(path), std::move(row));
 			}
 		}
-		catch (const BackgroundJobCancelled&) { throw; }
+		catch (const BackgroundJobCancelled&)
+		{
+			throw;
+		}
 		catch (const std::exception&)
 		{
 			// This file is disposable. A damaged cache must never block the catalog.
@@ -556,11 +638,13 @@ namespace AssetVault
 
 	void ModelIndex::Inspect(Asset& asset)
 	{
-		if (asset.category != "Models" && asset.category != "Animations") return;
-		auto ext = Ember::Extension(asset.name);
-		if (!Indexed(ext)) return;
-		if (auto old = previous.files.find(asset.path); old != previous.files.end() &&
-			old->second.identity == asset.identity && old->second.version == asset.version)
+		if (asset.category != "Models" && asset.category != "Animations")
+			return;
+		std::string ext = Ember::Extension(asset.name);
+		if (!Indexed(ext))
+			return;
+		if (std::map<std::string, AssetVault::Asset>::const_iterator old = previous.files.find(asset.path);
+			old != previous.files.end() && old->second.identity == asset.identity && old->second.version == asset.version)
 		{
 			asset.category = old->second.category;
 			asset.skinned = old->second.skinned;
@@ -568,15 +652,17 @@ namespace AssetVault
 			asset.joints = old->second.joints;
 			return;
 		}
-		if (auto found = records.find(asset.path); found != records.end())
+		if (std::unordered_map<std::string, nlohmann::json>::iterator found = records.find(asset.path); found != records.end())
 		{
-			const auto& row = found->second;
+			const nlohmann::json& row = found->second;
 			if (row[1] == asset.identity && row[2] == asset.version)
 			{
 				asset.clips = row[5].get<Paths>();
-				if (row[3].get<bool>() && !asset.clips.empty()) asset.category = "Animations";
+				if (row[3].get<bool>() && !asset.clips.empty())
+					asset.category = "Animations";
 				asset.skinned = row[4].get<bool>() && asset.category == "Models";
-				if (asset.skinned) asset.joints = row[6].get<Paths>();
+				if (asset.skinned)
+					asset.joints = row[6].get<Paths>();
 				records.erase(found);
 				return;
 			}
@@ -584,13 +670,17 @@ namespace AssetVault
 		changed = true;
 		try
 		{
-			auto contents = InspectFile(root / Ember::Native(asset.path), asset.bytes, ext);
-			if (!contents.mesh && !contents.clips.empty()) asset.category = "Animations";
+			AssetVault::Contents contents = InspectFile(root / Ember::Native(asset.path), asset.bytes, ext);
+			if (!contents.mesh && !contents.clips.empty())
+				asset.category = "Animations";
 			asset.skinned = contents.mesh && contents.skin;
 			asset.clips = std::move(contents.clips);
 			asset.joints = std::move(contents.joints);
 		}
-		catch (const BackgroundJobCancelled&) { throw; }
+		catch (const BackgroundJobCancelled&)
+		{
+			throw;
+		}
 		catch (const std::exception&)
 		{
 			// Preserve the extension-based category for damaged or unsupported containers.
@@ -599,24 +689,33 @@ namespace AssetVault
 
 	void ModelIndex::Save(const Index& index) const
 	{
-		if (!changed && records.empty()) return;
+		if (!changed && records.empty())
+			return;
 		try
 		{
 			Json files = Json::array();
-			for (const auto& [path, asset] : index.files)
+			for (const std::pair<const std::string, AssetVault::Asset>& pathEntry : index.files)
 			{
+				const std::string& path = pathEntry.first;
+				const AssetVault::Asset& asset = pathEntry.second;
 				BackgroundJobManager::ThrowIfCancelled();
-				if (asset.category != "Models" && asset.category != "Animations") continue;
-				if (!Indexed(Ember::Extension(asset.name))) continue;
-				files.push_back({path, asset.identity, asset.version, asset.category == "Animations",
-					asset.skinned, asset.clips, asset.joints});
+				if (asset.category != "Models" && asset.category != "Animations")
+					continue;
+				if (!Indexed(Ember::Extension(asset.name)))
+					continue;
+				files.push_back(
+					{path, asset.identity, asset.version, asset.category == "Animations", asset.skinned, asset.clips, asset.joints});
 			}
 			Json cache = {{"version", cacheVersion}, {"files", std::move(files)}};
-			auto data = cache.dump();
+			std::string data = cache.dump();
 			BackgroundJobManager::ThrowIfCancelled();
-			if (data.size() <= maxDocument) GameFiles::Replace(CacheFile(root, "ModelIndex.json"), data);
+			if (data.size() <= maxDocument)
+				GameFiles::Replace(CacheFile(root, "ModelIndex.json"), data);
 		}
-		catch (const BackgroundJobCancelled&) { throw; }
+		catch (const BackgroundJobCancelled&)
+		{
+			throw;
+		}
 		catch (const std::exception&)
 		{
 			// Browsing still works with a read-only cache.

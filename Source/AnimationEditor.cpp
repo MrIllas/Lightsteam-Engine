@@ -29,8 +29,7 @@ namespace
 		return file.substr(0, file.find_last_of('.'));
 	}
 
-	template<class T>
-	T* Find(const std::string& id)
+	template<class T> T* Find(const std::string& id)
 	{
 		return ResourceProperties::Instance()->Find<T>(id.c_str());
 	}
@@ -41,13 +40,34 @@ AnimationEditor::AnimationEditor(ModuleCamera3D& controls, ModuleResources& reso
 {
 	document = shownDocument = Json::object();
 	constexpr ImGuiWindowFlags view = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav;
-	AddPanel("Clip details", [this] { DrawClipDetails(); });
-	AddPanel("Bones", [this] { DrawBones(); });
-	AddPanel("3D view", [this] { DrawView(); }, view);
-	AddPanel("Timeline", [this] { DrawTimeline(); }, view);
-	AddPanel("Curves", [this] { DrawCurves(); }, view);
-	AddPanel("Details", [this] { DrawDetails(); });
-	AddPanel("Clips", [this] { DrawClips(); });
+	AddPanel("Clip details", [this]
+	{
+		DrawClipDetails();
+	});
+	AddPanel("Bones", [this]
+	{
+		DrawBones();
+	});
+	AddPanel("3D view", [this]
+	{
+		DrawView();
+	}, view);
+	AddPanel("Timeline", [this]
+	{
+		DrawTimeline();
+	}, view);
+	AddPanel("Curves", [this]
+	{
+		DrawCurves();
+	}, view);
+	AddPanel("Details", [this]
+	{
+		DrawDetails();
+	});
+	AddPanel("Clips", [this]
+	{
+		DrawClips();
+	});
 }
 
 void AnimationEditor::BuildLayout(ImGuiID root)
@@ -83,7 +103,8 @@ const ComponentAnimator* AnimationEditor::Character() const
 std::string AnimationEditor::Folder() const
 {
 	const Resource* resource = Find<Resource>(open.asset.empty() && model ? model->id : open.asset);
-	if (!resource) return "Assets";
+	if (!resource)
+		return "Assets";
 	const std::string path = resource->GetAssetsFile();
 	return path.substr(0, path.find_last_of('/'));
 }
@@ -98,14 +119,17 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 		if (first.file)
 		{
 			const std::shared_ptr<const Animation::Rig> clipRig = Find<ResourceAnimation>(asset)->Take();
-			if (!clipRig) throw std::runtime_error("This file is not a readable clip.");
+			if (!clipRig)
+				throw std::runtime_error("This file is not a readable clip.");
 			first.name = clipRig->clips.front().name;
 			const ComponentAnimator* animator = Character();
 			modelId = animator ? animator->settings.value("model", "") : "";
 		}
 		std::shared_ptr<const AnimatedModel> newModel;
-		if (ResourceModel* resource = Find<ResourceModel>(modelId)) newModel = AnimatedModel::Read(*resource);
-		if (!first.file && !newModel) throw std::runtime_error("The model of this clip is missing.");
+		if (ResourceModel* resource = Find<ResourceModel>(modelId))
+			newModel = AnimatedModel::Read(*resource);
+		if (!first.file && !newModel)
+			throw std::runtime_error("The model of this clip is missing.");
 
 		search.Reset();
 		model = std::move(newModel);
@@ -120,12 +144,16 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 		bone.clear();
 		shape.clear();
 		assetChanges = Resource::Changes();
-		if (first.file || !first.name.empty()) LoadClip(first);
+		if (first.file || !first.name.empty())
+			LoadClip(first);
 		ListClips();
-		if (!HasClip() && !clips.empty()) LoadClip(clips.front());
-		if (!HasClip()) preview.Clear();
+		if (!HasClip() && !clips.empty())
+			LoadClip(clips.front());
+		if (!HasClip())
+			preview.Clear();
 		lastAsset = asset;
-		if (first.file && !model) FindModel();
+		if (first.file && !model)
+			FindModel();
 	}
 	catch (const std::exception& e)
 	{
@@ -137,23 +165,29 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 
 bool AnimationEditor::Show(const std::string& asset, const std::string& clip, const std::string& newCharacter)
 {
-	if (!enabled || character != newCharacter) return false;
+	if (!enabled || character != newCharacter)
+		return false;
 	const std::vector<ClipSource>::const_iterator found = std::ranges::find_if(clips, [&](const ClipSource& candidate)
 	{
 		return candidate.asset == asset && (clip.empty() || candidate.name == clip);
 	});
-	if (found == clips.end()) return false;
+	if (found == clips.end())
+		return false;
 	Select(ClipSource(*found));
 	return true;
 }
 
 bool AnimationEditor::Reopen()
 {
-	if (HasClip() || model) return true;
-	if (lastAsset.empty()) return false;
+	if (HasClip() || model)
+		return true;
+	if (lastAsset.empty())
+		return false;
 	const std::string clip = lastClip, preferred = lastModel;
-	if (!Open(lastAsset, clip, {})) return false;
-	if (open.file && !preferred.empty() && Find<ResourceModel>(preferred)) SetModel(preferred);
+	if (!Open(lastAsset, clip, {}))
+		return false;
+	if (open.file && !preferred.empty() && Find<ResourceModel>(preferred))
+		SetModel(preferred);
 	return true;
 }
 
@@ -164,7 +198,8 @@ void AnimationEditor::LoadSettings(const pugi::xml_node& settings)
 	lastClip = settings.attribute("clip").as_string();
 	lastModel = settings.attribute("model").as_string();
 	// A window that was left open shows its last clip again.
-	if (enabled) enabled = Reopen();
+	if (enabled)
+		enabled = Reopen();
 }
 
 void AnimationEditor::SaveSettings(pugi::xml_node settings) const
@@ -172,7 +207,8 @@ void AnimationEditor::SaveSettings(pugi::xml_node settings) const
 	AssetEditor::SaveSettings(settings);
 	for (const char* attribute : {"asset", "clip", "model"})
 	{
-		if (!settings.attribute(attribute)) settings.append_attribute(attribute);
+		if (!settings.attribute(attribute))
+			settings.append_attribute(attribute);
 	}
 	settings.attribute("asset") = lastAsset.c_str();
 	settings.attribute("clip") = lastClip.c_str();
@@ -182,11 +218,13 @@ void AnimationEditor::SaveSettings(pugi::xml_node settings) const
 void AnimationEditor::LoadClip(const ClipSource& clip)
 {
 	Animation::Rig loaded;
-	if (clip.file) loaded = ClipAssets::ReadFile(clip);
+	if (clip.file)
+		loaded = ClipAssets::ReadFile(clip);
 	else
 	{
 		const Animation::Clip* found = model && model->id == clip.asset ? model->rig.Find(clip.name) : nullptr;
-		if (!found) throw std::runtime_error("The model no longer has the clip " + clip.name + ".");
+		if (!found)
+			throw std::runtime_error("The model no longer has the clip " + clip.name + ".");
 		loaded.bones = model->rig.bones;
 		loaded.clips.push_back(*found);
 	}
@@ -209,7 +247,8 @@ void AnimationEditor::LoadClip(const ClipSource& clip)
 		fps = source.clips.front().framesPerSecond > 0 ? float(source.clips.front().framesPerSecond) : 30.f;
 	}
 	timeline.selected.clear();
-	if (take.Index(bone) < 0) bone.clear();
+	if (take.Index(bone) < 0)
+		bone.clear();
 	shapes.clear();
 	if (model)
 	{
@@ -217,11 +256,13 @@ void AnimationEditor::LoadClip(const ClipSource& clip)
 		{
 			for (const std::pair<const std::string, std::vector<Animation::Delta>>& target : skin.shapes)
 			{
-				if (!std::ranges::contains(shapes, target.first)) shapes.push_back(target.first);
+				if (!std::ranges::contains(shapes, target.first))
+					shapes.push_back(target.first);
 			}
 		}
 	}
-	if (!std::ranges::contains(shapes, shape)) shape.clear();
+	if (!std::ranges::contains(shapes, shape))
+		shape.clear();
 	timeline.active = bone.empty() ? shape : bone;
 	lastClip = open.name;
 	lastAsset = open.asset;
@@ -232,7 +273,8 @@ void AnimationEditor::LoadClip(const ClipSource& clip)
 
 void AnimationEditor::Select(const ClipSource& clip)
 {
-	if (HasClip() && open.Key() == clip.Key()) return;
+	if (HasClip() && open.Key() == clip.Key())
+		return;
 	message.clear();
 	try
 	{
@@ -272,7 +314,8 @@ void AnimationEditor::SetModel(const std::string& id)
 void AnimationEditor::FindModel()
 {
 	ResourceAnimation* resource = Find<ResourceAnimation>(open.asset);
-	if (!resource) return;
+	if (!resource)
+		return;
 	ModelRequest request;
 	request.joints = joints;
 	request.Prepare(*resource);
@@ -288,11 +331,13 @@ void AnimationEditor::ListClips()
 	const auto add = [this](const ClipSource& clip)
 	{
 		const std::string key = clip.Key();
-		if (std::ranges::find(clips, key, &ClipSource::Key) == clips.end()) clips.push_back(clip);
+		if (std::ranges::find(clips, key, &ClipSource::Key) == clips.end())
+			clips.push_back(clip);
 	};
 	if (model)
 	{
-		for (const Animation::Clip& clip : model->rig.clips) add({model->id, clip.name, false});
+		for (const Animation::Clip& clip : model->rig.clips)
+			add({model->id, clip.name, false});
 	}
 	const ComponentAnimator* animator = Character();
 	if (animator)
@@ -302,8 +347,10 @@ void AnimationEditor::ListClips()
 			add({link.asset, link.take->clips.front().name, true});
 		}
 	}
-	if (HasClip() && open.file) add(open);
-	for (const ClipSource& clip : ClipAssets::InFolder(Folder(), model.get())) add(clip);
+	if (HasClip() && open.file)
+		add(open);
+	for (const ClipSource& clip : ClipAssets::InFolder(Folder(), model.get()))
+		add(clip);
 }
 
 void AnimationEditor::CheckAssets()
@@ -313,9 +360,11 @@ void AnimationEditor::CheckAssets()
 		try
 		{
 			const ModelData found = search.Get();
-			for (const std::pair<const std::string, std::vector<std::string>>& names : found.joints) joints[names.first] = names.second;
+			for (const std::pair<const std::string, std::vector<std::string>>& names : found.joints)
+				joints[names.first] = names.second;
 			search.Reset();
-			if (!found.match.empty()) SetModel(found.match);
+			if (!found.match.empty())
+				SetModel(found.match);
 		}
 		catch (const std::exception&)
 		{
@@ -323,7 +372,8 @@ void AnimationEditor::CheckAssets()
 			search.Reset();
 		}
 	}
-	if (assetChanges == Resource::Changes()) return;
+	if (assetChanges == Resource::Changes())
+		return;
 	assetChanges = Resource::Changes();
 	try
 	{
@@ -334,7 +384,8 @@ void AnimationEditor::CheckAssets()
 			if (!resource)
 			{
 				model.reset();
-				if (!open.file) throw std::runtime_error("The model was deleted.");
+				if (!open.file)
+					throw std::runtime_error("The model was deleted.");
 				reload = true;
 			}
 			else if (!model->Current(*resource))
@@ -343,7 +394,8 @@ void AnimationEditor::CheckAssets()
 				reload = true;
 			}
 		}
-		if (HasClip() && open.Path().empty()) throw std::runtime_error("The file of this clip was deleted.");
+		if (HasClip() && open.Path().empty())
+			throw std::runtime_error("The file of this clip was deleted.");
 		if (HasClip() && open.Stamp() != openStamp)
 		{
 			// Another program changed the clip. Without unsaved edits, show what it wrote.
@@ -356,7 +408,8 @@ void AnimationEditor::CheckAssets()
 			}
 			reload = true;
 		}
-		if (reload && HasClip()) LoadClip(ClipSource(open));
+		if (reload && HasClip())
+			LoadClip(ClipSource(open));
 		else if (preview.Outdated())
 		{
 			preview.Reload();
@@ -383,7 +436,8 @@ void AnimationEditor::Create(const std::string& folder, const std::string& fileN
 		const std::string id = ClipAssets::Create(resources, folder, fileName, clip);
 		ListClips();
 		ClipSource created{id, clip.clips.front().name, true};
-		if (std::ranges::find(clips, created.Key(), &ClipSource::Key) == clips.end()) clips.push_back(created);
+		if (std::ranges::find(clips, created.Key(), &ClipSource::Key) == clips.end())
+			clips.push_back(created);
 		Select(created);
 	}
 	catch (const std::exception& e)
@@ -396,7 +450,8 @@ void AnimationEditor::Duplicate()
 {
 	Animation::Rig copy = source;
 	const Json edit = Edit();
-	if (!edit.is_null()) Animation::ApplyEdit(copy, edit);
+	if (!edit.is_null())
+		Animation::ApplyEdit(copy, edit);
 	Create("Assets", open.file ? FileName(open.Path()) : open.name, std::move(copy));
 }
 
@@ -406,10 +461,12 @@ void AnimationEditor::Reimport()
 	try
 	{
 		ResourceModel* resource = model ? Find<ResourceModel>(model->id) : nullptr;
-		if (!resource) return;
+		if (!resource)
+			return;
 		Animation::ReimportClips(*resource);
 		model = AnimatedModel::Read(*resource);
-		if (HasClip()) LoadClip(ClipSource(open));
+		if (HasClip())
+			LoadClip(ClipSource(open));
 		ListClips();
 	}
 	catch (const std::exception& e)
@@ -430,7 +487,8 @@ bool AnimationEditor::Changing() const
 
 AssetEditor::Json AnimationEditor::Edit() const
 {
-	if (!HasClip()) return nullptr;
+	if (!HasClip())
+		return nullptr;
 	const std::string key = open.Key();
 	const Json::const_iterator changed = document.find(key);
 	return changed == document.end() ? opened.at(key) : *changed;
@@ -439,8 +497,10 @@ AssetEditor::Json AnimationEditor::Edit() const
 void AnimationEditor::Store(Json edit)
 {
 	const std::string key = open.Key();
-	if (edit == opened.at(key)) document.erase(key);
-	else document[key] = std::move(edit);
+	if (edit == opened.at(key))
+		document.erase(key);
+	else
+		document[key] = std::move(edit);
 	shownDocument = document;
 	editChanged = true;
 	Edited();
@@ -448,7 +508,8 @@ void AnimationEditor::Store(Json edit)
 
 void AnimationEditor::Change(const std::function<void(ClipEditor& editor)>& change)
 {
-	if (!CanEdit()) return;
+	if (!CanEdit())
+		return;
 	Json edit = Edit();
 	ClipEditor editor(source, edit);
 	change(editor);
@@ -458,17 +519,20 @@ void AnimationEditor::Change(const std::function<void(ClipEditor& editor)>& chan
 void AnimationEditor::Write()
 {
 	std::set<std::string> keys = written;
-	for (Json::const_iterator edit = document.begin(); edit != document.end(); ++edit) keys.insert(edit.key());
+	for (Json::const_iterator edit = document.begin(); edit != document.end(); ++edit)
+		keys.insert(edit.key());
 	for (const std::string& key : keys)
 	{
 		const ClipSource& clip = known.at(key);
 		const Json::const_iterator changed = document.find(key);
 		const Json& edit = changed == document.end() ? opened.at(key) : *changed;
-		if (clip.ReadEdit() == edit) continue;
+		if (clip.ReadEdit() == edit)
+			continue;
 		clip.WriteEdit(edit);
 		written.insert(key);
 	}
-	if (HasClip()) openStamp = open.Stamp();
+	if (HasClip())
+		openStamp = open.Stamp();
 }
 
 void AnimationEditor::DocumentChanged()
@@ -479,23 +543,27 @@ void AnimationEditor::DocumentChanged()
 	const auto differs = [this](const std::string& key)
 	{
 		const Json::const_iterator now = document.find(key), before = shownDocument.find(key);
-		if (now == document.end() || before == shownDocument.end()) return (now == document.end()) != (before == shownDocument.end());
+		if (now == document.end() || before == shownDocument.end())
+			return (now == document.end()) != (before == shownDocument.end());
 		return *now != *before;
 	};
 	const bool here = HasClip() && differs(open.Key());
 	std::string other;
 	for (const std::pair<const std::string, ClipSource>& clip : known)
 	{
-		if (differs(clip.first)) other = clip.first;
+		if (differs(clip.first))
+			other = clip.first;
 	}
 	shownDocument = document;
 	// Show the clip that changed.
-	if (!here && !other.empty()) Select(ClipSource(known.at(other)));
+	if (!here && !other.empty())
+		Select(ClipSource(known.at(other)));
 }
 
 void AnimationEditor::Refresh()
 {
-	if (!HasClip()) return;
+	if (!HasClip())
+		return;
 	Json edit = Edit();
 	ClipEditor editor(source, edit);
 	const float offset = editor.Offset();
@@ -506,12 +574,15 @@ void AnimationEditor::Refresh()
 		timeline.time = std::min(timeline.time, editor.Length());
 	}
 	// Poses without a key show as if they had one, so the mesh and the curves follow them.
-	for (const std::pair<const std::string, Animation::Pose>& held : heldPoses) editor.KeyPose(held.first, timeline.time, held.second);
-	for (const std::pair<const std::string, float>& held : heldShapes) editor.KeyShape(held.first, timeline.time, held.second);
+	for (const std::pair<const std::string, Animation::Pose>& held : heldPoses)
+		editor.KeyPose(held.first, timeline.time, held.second);
+	for (const std::pair<const std::string, float>& held : heldShapes)
+		editor.KeyShape(held.first, timeline.time, held.second);
 	try
 	{
 		Animation::Rig edited = source;
-		if (!edit.is_null()) Animation::ApplyEdit(edited, edit);
+		if (!edit.is_null())
+			Animation::ApplyEdit(edited, edit);
 		take = std::move(edited);
 	}
 	catch (const std::exception& e)
@@ -530,20 +601,25 @@ void AnimationEditor::Refresh()
 void AnimationEditor::BeginFrame()
 {
 	CheckAssets();
-	if (!HasClip()) return;
+	if (!HasClip())
+		return;
 	Advance();
-	if (editChanged) Refresh();
-	if (!poseChanged) return;
+	if (editChanged)
+		Refresh();
+	if (!poseChanged)
+		return;
 	preview.Pose(timeline.time);
 	poseChanged = false;
 }
 
 void AnimationEditor::Advance()
 {
-	if (!playing) return;
+	if (!playing)
+		return;
 	const float length = take.clips.front().length;
 	float next = timeline.time + ImGui::GetIO().DeltaTime * rate;
-	if (loop) next = Animation::Wrap(next, length);
+	if (loop)
+		next = Animation::Wrap(next, length);
 	else if (next >= length || next <= 0)
 	{
 		next = std::clamp(next, 0.f, length);
@@ -569,14 +645,17 @@ void AnimationEditor::TogglePlay()
 {
 	playing = !playing;
 	const float length = take.clips.front().length;
-	if (playing && !loop && timeline.time >= length) SetTime(0);
+	if (playing && !loop && timeline.time >= length)
+		SetTime(0);
 	// Stop on a frame, where a key belongs.
-	if (!playing) SetTime(std::round(timeline.time * fps) / fps);
+	if (!playing)
+		SetTime(std::round(timeline.time * fps) / fps);
 }
 
 void AnimationEditor::Release()
 {
-	if (!Holding()) return;
+	if (!Holding())
+		return;
 	heldPoses.clear();
 	heldShapes.clear();
 	editChanged = true;
@@ -584,12 +663,16 @@ void AnimationEditor::Release()
 
 void AnimationEditor::Hold(const std::string& target, const Animation::Pose& pose)
 {
-	if (!CanEdit()) return;
+	if (!CanEdit())
+		return;
 	playing = false;
 	if (record)
 	{
 		const float time = timeline.time;
-		Change([&](ClipEditor& editor) { editor.KeyPose(target, time, pose); });
+		Change([&](ClipEditor& editor)
+		{
+			editor.KeyPose(target, time, pose);
+		});
 		return;
 	}
 	heldPoses[target] = pose;
@@ -598,12 +681,16 @@ void AnimationEditor::Hold(const std::string& target, const Animation::Pose& pos
 
 void AnimationEditor::HoldShape(const std::string& target, float weight)
 {
-	if (!CanEdit()) return;
+	if (!CanEdit())
+		return;
 	playing = false;
 	if (record)
 	{
 		const float time = timeline.time;
-		Change([&](ClipEditor& editor) { editor.KeyShape(target, time, weight); });
+		Change([&](ClipEditor& editor)
+		{
+			editor.KeyShape(target, time, weight);
+		});
 		return;
 	}
 	heldShapes[target] = weight;
@@ -612,16 +699,21 @@ void AnimationEditor::HoldShape(const std::string& target, float weight)
 
 void AnimationEditor::Key()
 {
-	if (!CanEdit()) return;
+	if (!CanEdit())
+		return;
 	playing = false;
 	const float time = timeline.time;
 	Change([&](ClipEditor& editor)
 	{
-		for (const std::pair<const std::string, Animation::Pose>& held : heldPoses) editor.KeyPose(held.first, time, held.second);
-		for (const std::pair<const std::string, float>& held : heldShapes) editor.KeyShape(held.first, time, held.second);
-		if (Holding()) return;
+		for (const std::pair<const std::string, Animation::Pose>& held : heldPoses)
+			editor.KeyPose(held.first, time, held.second);
+		for (const std::pair<const std::string, float>& held : heldShapes)
+			editor.KeyShape(held.first, time, held.second);
+		if (Holding())
+			return;
 		// Without a new pose, the key keeps the one that shows.
-		if (const int index = take.Index(bone); index >= 0) editor.KeyPose(bone, time, preview.LocalPose(index));
+		if (const int index = take.Index(bone); index >= 0)
+			editor.KeyPose(bone, time, preview.LocalPose(index));
 		else if (!shape.empty())
 		{
 			const std::map<std::string, std::vector<Animation::Key<float>>>& curves = take.clips.front().shapes;
@@ -637,36 +729,50 @@ void AnimationEditor::AddEvent()
 {
 	Inspector::ObjectPicker::Instance().Accept();
 	const float time = timeline.time;
-	Change([&](ClipEditor& editor) { timeline.selected = {editor.AddEvent(time, "Event")}; });
+	Change([&](ClipEditor& editor)
+	{
+		timeline.selected = {editor.AddEvent(time, "Event")};
+	});
 }
 
 void AnimationEditor::DeleteKeys()
 {
-	if (timeline.selected.empty()) return;
+	if (timeline.selected.empty())
+		return;
 	Inspector::ObjectPicker::Instance().Accept();
-	Change([this](ClipEditor& editor) { editor.Remove(timeline.selected); });
-	if (CanEdit()) timeline.selected.clear();
+	Change([this](ClipEditor& editor)
+	{
+		editor.Remove(timeline.selected);
+	});
+	if (CanEdit())
+		timeline.selected.clear();
 }
 
 void AnimationEditor::CopyKeys()
 {
-	if (!HasClip() || timeline.selected.empty()) return;
+	if (!HasClip() || timeline.selected.empty())
+		return;
 	Json edit = Edit();
 	copied = ClipEditor(source, edit).Copy(timeline.selected);
 }
 
 void AnimationEditor::PasteKeys()
 {
-	if (copied.is_null()) return;
+	if (copied.is_null())
+		return;
 	Inspector::ObjectPicker::Instance().Accept();
 	const float time = timeline.time;
-	Change([&](ClipEditor& editor) { timeline.selected = editor.Paste(copied, time); });
+	Change([&](ClipEditor& editor)
+	{
+		timeline.selected = editor.Paste(copied, time);
+	});
 }
 
 void AnimationEditor::SelectAll()
 {
 	timeline.selected.clear();
-	for (const ClipTrack& track : tracks) timeline.selected.insert(track.keys.begin(), track.keys.end());
+	for (const ClipTrack& track : tracks)
+		timeline.selected.insert(track.keys.begin(), track.keys.end());
 }
 
 void AnimationEditor::ChooseBone(const std::string& newBone)
@@ -687,24 +793,50 @@ void AnimationEditor::ChooseShape(const std::string& newShape)
 
 void AnimationEditor::Keys()
 {
-	if (!HasClip()) return;
+	if (!HasClip())
+		return;
 	const ImGuiIO& io = ImGui::GetIO();
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) CopyKeys();
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C))
+		CopyKeys();
 	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X))
 	{
 		CopyKeys();
 		DeleteKeys();
 	}
-	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) PasteKeys();
-	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A)) SelectAll();
-	if (io.KeyCtrl || io.KeyAlt || io.KeySuper || io.MouseDown[1]) return;
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V))
+		PasteKeys();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
+		SelectAll();
+	if (io.KeyCtrl || io.KeyAlt || io.KeySuper || io.MouseDown[1])
+		return;
 	// Lists and fields use the arrows themselves, and Space once the user moved there with the keyboard.
-	if (!io.NavVisible && ImGui::IsKeyPressed(ImGuiKey_Space, false)) TogglePlay();
-	else if (ImGui::IsKeyPressed(ImGuiKey_K, false)) Key();
-	else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) DeleteKeys();
-	else if (!io.NavActive && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) Step(-1);
-	else if (!io.NavActive && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) Step(1);
-	else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) Release();
+	if (!io.NavVisible && ImGui::IsKeyPressed(ImGuiKey_Space, false))
+		TogglePlay();
+	else if (ImGui::IsKeyPressed(ImGuiKey_K, false))
+		Key();
+	else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+		DeleteKeys();
+	else if (!io.NavActive && ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
+		Step(-1);
+	else if (!io.NavActive && ImGui::IsKeyPressed(ImGuiKey_RightArrow))
+		Step(1);
+	else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+		Release();
 }
 
 #pragma endregion
+
+bool AnimationEditor::HasClip() const
+{
+	return !open.asset.empty();
+}
+
+bool AnimationEditor::CanEdit() const
+{
+	return HasClip() && writable;
+}
+
+bool AnimationEditor::Holding() const
+{
+	return !heldPoses.empty() || !heldShapes.empty();
+}

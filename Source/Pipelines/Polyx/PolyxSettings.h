@@ -6,7 +6,12 @@
 // Grid and capture budgets are shared by all cameras in a graphics profile.
 struct PolyxQuality
 {
-	enum class Fit { Adaptive, Locked, Fill };
+	enum class Fit
+	{
+		Adaptive,
+		Locked,
+		Fill
+	};
 
 	int pixelRows = 270, pixelColumns = 480;
 	Fit pixelFit = Fit::Adaptive;
@@ -37,8 +42,20 @@ struct PolyxViewSettings
 struct PolyxMeshSettings
 {
 	// Zero was the serialized default before automatic motion snapping.
-	enum class Snap { Automatic, Self, Parent, Root, Off };
-	enum class Reveal { Off, Target, Blocker };
+	enum class Snap
+	{
+		Automatic,
+		Self,
+		Parent,
+		Root,
+		Off
+	};
+	enum class Reveal
+	{
+		Off,
+		Target,
+		Blocker
+	};
 
 	Snap snap = Snap::Automatic;
 	Reveal reveal = Reveal::Off;

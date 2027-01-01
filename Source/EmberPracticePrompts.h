@@ -5,7 +5,8 @@
 namespace Ember
 {
 	// Never mentions the harness, so the judge cannot favor one.
-	Request JudgeRequest(const TrialTask& task, const TrialResult& result, Permissions allowed = Access::defaults, const Approvals& approvals = {});
+	Request JudgeRequest(
+		const TrialTask& task, const TrialResult& result, Permissions allowed = Access::defaults, const Approvals& approvals = {});
 	Evaluation ReadJudgement(const Result& reply);
 
 	Request FinalRequest(const PracticeReport& report, size_t bytes);

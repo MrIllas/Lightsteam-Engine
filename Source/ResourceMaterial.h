@@ -18,10 +18,10 @@ public:
 	std::shared_ptr<Material> Get();
 	// A menu can inspect the imported shader without loading every material's properties.
 	Shader* GetShader();
-	std::shared_ptr<Material> Loaded() const { return material.lock(); }
-	const std::string& Problem() const { return problem; }
-	uint64_t Revision() const { return revision; }
-	void NotifyEdited() { ++revision; }
+	std::shared_ptr<Material> Loaded() const;
+	const std::string& Problem() const;
+	uint64_t Revision() const;
+	void NotifyEdited();
 
 	// Write the loaded values to the asset.
 	void Store();

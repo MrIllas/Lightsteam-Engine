@@ -26,18 +26,21 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 {
 	picking.Render(camera, size, scene, visible);
 	hasMask = false;
-	if (!quad && (settings.gridVisible || (settings.gizmos && settings.outline))) quad = CreateQuad();
-	if (!settings.gizmos || !settings.outline) return;
+	if (!quad && (settings.gridVisible || (settings.gizmos && settings.outline)))
+		quad = CreateQuad();
+	if (!settings.gizmos || !settings.outline)
+		return;
 	Graphics::DrawOptions options;
 	options.state.cull = Graphics::CullMode::Off;
 	options.writeAlpha = true;
 	static Material selection("Selection", Shader::selection);
-	for (auto index : visible)
+	for (uint64_t index : visible)
 	{
-		const auto& item = scene.items[index];
-		auto* owner = item.component->owner;
-		const auto highlight = settings.Highlight(owner);
-		if (highlight == SceneHighlight::None) continue;
+		const RenderItem& item = scene.items[index];
+		GameObject* owner = item.component->owner;
+		const SceneHighlight highlight = settings.Highlight(owner);
+		if (highlight == SceneHighlight::None)
+			continue;
 		if (!hasMask)
 		{
 			mask.Resize(int(size.x), int(size.y));
@@ -45,12 +48,13 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 			Graphics::SetView(Renderer::DescribeView(camera, size, scene));
 			hasMask = true;
 		}
-		auto object = Renderer::DescribeObject(item);
+		Graphics::ObjectData object = Renderer::DescribeObject(item);
 		// LS_SelectionMask encodes red minus green as +1 (selected), -1 (child) or +0.5 (Find).
 		object.settings[3] = owner->selected ? 1.f : 0.f;
-		if (highlight == SceneHighlight::Preview) object.settings[3] = .75f;
-		auto material = item.component->GetSharedMaterial();
-		auto* shader = material ? material->GetShader() : nullptr;
+		if (highlight == SceneHighlight::Preview)
+			object.settings[3] = .75f;
+		std::shared_ptr<Material> material = item.component->GetSharedMaterial();
+		Shader* shader = material ? material->GetShader() : nullptr;
 		MaterialDraw pass;
 		if (shader && shader->HasPass(ShaderPass::Selection))
 		{
@@ -66,20 +70,21 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 		options.mirrored = item.Mirrored(camera);
 		Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
 	}
-	if (hasMask) mask.End();
+	if (hasMask)
+		mask.End();
 }
 
 void SceneDisplay::DrawGrid(const Camera& camera, const SceneGrid& grid, Graphics::Handle quad)
 {
-	const auto plane = grid.Plane(camera);
-	const auto orientation = grid.Rotation();
+	const ScenePlane plane = grid.Plane(camera);
+	const Quat orientation = grid.Rotation();
 	const int horizontal = plane == ScenePlane::YZ ? 1 : 0;
 	const int vertical = plane == ScenePlane::XY ? 1 : 2;
 	const float3 axes[] = {float3::unitX, float3::unitY, float3::unitZ};
 	const float4 colors[] = {{.85f, .08f, .05f, 1}, {.08f, .6f, .12f, 1}, {.03f, .26f, .95f, 1}};
-	const auto u = orientation.Transform(axes[horizontal]);
-	const auto v = orientation.Transform(axes[vertical]);
-	const auto offset = camera.frustum.pos - grid.position;
+	const float3 u = orientation.Transform(axes[horizontal]);
+	const float3 v = orientation.Transform(axes[vertical]);
+	const float3 offset = camera.frustum.pos - grid.position;
 	float reach = camera.frustum.farPlaneDistance * 2;
 	if (camera.frustum.type == OrthographicFrustum)
 	{
@@ -92,7 +97,7 @@ void SceneDisplay::DrawGrid(const Camera& camera, const SceneGrid& grid, Graphic
 	lines.Set("gridStyle", float4(grid.size, grid.opacity, reach, 0));
 	lines.Set("colorU", colors[horizontal]);
 	lines.Set("colorV", colors[vertical]);
-	const auto& pass = lines.Prepare();
+	const MaterialDraw& pass = lines.Prepare();
 	Graphics::DrawOptions options;
 	options.state = {Graphics::BlendMode::Alpha, Graphics::CullMode::Off, false};
 	options.depthTest = !grid.drawOnTop;
@@ -102,17 +107,18 @@ void SceneDisplay::DrawGrid(const Camera& camera, const SceneGrid& grid, Graphic
 
 void SceneDisplay::DrawOutline()
 {
-	auto* shader = ShaderManager::Find(Shader::outline);
-	if (!shader) return;
-	auto program = shader->Handle();
+	Shader* shader = ShaderManager::Find(Shader::outline);
+	if (!shader)
+		return;
+	Graphics::Handle program = shader->Handle();
 	Graphics::DrawOptions options;
 	options.state = {Graphics::BlendMode::Alpha, Graphics::CullMode::Off, false};
-	const auto& layout = shader->Program();
+	const Graphics::Program& layout = shader->Program();
 	std::vector<uint8_t> block(layout.blockSize);
 	for (float alpha : {.35f, 1.f})
 	{
 		std::memcpy(block.data() + layout.uniforms.at(0).offset, &alpha, sizeof(alpha));
-		auto binding = Graphics::BindMaterial(program, block, {{mask.GetTexture()}});
+		Graphics::MaterialBinding binding = Graphics::BindMaterial(program, block, {{mask.GetTexture()}});
 		options.depthTest = alpha == 1.f;
 		Graphics::Draw(quad, program, options, binding);
 	}
@@ -120,34 +126,38 @@ void SceneDisplay::DrawOutline()
 
 void SceneDisplay::DrawLines(const RenderItem& item)
 {
-	auto* component = item.component;
-	auto* owner = component->owner;
-	const auto type = component->Normals();
+	ComponentMeshRenderer* component = item.component;
+	GameObject* owner = component->owner;
+	const Debug_Normals type = component->Normals();
 	const bool vertex = settings.vertexNormals && (type == VERTEX || type == BOTH);
 	const bool face = settings.faceNormals && (type == FACE || type == BOTH);
 	const bool bounds = settings.layers.at("MeshRenderer").Visible(owner->selected);
 	const bool wire = settings.selectionWire && owner->selected;
-	if (!vertex && !face && !bounds && !wire) return;
+	if (!vertex && !face && !bounds && !wire)
+		return;
 	static Material lines("Scene lines", Shader::debug);
-	const auto object = Renderer::DescribeObject(item);
+	const Graphics::ObjectData object = Renderer::DescribeObject(item);
 	Graphics::DrawOptions options;
 	options.lines = true;
 	options.surfaceOverlay = true;
 	options.state = {Graphics::BlendMode::Opaque, Graphics::CullMode::Off, false};
-	auto* mesh = item.lod ? item.lod : component->Resource()->meshRenderer;
+	MeshRenderer* mesh = item.lod ? item.lod : component->Resource()->meshRenderer;
 	if (wire)
 	{
 		lines.Set("lineColor", float4(1, .32f, .025f, 1));
-		const auto& pass = lines.Prepare();
+		const MaterialDraw& pass = lines.Prepare();
 		Graphics::Draw(item.Edges(), pass.program, options, pass.binding, &object);
 	}
-	if (!vertex && !face && !bounds) return;
+	if (!vertex && !face && !bounds)
+		return;
 	Debug_Normals normals = OFF;
-	if (vertex) normals = VERTEX;
-	if (face) normals = vertex ? BOTH : FACE;
+	if (vertex)
+		normals = VERTEX;
+	if (face)
+		normals = vertex ? BOTH : FACE;
 	lines.Set("lineColor", float4(1, 0, 0, 1));
-	const auto& pass = lines.Prepare();
-	for (auto geometry : mesh->DebugGeometry(normals, bounds))
+	const MaterialDraw& pass = lines.Prepare();
+	for (unsigned int geometry : mesh->DebugGeometry(normals, bounds))
 	{
 		Graphics::Draw(geometry, pass.program, options, pass.binding, &object);
 	}
@@ -155,8 +165,12 @@ void SceneDisplay::DrawLines(const RenderItem& item)
 
 void SceneDisplay::Draw(Camera& camera, const RenderScene& scene, const std::vector<size_t>& visible)
 {
-	if (settings.gridVisible) DrawGrid(camera, settings.grid, quad);
-	if (!settings.gizmos) return;
-	for (auto index : visible) DrawLines(scene.items[index]);
-	if (hasMask) DrawOutline();
+	if (settings.gridVisible)
+		DrawGrid(camera, settings.grid, quad);
+	if (!settings.gizmos)
+		return;
+	for (uint64_t index : visible)
+		DrawLines(scene.items[index]);
+	if (hasMask)
+		DrawOutline();
 }

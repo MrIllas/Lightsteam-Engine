@@ -36,7 +36,7 @@ struct ModelRequest
 	Kind kind = Kind::Model;
 	File source;
 	nlohmann::ordered_json rows; // Only prefabs resolve their objects up front.
-	std::vector<File> rigs;		 // Animated models that a prefab uses.
+	std::vector<File> rigs; // Animated models that a prefab uses.
 	std::vector<File> candidates; // Models that could show a take without a mesh, nearest first.
 	ModelJoints joints;
 	PreviewInputs inputs;

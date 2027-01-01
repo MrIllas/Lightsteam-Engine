@@ -18,7 +18,10 @@ namespace Gizmos
 			std::vector<Instance> instances;
 			std::vector<Graphics::VertexData> vertices;
 			Graphics::Handle meshes[Graphics::framesInFlight]{};
-			bool Empty() const { return instances.empty() && vertices.empty(); }
+			bool Empty() const
+			{
+				return instances.empty() && vertices.empty();
+			}
 			void Clear()
 			{
 				instances.clear();
@@ -35,7 +38,8 @@ namespace Gizmos
 		Batch& Current()
 		{
 			Geometry& layer = geometry[Detail::view.panel ? panel : int(Detail::view.game)];
-			if (!depthTest) return layer.overlay;
+			if (!depthTest)
+				return layer.overlay;
 			return color.w < 1.f ? layer.transparent : layer.opaque;
 		}
 
@@ -46,8 +50,8 @@ namespace Gizmos
 
 		void AddTriangle(float4 a, float4 b, float4 c)
 		{
-			auto& batch = Current();
-			for (auto v : {a, b, c})
+			Gizmos::Batch& batch = Current();
+			for (float4 v : {a, b, c})
 			{
 				batch.vertices.push_back({{v.x, v.y, v.z}, {color.x, color.y, color.z}, {color.w, v.w}});
 			}
@@ -55,24 +59,25 @@ namespace Gizmos
 
 		void Draw(Batch& batch, bool depth, bool blend)
 		{
-			if (batch.Empty()) return;
+			if (batch.Empty())
+				return;
 			Graphics::DrawOptions options;
 			options.state = {blend ? Graphics::BlendMode::Alpha : Graphics::BlendMode::Opaque, Graphics::CullMode::Off, !blend};
 			options.depthTest = depth;
 			auto draw = [&](Graphics::Handle mesh)
 			{
-				const auto& prepared = material->Prepare();
+				const MaterialDraw& prepared = material->Prepare();
 				Graphics::Draw(mesh, prepared.program, options, prepared.binding);
 			};
 			material->Set("useMesh", 0.f);
 			if (!batch.vertices.empty())
 			{
-				auto& mesh = batch.meshes[Graphics::FrameSlot()];
+				unsigned int& mesh = batch.meshes[Graphics::FrameSlot()];
 				Graphics::StreamMesh(mesh, batch.vertices);
 				draw(mesh);
 			}
 			material->Set("useMesh", 1.f);
-			for (auto& instance : batch.instances)
+			for (Gizmos::Instance& instance : batch.instances)
 			{
 				material->Set("clipTransform", instance.clipTransform);
 				material->Set("meshColor", instance.color);
@@ -90,13 +95,15 @@ namespace Gizmos
 
 		void Render(Geometry& layer)
 		{
-			if (layer.opaque.Empty() && layer.transparent.Empty() && layer.overlay.Empty()) return;
+			if (layer.opaque.Empty() && layer.transparent.Empty() && layer.overlay.Empty())
+				return;
 			if (!Graphics::Recording())
 			{
 				Clear(layer);
 				return;
 			}
-			if (!material) material = std::make_unique<Material>("Gizmos", Shader::gizmos);
+			if (!material)
+				material = std::make_unique<Material>("Gizmos", Shader::gizmos);
 			Draw(layer.opaque, true, false);
 			Draw(layer.transparent, true, true);
 			Draw(layer.overlay, false, true);
@@ -125,19 +132,25 @@ namespace Gizmos
 
 	void DrawLine(float3 from, float3 to)
 	{
-		if (lineWidth <= 0 || !Detail::view.camera) return;
+		if (lineWidth <= 0 || !Detail::view.camera)
+			return;
 		float4 a = Clip(from), b = Clip(to);
 		// Clip before dividing by w so a line crossing the camera cannot flip.
 		float da = a.z + a.w, db = b.z + b.w;
-		if (da <= 0 && db <= 0) return;
-		if (da < 0) a += (b - a) * (da / (da - db));
-		if (db < 0) b += (a - b) * (db / (db - da));
-		if (a.w <= 0 || b.w <= 0) return;
-		auto size = Detail::view.size;
+		if (da <= 0 && db <= 0)
+			return;
+		if (da < 0)
+			a += (b - a) * (da / (da - db));
+		if (db < 0)
+			b += (a - b) * (db / (db - da));
+		if (a.w <= 0 || b.w <= 0)
+			return;
+		float2 size = Detail::view.size;
 		float dx = (b.x / b.w - a.x / a.w) * size.x;
 		float dy = (b.y / b.w - a.y / a.w) * size.y;
 		float length = sqrtf(dx * dx + dy * dy);
-		if (length < 0.0001f) return;
+		if (length < 0.0001f)
+			return;
 		float4 offset(-dy / size.x, dx / size.y, 0, 0);
 		offset *= lineWidth / length;
 		float4 u = offset * a.w, v = offset * b.w;
@@ -147,8 +160,8 @@ namespace Gizmos
 
 	bool HasGeometry(bool game)
 	{
-		auto& [opaque, transparent, overlay] = geometry[game];
-		return !opaque.Empty() || !transparent.Empty() || !overlay.Empty();
+		const Geometry& layer = geometry[game];
+		return !layer.opaque.Empty() || !layer.transparent.Empty() || !layer.overlay.Empty();
 	}
 
 	void Render(bool game)
@@ -166,11 +179,11 @@ namespace Gizmos
 		ClearGame();
 		Detail::ReleaseAssets(false);
 		material.reset();
-		for (auto& [opaque, transparent, overlay] : geometry)
+		for (Geometry& layer : geometry)
 		{
-			for (auto batch : {&opaque, &transparent, &overlay})
+			for (Gizmos::Batch* batch : {&layer.opaque, &layer.transparent, &layer.overlay})
 			{
-				for (auto mesh : batch->meshes)
+				for (Graphics::Handle mesh : batch->meshes)
 				{
 					Graphics::Destroy(mesh);
 				}

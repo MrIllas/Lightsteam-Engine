@@ -20,7 +20,5 @@ namespace Projects
 		GraphicsPipeline pipeline = GraphicsPipeline::Rasterized, bool showcase = false);
 	void PrepareRenderingShowcase(ModuleResources& resources);
 
-	void PopulateEmptyFolder(
-		const std::filesystem::path& directory,
-		const std::function<void(const std::filesystem::path&)>& populate);
+	void PopulateEmptyFolder(const std::filesystem::path& directory, const std::function<void(const std::filesystem::path&)>& populate);
 }

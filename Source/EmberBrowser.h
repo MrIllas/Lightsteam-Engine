@@ -11,7 +11,7 @@ namespace Ember
 	class Browser
 	{
 	public:
-		Browser(ChatSession& owner, ModuleAI& module) : chatSession(owner), vault(owner.vault), ai(module) {}
+		Browser(ChatSession& owner, ModuleAI& module);
 		bool visible = false;
 		void Begin();
 		void Finish();

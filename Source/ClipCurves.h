@@ -32,7 +32,7 @@ public:
 	// Writes the dragged key into its settings.
 	void Apply(Json& row) const;
 	// The dragged key as it was before the drag.
-	const ClipKey& Dragged() const { return dragged; }
+	const ClipKey& Dragged() const;
 
 private:
 	void Choices(const View& view);

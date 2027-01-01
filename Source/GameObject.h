@@ -22,42 +22,33 @@ public:
 	Component* CreateComponent(CO_TYPE type);
 	void DeleteComponent(CO_TYPE type);
 
-	std::vector<GameObject*> GetChildrens();
-
 	Component* GetComponent(CO_TYPE type);
-	Component* GetComponentInChildren(CO_TYPE type);
-
-	template<class T>
-	std::vector<T*> GetComponentsInChildrens(CO_TYPE type)
+	template<class T> std::vector<T*> GetComponentsInChildrens(CO_TYPE type)
 	{
 		std::vector<T*> toReturn;
 
-		for (int i = 0; i < children.size(); ++i)
+		for (GameObject* child : children)
 		{
-			T* aux = children[i]->GetComponent<T>(type);
-
-			if (aux != nullptr) toReturn.emplace_back(aux);
+			if (T* component = child->GetComponent<T>(type))
+				toReturn.push_back(component);
 		}
 
 		return toReturn;
 	}
 
-	template<class T>
-	T* GetComponent(CO_TYPE type)
+	template<class T> T* GetComponent(CO_TYPE type)
 	{
-		if (components.count(type)) return (T*)components[type];
-		else return nullptr;
+		return static_cast<T*>(GetComponent(type));
 	}
 
 	void AddChildren(GameObject* go);
 	void RemoveChildren(GameObject* go);
 	void SetParent(GameObject* go);
 
-	bool HasChildren() { return (children.size() != 0) ? true : false; }
+	bool HasChildren();
+	GameObject* FindById(const std::string& id, bool activeOnly = false);
 
 	void DeleteGameObject();
-
-	std::string GetUUName();
 
 	nlohmann::ordered_json Save();
 	void Load(nlohmann::JsonData data);
@@ -86,9 +77,5 @@ private:
 	bool CheckParentsOfParent(GameObject* go, GameObject* checkGO);
 
 	// Operator
-	bool operator==(const GameObject& other) const
-	{
-		if (this == &other) return true; // This is the pointer for
-		else return false;
-	}
+	bool operator==(const GameObject& other) const;
 };

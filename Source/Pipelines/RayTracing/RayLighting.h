@@ -61,8 +61,8 @@ namespace Graphics
 
 	bool RayTexturesSupported();
 	bool RaySurfacesSupported();
-	Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces,
-		RayParameters& parameters, RayHistory& history);
+	Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces, RayParameters& parameters,
+		RayHistory& history);
 }
 
 namespace RayLighting

@@ -22,7 +22,8 @@ void ClipCurves::Choices(const View& view)
 	shape = view.kind == Kind::Shape;
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(view.track.c_str());
-	if (shape) return;
+	if (shape)
+		return;
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(125);
 	ImGui::Combo("##Channel", &channel, "Position\0Rotation\0Scale\0");
@@ -39,8 +40,10 @@ float ClipCurves::Value(const Json& row) const
 void ClipCurves::Apply(Json& row) const
 {
 	row["time"] = newTime;
-	if (shape) row["value"] = newValue;
-	else row.at(fields[channel])[axis] = newValue;
+	if (shape)
+		row["value"] = newValue;
+	else
+		row.at(fields[channel])[axis] = newValue;
 }
 
 std::vector<float> ClipCurves::Samples(const View& view) const
@@ -55,14 +58,18 @@ std::vector<float> ClipCurves::Samples(const View& view) const
 		if (shape)
 		{
 			const std::map<std::string, std::vector<Animation::Key<float>>>::const_iterator curve = clip.shapes.find(view.track);
-			if (curve != clip.shapes.end()) values[i] = Animation::SampleCurve(curve->second, seconds);
+			if (curve != clip.shapes.end())
+				values[i] = Animation::SampleCurve(curve->second, seconds);
 			continue;
 		}
 		view.take.Sample(clip, seconds, poses);
 		const Animation::Pose& pose = poses.at(bone);
-		if (channel == 0) values[i] = pose.position[axis];
-		else if (channel == 1) values[i] = MathGeoLibUtilities::ToEulerDegrees(pose.rotation)[axis];
-		else values[i] = pose.scale[axis];
+		if (channel == 0)
+			values[i] = pose.position[axis];
+		else if (channel == 1)
+			values[i] = MathGeoLibUtilities::ToEulerDegrees(pose.rotation)[axis];
+		else
+			values[i] = pose.scale[axis];
 	}
 	return values;
 }
@@ -71,7 +78,8 @@ ClipCurves::Result ClipCurves::Draw(ImVec2 size, const View& view, float& time)
 {
 	Choices(view);
 	size.y -= ImGui::GetFrameHeightWithSpacing();
-	if (size.x < 20 || size.y < 20) return {};
+	if (size.x < 20 || size.y < 20)
+		return {};
 	const float length = view.take.clips.front().length;
 	const std::vector<float> values = Samples(view);
 	const std::ranges::minmax_result<std::vector<float>::const_iterator> range = std::ranges::minmax_element(values);
@@ -117,7 +125,8 @@ ClipCurves::Result ClipCurves::Draw(ImVec2 size, const View& view, float& time)
 	{
 		const ImVec2 position = point(view.keys.at(i).at("time"), Value(view.keys.at(i)));
 		const float distance = std::hypot(mouse.x - position.x, mouse.y - position.y);
-		if (distance >= nearest) continue;
+		if (distance >= nearest)
+			continue;
 		nearest = distance;
 		pointed = i;
 	}
@@ -125,7 +134,8 @@ ClipCurves::Result ClipCurves::Draw(ImVec2 size, const View& view, float& time)
 	{
 		const float seconds = view.keys.at(i).at("time"), value = Value(view.keys.at(i));
 		draw.AddCircleFilled(point(seconds, value), i == pointed ? 5.f : 3.5f, i == pointed ? AnimationWidgets::accent : IM_COL32_WHITE);
-		if (i == pointed) ImGui::SetTooltip("%.3f s    %.4f", seconds, value);
+		if (i == pointed)
+			ImGui::SetTooltip("%.3f s    %.4f", seconds, value);
 	}
 	draw.PopClipRect();
 	return Input(view, origin, size, low, high, pointed, time);
@@ -170,4 +180,9 @@ ClipCurves::Result ClipCurves::Input(const View& view, ImVec2 origin, ImVec2 siz
 	time = std::clamp(newTime, 0.f, length);
 	result.changed = delta.x != 0 || delta.y != 0;
 	return result;
+}
+
+const ClipKey& ClipCurves::Dragged() const
+{
+	return dragged;
 }

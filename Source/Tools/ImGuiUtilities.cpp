@@ -74,7 +74,8 @@ namespace ImGui
 			size.x = CalcTextSize(label, nullptr, true).x + 2 * GetStyle().FramePadding.x;
 		}
 		const bool pressed = InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
-		if (!IsItemVisible()) return pressed;
+		if (!IsItemVisible())
+			return pressed;
 
 		ImRect bounds(GetItemRectMin(), GetItemRectMax());
 		const ImU32 tint = DrawToggleFrame(bounds, selected, IsItemHovered(), IsItemActive());
@@ -97,8 +98,19 @@ namespace ImGui
 		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
 		ImVec4 tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
-		if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
+		if (tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", tooltip);
 		return clicked;
+	}
+
+	void DrawCaption(const std::string& value, ImVec2 pos, float width, ImGuiCol color)
+	{
+		if (width <= 0)
+			return;
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(color));
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, ImVec2(pos.x + width, pos.y + ImGui::GetFontSize()), pos.x + width,
+			value.data(), value.data() + value.size(), nullptr);
+		ImGui::PopStyleColor();
 	}
 
 	bool SearchField(const char* label, std::string* text, ImGuiInputTextFlags flags)
@@ -112,8 +124,7 @@ namespace ImGui
 		PopStyleVar();
 		if (const ImTextureID icon = GetLabelIcon("Hierarchy.search"))
 		{
-			GetWindowDrawList()->AddImage(icon, start, {start.x + size, start.y + size}, {0, 0}, {1, 1},
-				GetColorU32(ImGuiCol_TextDisabled));
+			GetWindowDrawList()->AddImage(icon, start, {start.x + size, start.y + size}, {0, 0}, {1, 1}, GetColorU32(ImGuiCol_TextDisabled));
 		}
 		return changed;
 	}
@@ -153,14 +164,18 @@ namespace ImGui
 		for (int i = windows.Size - 1; i >= 0; --i)
 		{
 			const ImGuiWindow* window = windows[i];
-			if (viewport && window->Viewport != viewport) continue;
-			if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs)) continue;
-			if (!window->OuterRectClipped.Contains(point)) continue;
+			if (viewport && window->Viewport != viewport)
+				continue;
+			if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs))
+				continue;
+			if (!window->OuterRectClipped.Contains(point))
+				continue;
 			// A dock space can pass input through its empty central node.
 			const float x = window->Pos.x + window->HitTestHoleOffset.x;
 			const float y = window->Pos.y + window->HitTestHoleOffset.y;
 			const ImRect hole(x, y, x + window->HitTestHoleSize.x, y + window->HitTestHoleSize.y);
-			if (!hole.Contains(point)) return window;
+			if (!hole.Contains(point))
+				return window;
 		}
 		return nullptr;
 	}
@@ -168,7 +183,8 @@ namespace ImGui
 	ImGuiTabBar* BeginWindowTabBar()
 	{
 		ImGuiDockNode* node = GetWindowDockNode();
-		if (!node || node->VisibleWindow != GetCurrentWindow() || !DockNodeBeginAmendTabBar(node)) return nullptr;
+		if (!node || node->VisibleWindow != GetCurrentWindow() || !DockNodeBeginAmendTabBar(node))
+			return nullptr;
 		return node->TabBar;
 	}
 
@@ -241,43 +257,4 @@ namespace ImGui
 		}
 	}
 
-	void DrawSplitter(int splitVertically, float thickness, float* size0, float* size1, float minSize0, float minSize1)
-	{
-		ImVec2 backupPos = ImGui::GetCursorPos();
-		if (splitVertically)
-		{
-			ImGui::SetCursorPosY(backupPos.y + *size0);
-		}
-		else
-		{
-			ImGui::SetCursorPosX(backupPos.x + *size0);
-		}
-
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0, 0, 0, 0)); // We don't draw while active/pressed because as we move the panes the splitter button will be 1 frame late
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.6f, 0.6f, 0.6f, 0.10f));
-		ImGui::SetNextItemAllowOverlap();
-		ImGui::Button("##Splitter", ImVec2(!splitVertically ? thickness : -1.0f, splitVertically ? thickness : -1.0f));
-		ImGui::PopStyleColor(3);
-
-		if (ImGui::IsItemActive())
-		{
-			float mouseDelta = splitVertically ? ImGui::GetIO().MouseDelta.y : ImGui::GetIO().MouseDelta.x;
-
-			// Minimum pane size
-			if (mouseDelta < minSize0 - *size0)
-			{
-				mouseDelta = minSize0 - *size0;
-			}
-			if (mouseDelta > *size1 - minSize1)
-			{
-				mouseDelta = *size1 - minSize1;
-			}
-
-			// Apply resize
-			*size0 += mouseDelta;
-			*size1 -= mouseDelta;
-		}
-		ImGui::SetCursorPos(backupPos);
-	}
 }

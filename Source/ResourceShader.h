@@ -16,12 +16,12 @@ public:
 
 	void CleanInstance() override;
 
-	Shader* GetShader() const { return shader.get(); }
+	Shader* GetShader() const;
 	void SetShader(std::unique_ptr<Shader> next);
 
 	// The last compile error. The previous shader stays in use while there is one.
-	const std::string& Problem() const { return problem; }
-	void SetProblem(const std::string& message) { problem = message; }
+	const std::string& Problem() const;
+	void SetProblem(const std::string& message);
 
 public:
 	uint binaryFormat = 0;

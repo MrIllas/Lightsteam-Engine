@@ -1,6 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ObjectPicker.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include "InspectorGrid.h"
 #include "LibraryThumbnails.h"
 #include "ModuleEditor.h"
@@ -23,7 +23,8 @@ namespace Inspector
 
 		void DrawClipped(const std::string& text, ImVec2 min, ImVec2 max, ImGuiCol color)
 		{
-			if (max.x <= min.x) return;
+			if (max.x <= min.x)
+				return;
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(color));
 			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), min, max, max.x, text.c_str(), nullptr, nullptr);
 			ImGui::PopStyleColor();
@@ -54,7 +55,8 @@ namespace Inspector
 
 	void ObjectPicker::Open(ImGuiID source, PickerRequest next, const std::optional<std::string>& current)
 	{
-		if (field) End();
+		if (field)
+			End();
 		context = ImGui::GetCurrentContext();
 		field = source;
 		request = std::move(next);
@@ -93,24 +95,29 @@ namespace Inspector
 	bool ObjectPicker::Take(ImGuiID source, std::string& id, bool mixed)
 	{
 		// A capture draws the same fields in a context of its own.
-		if (field != source || context != ImGui::GetCurrentContext() || !Current()) return false;
-		if (context->CurrentItemFlags & ImGuiItemFlags_Disabled) return false;
+		if (field != source || context != ImGui::GetCurrentContext() || !Current())
+			return false;
+		if (context->CurrentItemFlags & ImGuiItemFlags_Disabled)
+			return false;
 		seen = ImGui::GetFrameCount();
 		if (pending)
 		{
 			id = *pending;
 			pending.reset();
-			if (closing == Closing::Cancel) event = Event::Cancelled;
+			if (closing == Closing::Cancel)
+				event = Event::Cancelled;
 			return true;
 		}
 		// The field may have refused the choice.
-		if (!mixed && !request.deferred && selected != id) selected = id;
+		if (!mixed && !request.deferred && selected != id)
+			selected = id;
 		return false;
 	}
 
 	void ObjectPicker::Follow(ImGuiID source, const std::string& id)
 	{
-		if (!IsOpen(source) || request.deferred) return;
+		if (!IsOpen(source) || request.deferred)
+			return;
 		selected = id;
 		pending.reset();
 		touched = reveal = true;
@@ -128,8 +135,10 @@ namespace Inspector
 
 	bool ObjectPicker::Restore(Json& value)
 	{
-		if (event == Event::Opened) state = value;
-		if (event != Event::Cancelled || state.is_null()) return false;
+		if (event == Event::Opened)
+			state = value;
+		if (event != Event::Cancelled || state.is_null())
+			return false;
 		value = state;
 		return true;
 	}
@@ -146,16 +155,21 @@ namespace Inspector
 
 	void ObjectPicker::WhenDone(const std::string& key, std::function<void()> finish)
 	{
-		if (Trying()) finishing[key] = std::move(finish);
-		else finish();
+		if (Trying())
+			finishing[key] = std::move(finish);
+		else
+			finish();
 	}
 
 	void ObjectPicker::Accept()
 	{
-		if (!IsOpen()) return;
+		if (!IsOpen())
+			return;
 		closing = Closing::Accept;
-		if (request.deferred && touched) pending = selected;
-		if (!pending) End();
+		if (request.deferred && touched)
+			pending = selected;
+		if (!pending)
+			End();
 	}
 
 	void ObjectPicker::Finish(std::function<void()> action)
@@ -166,12 +180,14 @@ namespace Inspector
 			return;
 		}
 		next = std::move(action);
-		if (IsOpen()) Accept();
+		if (IsOpen())
+			Accept();
 	}
 
 	void ObjectPicker::Cancel()
 	{
-		if (!IsOpen()) return;
+		if (!IsOpen())
+			return;
 		closing = Closing::Cancel;
 		pending.reset();
 		if (!Trying())
@@ -198,9 +214,12 @@ namespace Inspector
 		touched = false;
 		popupOpen = false;
 		results.clear();
-		for (const std::pair<const std::string, std::function<void()>>& callback : callbacks) callback.second();
-		if (tried && record) record();
-		if (action) action();
+		for (const std::pair<const std::string, std::function<void()>>& callback : callbacks)
+			callback.second();
+		if (tried && record)
+			record();
+		if (action)
+			action();
 	}
 
 	bool ObjectPicker::HasFocus() const
@@ -224,11 +243,15 @@ namespace Inspector
 		// ImGui closes an open menu before the editor sees the key, so also check the last frame.
 		const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 		const bool closedPopup = std::exchange(popupOpen, popup);
-		if (!IsOpen() || !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return;
-		if (popup || closedPopup || ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload() || Scripts::gameFocused) return;
-		if (EditorProperties::Instance()->referencePick.Active()) return;
+		if (!IsOpen() || !ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+			return;
+		if (popup || closedPopup || ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload() || Scripts::gameFocused)
+			return;
+		if (EditorProperties::Instance()->referencePick.Active())
+			return;
 		// A text field in another window has its own use for the key.
-		if (ImGui::GetActiveID() && !HasFocus()) return;
+		if (ImGui::GetActiveID() && !HasFocus())
+			return;
 		Cancel();
 		ImGui::SetKeyOwner(ImGuiKey_Escape, ImHashStr(windowId), ImGuiInputFlags_LockThisFrame);
 	}
@@ -240,7 +263,8 @@ namespace Inspector
 
 	void ObjectPicker::SaveSettings(pugi::xml_node settings) const
 	{
-		if (!settings.attribute("zoom")) settings.append_attribute("zoom");
+		if (!settings.attribute("zoom"))
+			settings.append_attribute("zoom");
 		settings.attribute("zoom") = view.zoom;
 	}
 
@@ -251,7 +275,8 @@ namespace Inspector
 		const bool changed = !request.scene && assets != Resource::Changes();
 		// Opening the window also gives it the focus. That is not a return to it.
 		hadFocus = focused || focus;
-		if (!request.refresh || (!changed && !(request.scene && returned))) return;
+		if (!request.refresh || (!changed && !(request.scene && returned)))
+			return;
 		assets = Resource::Changes();
 		request.items = request.refresh();
 		Filter();
@@ -263,11 +288,13 @@ namespace Inspector
 		for (int i = 0; i < int(request.items.size()); ++i)
 		{
 			const PickerItem& item = request.items[i];
-			if (!Match(item.name + " " + item.path, search)) continue;
+			if (!Match(item.name + " " + item.path, search))
+				continue;
 			if (typeFilter)
 			{
 				const Resource* resource = ResourceProperties::Instance()->Find<Resource>(item.id.c_str());
-				if (!resource || resource->GetType() != LibraryTile::Filters()[typeFilter].type) continue;
+				if (!resource || resource->GetType() != LibraryTile::Filters()[typeFilter].type)
+					continue;
 			}
 			results.push_back(i);
 		}
@@ -275,7 +302,8 @@ namespace Inspector
 
 	int ObjectPicker::SelectedIndex() const
 	{
-		if (!selected) return -1;
+		if (!selected)
+			return -1;
 		const std::vector<int>::const_iterator found = std::ranges::find_if(results, [&](int index)
 		{
 			return request.items[index].id == *selected;
@@ -285,38 +313,49 @@ namespace Inspector
 
 	void ObjectPicker::Choose(const PickerItem& item)
 	{
-		if (selected == item.id) return;
+		if (selected == item.id)
+			return;
 		selected = item.id;
 		touched = true;
-		if (!request.deferred) pending = item.id;
+		if (!request.deferred)
+			pending = item.id;
 	}
 
 	bool ObjectPicker::MoveSelection()
 	{
-		if (results.empty() || !HasFocus() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return false;
+		if (results.empty() || !HasFocus() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+			return false;
 		const AssetGrid& grid = View();
 		const bool tiles = grid.zoom > 0;
 		int step = 0;
-		if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) step = std::max(1, grid.columns);
-		else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) step = -std::max(1, grid.columns);
-		else if (tiles && ImGui::IsKeyPressed(ImGuiKey_RightArrow)) step = 1;
-		else if (tiles && ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) step = -1;
-		if (!step) return false;
+		if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))
+			step = std::max(1, grid.columns);
+		else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))
+			step = -std::max(1, grid.columns);
+		else if (tiles && ImGui::IsKeyPressed(ImGuiKey_RightArrow))
+			step = 1;
+		else if (tiles && ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
+			step = -1;
+		if (!step)
+			return false;
 		// The search box would also move its cursor.
 		for (ImGuiKey key : {ImGuiKey_DownArrow, ImGuiKey_UpArrow, ImGuiKey_RightArrow, ImGuiKey_LeftArrow})
 		{
-			if (ImGui::IsKeyDown(key)) ImGui::SetKeyOwner(key, ImHashStr(windowId), ImGuiInputFlags_LockThisFrame);
+			if (ImGui::IsKeyDown(key))
+				ImGui::SetKeyOwner(key, ImHashStr(windowId), ImGuiInputFlags_LockThisFrame);
 		}
 		const int current = SelectedIndex();
 		const int target = current < 0 ? 0 : current + step;
-		if (target < 0 || target >= int(results.size())) return false;
+		if (target < 0 || target >= int(results.size()))
+			return false;
 		Choose(request.items[results[target]]);
 		return true;
 	}
 
 	void ObjectPicker::Draw()
 	{
-		if (!field || context != ImGui::GetCurrentContext()) return;
+		if (!field || context != ImGui::GetCurrentContext())
+			return;
 		// Closing the object, or hiding its field, keeps the last choice.
 		if (!Current() || seen < ImGui::GetFrameCount() - 1)
 		{
@@ -325,7 +364,8 @@ namespace Inspector
 		}
 		if (closing != Closing::No)
 		{
-			if (!pending) End();
+			if (!pending)
+				End();
 			return;
 		}
 		Refresh();
@@ -337,17 +377,20 @@ namespace Inspector
 		ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowPos(ImClamp(anchor, viewport.WorkPos, room), ImGuiCond_FirstUseEver);
 		ImGui::SetNextWindowSizeConstraints({em * 18, em * 14}, {FLT_MAX, FLT_MAX});
-		if (focus) ImGui::SetNextWindowFocus();
+		if (focus)
+			ImGui::SetNextWindowFocus();
 		bool open = true;
 		const std::string title = request.title + windowId;
 		constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoNavInputs |
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 		if (ImGui::Begin(title.c_str(), &open, flags))
 		{
-			if (MoveSelection()) reveal = true;
+			if (MoveSelection())
+				reveal = true;
 			DrawSearch();
 			const float footer = ImGui::GetFrameHeightWithSpacing();
-			if (ImGui::BeginChild("##Results", {0, -footer}, 0, ImGuiWindowFlags_NoNavInputs) && DrawResults()) open = false;
+			if (ImGui::BeginChild("##Results", {0, -footer}, 0, ImGuiWindowFlags_NoNavInputs) && DrawResults())
+				open = false;
 			ImGui::EndChild();
 			DrawFooter();
 		}
@@ -357,10 +400,12 @@ namespace Inspector
 		if (enter)
 		{
 			// After a search, Enter takes the first result unless the choice is still listed.
-			if (SelectedIndex() < 0 && !search.empty() && !results.empty()) Choose(request.items[results.front()]);
+			if (SelectedIndex() < 0 && !search.empty() && !results.empty())
+				Choose(request.items[results.front()]);
 			Accept();
 		}
-		else if (!open) Accept();
+		else if (!open)
+			Accept();
 	}
 
 	void ObjectPicker::DrawSearch()
@@ -369,21 +414,25 @@ namespace Inspector
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
 		const float width = ImGui::GetContentRegionAvail().x;
 		const float combo = types ? std::min(width * .4f, ImGui::GetFontSize() * 12) : 0.f;
-		if (std::exchange(focus, false)) ImGui::SetKeyboardFocusHere();
+		if (std::exchange(focus, false))
+			ImGui::SetKeyboardFocusHere();
 		ImGui::SetNextItemWidth(types ? width - combo - spacing : -FLT_MIN);
 		if (ImGui::InputTextWithHint("##Search", "Search by name or path", &search))
 		{
 			Filter();
 			scrollToTop = true;
 		}
-		if (!types) return;
+		if (!types)
+			return;
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(combo);
 		const std::span<const LibraryTile::Filter> filters = LibraryTile::Filters();
-		if (!ImGui::BeginCombo("##Type", filters[typeFilter].name)) return;
+		if (!ImGui::BeginCombo("##Type", filters[typeFilter].name))
+			return;
 		for (int i = 0; i < int(filters.size()); ++i)
 		{
-			if (!ImGui::Selectable(filters[i].name, i == typeFilter)) continue;
+			if (!ImGui::Selectable(filters[i].name, i == typeFilter))
+				continue;
 			typeFilter = i;
 			Filter();
 			scrollToTop = true;
@@ -395,8 +444,10 @@ namespace Inspector
 	{
 		const int index = SelectedIndex();
 		std::string text;
-		if (index >= 0) text = request.items[results[index]].path;
-		if (text.empty()) text = request.deferred ? "Double-click or press Enter to use it" : "Enter to accept, Escape to restore";
+		if (index >= 0)
+			text = request.items[results[index]].path;
+		if (text.empty())
+			text = request.deferred ? "Double-click or press Enter to use it" : "Enter to accept, Escape to restore";
 		const ImVec2 pos = ImGui::GetCursorScreenPos();
 		const float height = ImGui::GetFrameHeight();
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -404,7 +455,8 @@ namespace Inspector
 		const float zoom = request.scene ? 0.f : slider + 2 * (height + spacing);
 		const float width = ImGui::GetContentRegionAvail().x - zoom;
 		DrawClipped(text, pos + ImVec2(0, ImGui::GetStyle().FramePadding.y), pos + ImVec2(width - spacing, height), ImGuiCol_TextDisabled);
-		if (request.scene) return;
+		if (request.scene)
+			return;
 		ImGui::SetCursorScreenPos({pos.x + width, pos.y});
 		view.DrawZoomSlider(slider);
 	}
@@ -418,8 +470,12 @@ namespace Inspector
 		}
 		AssetGrid& grid = View();
 		const int selection = SelectedIndex();
-		grid.Layout([&] { return selection; });
-		if (std::exchange(scrollToTop, false)) ImGui::SetScrollY(0);
+		grid.Layout([&]
+		{
+			return selection;
+		});
+		if (std::exchange(scrollToTop, false))
+			ImGui::SetScrollY(0);
 		if (std::exchange(reveal, false) && selection >= 0)
 		{
 			const float top = grid.RowTop(selection);
@@ -432,7 +488,10 @@ namespace Inspector
 		}
 		// Accepting a choice clears the list. Finish drawing every visible tile first.
 		bool accept = false;
-		grid.DrawTiles(int(results.size()), [&](int index) { accept |= DrawTile(index); });
+		grid.DrawTiles(int(results.size()), [&](int index)
+		{
+			accept |= DrawTile(index);
+		});
 		return accept;
 	}
 
@@ -451,8 +510,10 @@ namespace Inspector
 			const ImU32 color = ImGui::GetColorU32(chosen ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered);
 			ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + size, color, 4);
 		}
-		if (!request.scene) DrawPicture(item, pos + ImVec2(2, 2), hovered);
-		if (grid.zoom > 0) grid.DrawLabel(item.name, pos);
+		if (!request.scene)
+			DrawPicture(item, pos + ImVec2(2, 2), hovered);
+		if (grid.zoom > 0)
+			grid.DrawLabel(item.name, pos);
 		else
 		{
 			const float indent = request.scene ? ImGui::GetStyle().FramePadding.x : grid.preview + 8;
@@ -461,9 +522,11 @@ namespace Inspector
 			DrawClipped(item.name, pos + ImVec2(indent, top), pos + ImVec2(split - 8, size.y), ImGuiCol_Text);
 			DrawClipped(item.path, pos + ImVec2(split, top), pos + size, ImGuiCol_TextDisabled);
 		}
-		if (hovered && !item.node.empty()) EditorProperties::Instance()->referencePick.Show(item.node);
+		if (hovered && !item.node.empty())
+			EditorProperties::Instance()->referencePick.Show(item.node);
 		const bool finish = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-		if (clicked || finish) Choose(item);
+		if (clicked || finish)
+			Choose(item);
 		ImGui::PopID();
 		return finish;
 	}
@@ -477,12 +540,15 @@ namespace Inspector
 			const ImVec2 inset(size * .12f, size * .12f);
 			const ImVec2 end = pos + ImVec2(size, size);
 			const ImU32 line = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-			if (item.color) draw->AddRectFilled(pos + inset, end - inset, item.color, 3);
-			else draw->AddLine({pos.x + inset.x, end.y - inset.y}, {end.x - inset.x, pos.y + inset.y}, line);
+			if (item.color)
+				draw->AddRectFilled(pos + inset, end - inset, item.color, 3);
+			else
+				draw->AddLine({pos.x + inset.x, end.y - inset.y}, {end.x - inset.x, pos.y + inset.y}, line);
 			draw->AddRect(pos + inset, end - inset, line, 3);
 			return;
 		}
-		if (!thumbnails) return;
+		if (!thumbnails)
+			return;
 		Resource* resource = ResourceProperties::Instance()->Find<Resource>(item.id.c_str());
 		LibraryTile::Asset asset{LibraryTile::TypeOf(resource ? resource->GetType() : request.type), item.path, resource};
 		if (ResourceMesh* mesh = dynamic_cast<ResourceMesh*>(resource))

@@ -15,11 +15,11 @@ public:
 	using PanelEditor::PanelEditor;
 
 	void Update() final;
-	bool Unsaved() const override { return unsaved; }
+	bool Unsaved() const override;
 
 	// Name of the open asset, for the tab.
 	virtual std::string AssetName() const = 0;
-	std::string TabName() const final { return AssetName(); }
+	std::string TabName() const final;
 	// Opens the last asset again. Returns false when there is none.
 	bool Reopen() override = 0;
 
@@ -40,15 +40,15 @@ public:
 protected:
 	// Draws Save. Call it before the other buttons of the editor.
 	void DrawTools() override;
-	virtual void Keys() {}
+	virtual void Keys();
 
-	virtual bool CanSave() const { return true; }
+	virtual bool CanSave() const;
 	// Writes the document. Throws when that fails.
 	virtual void Write() = 0;
 	// Undo, redo or discarding replaced the document.
 	virtual void DocumentChanged() = 0;
 	// The change goes on, so do not add it to the history yet.
-	virtual bool Changing() const { return false; }
+	virtual bool Changing() const;
 
 	// Call it for a newly opened asset. Clears the history.
 	void SetDocument(Json opened);

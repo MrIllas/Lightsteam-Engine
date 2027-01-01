@@ -21,15 +21,14 @@ namespace
 {
 	Json ReadManifest(const fs::path& root)
 	{
-		const auto path = root / Projects::manifestFile;
+		const std::filesystem::path path = root / Projects::manifestFile;
 		if (!fs::is_regular_file(path))
 		{
 			throw std::runtime_error("Select a Lightsteam project containing project.lightsteam.");
 		}
 
 		Json data = Json::parse(GameFiles::Read(path), nullptr, false);
-		if (!data.is_object() || data["format"] != 1 ||
-			!data["name"].is_string() || !data["engineVersion"].is_string())
+		if (!data.is_object() || data["format"] != 1 || !data["name"].is_string() || !data["engineVersion"].is_string())
 		{
 			throw std::runtime_error("Invalid or unsupported project.lightsteam file.");
 		}
@@ -40,8 +39,7 @@ namespace
 
 	fs::path CatalogPath()
 	{
-		std::unique_ptr<char, decltype(&SDL_free)> preferences(
-			SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
+		std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
 		if (!preferences)
 		{
 			throw std::runtime_error(SDL_GetError());
@@ -62,7 +60,7 @@ namespace
 			{
 				throw std::runtime_error("Cannot lock the project list.");
 			}
-			const auto result = WaitForSingleObject(handle, 3000);
+			const unsigned long result = WaitForSingleObject(handle, 3000);
 			if (result != WAIT_OBJECT_0 && result != WAIT_ABANDONED)
 			{
 				CloseHandle(handle);
@@ -90,24 +88,24 @@ namespace
 
 	Roots ReadRoots(bool beforeWrite = false)
 	{
-		const auto file = CatalogPath();
+		const std::filesystem::path file = CatalogPath();
 		if (!fs::exists(file))
 		{
 			return {};
 		}
 
-		const auto data = Json::parse(GameFiles::Read(file), nullptr, false);
+		const nlohmann::ordered_json data = Json::parse(GameFiles::Read(file), nullptr, false);
 		Roots roots;
 		if (data.is_array())
 		{
-			for (const auto& value : data)
+			for (const nlohmann::ordered_json& value : data)
 			{
 				if (!value.is_string())
 				{
 					continue;
 				}
 
-				const auto directory = Projects::FromUtf8(value.get<std::string>());
+				const std::filesystem::path directory = Projects::FromUtf8(value.get<std::string>());
 				if (directory.is_absolute() && directory == directory.lexically_normal() &&
 					directory.native().find(L'\0') == std::wstring::npos)
 				{
@@ -126,7 +124,7 @@ namespace
 	void WriteRoots(const Roots& roots)
 	{
 		Json data = Json::array();
-		for (const auto& root : roots)
+		for (const std::filesystem::path& root : roots)
 		{
 			data.push_back(Projects::Utf8(root));
 		}
@@ -137,27 +135,26 @@ namespace
 	bool MissingManifest(const fs::path& root)
 	{
 		std::error_code error;
-		const auto status = fs::status(root / Projects::manifestFile, error);
+		const std::filesystem::file_status status = fs::status(root / Projects::manifestFile, error);
 		return status.type() == fs::file_type::not_found;
 	}
 
 	fs::file_time_type ModifiedTime(const fs::path& root)
 	{
-		auto modified = fs::last_write_time(root / Projects::manifestFile);
-		const auto config = root / "Resources/config.xml";
+		std::filesystem::file_time_type modified = fs::last_write_time(root / Projects::manifestFile);
+		const std::filesystem::path config = root / "Resources/config.xml";
 		std::error_code error;
 		fs::recursive_directory_iterator next(root, fs::directory_options::skip_permission_denied, error);
 		const fs::recursive_directory_iterator end;
 		while (!error && next != end)
 		{
-			const auto& entry = *next;
-			const auto& path = entry.path();
+			const std::filesystem::directory_entry& entry = *next;
+			const std::filesystem::path& path = entry.path();
 			if (next.depth() == 0)
 			{
-				const auto top = path.filename();
-				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" ||
-					top == "Builds" || top == ".git" || top == "Project" ||
-					top == "imgui.ini" || top == "imgui-workspace.ini")
+				const std::filesystem::path top = path.filename();
+				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" || top == "Builds" || top == ".git" ||
+					top == "Project" || top == "imgui.ini" || top == "imgui-workspace.ini")
 				{
 					next.disable_recursion_pending();
 					next.increment(error);
@@ -167,7 +164,7 @@ namespace
 			std::error_code status;
 			if (entry.is_regular_file(status) && path.extension() != ".meta" && path != config)
 			{
-				const auto stamp = entry.last_write_time(status);
+				const std::filesystem::file_time_type stamp = entry.last_write_time(status);
 				if (!status)
 				{
 					modified = std::max(modified, stamp);
@@ -185,29 +182,33 @@ namespace
 			return;
 		}
 
-		const auto defaults = GameFiles::Binaries() / "Resources/Defaults";
+		const std::filesystem::path defaults = GameFiles::Binaries() / "Resources/Defaults";
 		fs::copy_file(defaults / destination.filename(), destination, fs::copy_options::skip_existing);
 	}
 
 	void RefreshPackageMesh(const fs::path& root, const fs::path& source, const fs::path& destination)
 	{
 		// Update the read-only mesh without replacing its metadata or resource IDs.
-		if (fs::exists(destination) && GameFiles::Read(destination) == GameFiles::Read(source)) return;
+		if (fs::exists(destination) && GameFiles::Read(destination) == GameFiles::Read(source))
+			return;
 		fs::copy_file(source, destination, fs::copy_options::overwrite_existing);
 
 		// The editor imports a model again when its imported file is missing.
 		fs::path metadata = destination;
 		metadata += ".meta";
-		if (!fs::exists(metadata)) return;
+		if (!fs::exists(metadata))
+			return;
 		const Json data = Json::parse(GameFiles::Read(metadata), nullptr, false);
-		if (!data.contains("Project Filepath") || !data.at("Project Filepath").is_string()) return;
+		if (!data.contains("Project Filepath") || !data.at("Project Filepath").is_string())
+			return;
 		const fs::path imported = Projects::ImportedModel(root, data.at("Project Filepath"));
-		if (!imported.empty()) fs::remove(imported);
+		if (!imported.empty())
+			fs::remove(imported);
 	}
 
 	bool Inside(const fs::path& folder, const fs::path& target)
 	{
-		for (auto path = target; path.has_relative_path(); path = path.parent_path())
+		for (std::filesystem::path path = target; path.has_relative_path(); path = path.parent_path())
 		{
 			if (SamePath(path, folder))
 			{
@@ -232,7 +233,7 @@ namespace
 		}
 
 		fs::create_directory(destination);
-		for (const auto& file : fs::directory_iterator(source))
+		for (const std::filesystem::directory_entry& file : fs::directory_iterator(source))
 		{
 			if (projectRoot && SamePath(file.path().filename(), "Scripts"))
 			{
@@ -245,13 +246,13 @@ namespace
 
 	void CopyProjectIcon(Json& settings, const fs::path& original, const fs::path& destination, Projects::CopyMode mode)
 	{
-		const auto icon = Projects::FromUtf8(settings.value("icon", ""));
+		const std::filesystem::path icon = Projects::FromUtf8(settings.value("icon", ""));
 		if (icon.empty() || !fs::is_regular_file(original / icon))
 		{
 			return;
 		}
 
-		const auto resolved = fs::canonical(original / icon);
+		const std::filesystem::path resolved = fs::canonical(original / icon);
 		if (Inside(original / "Ember's Vault", resolved) ||
 			(mode == Projects::CopyMode::Practice && Inside(original / ModuleEvolveEmber::DeclaredRoot().path, resolved)))
 		{
@@ -263,13 +264,13 @@ namespace
 			return;
 		}
 
-		const auto relative = fs::relative(resolved, original);
+		const std::filesystem::path relative = fs::relative(resolved, original);
 		if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
 		{
 			throw std::runtime_error("Cannot copy the project icon.");
 		}
 
-		const auto target = destination / relative;
+		const std::filesystem::path target = destination / relative;
 		if (!fs::exists(target))
 		{
 			fs::create_directories(target.parent_path());
@@ -283,8 +284,8 @@ namespace
 		std::vector<std::string_view> parts;
 		while (true)
 		{
-			const auto end = version.find('.');
-			auto part = version.substr(0, end);
+			const size_t end = version.find('.');
+			std::string_view part = version.substr(0, end);
 			if (part.empty() || part.find_first_not_of("0123456789") != part.npos)
 			{
 				return {};
@@ -305,8 +306,8 @@ namespace
 
 int Projects::CompareVersions(const std::string& left, const std::string& right)
 {
-	const auto first = VersionParts(left);
-	const auto second = VersionParts(right);
+	const std::vector<std::string_view> first = VersionParts(left);
+	const std::vector<std::string_view> second = VersionParts(right);
 	if (first.empty() && second.empty())
 	{
 		return _stricmp(left.c_str(), right.c_str());
@@ -335,7 +336,7 @@ int Projects::CompareVersions(const std::string& left, const std::string& right)
 void Projects::RenameProject(const fs::path& root, const std::string& name)
 {
 	ValidateName(name);
-	auto manifest = ReadManifest(root);
+	nlohmann::ordered_json manifest = ReadManifest(root);
 	if (manifest["name"] != name)
 	{
 		manifest["name"] = name;
@@ -346,7 +347,7 @@ void Projects::RenameProject(const fs::path& root, const std::string& name)
 fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination, const std::string& name, CopyMode mode)
 {
 	ValidateName(name);
-	const auto original = ImportProject(source);
+	const std::filesystem::path original = ImportProject(source);
 	if (Inside(original, fs::weakly_canonical(destination)))
 	{
 		throw std::runtime_error("Choose a destination outside the original project.");
@@ -371,18 +372,20 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 			}
 		}
 
-		if (fs::exists(original / "AGENTS.md")) CopyContents(original / "AGENTS.md", root / "AGENTS.md");
-		else GameFiles::Write(root / "AGENTS.md", "");
-		const auto vault = original / "Ember's Vault";
+		if (fs::exists(original / "AGENTS.md"))
+			CopyContents(original / "AGENTS.md", root / "AGENTS.md");
+		else
+			GameFiles::Write(root / "AGENTS.md", "");
+		const std::filesystem::path vault = original / "Ember's Vault";
 		if (mode == CopyMode::Full && fs::is_directory(vault))
 		{
 			CopyContents(vault, root / "Ember's Vault");
 		}
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
-		const auto buildFile = original / "BuildSettings.json";
+		const std::filesystem::path buildFile = original / "BuildSettings.json";
 		if (fs::is_regular_file(buildFile))
 		{
-			auto settings = Json::parse(GameFiles::Read(buildFile));
+			nlohmann::ordered_json settings = Json::parse(GameFiles::Read(buildFile));
 			settings["output"] = "Builds";
 			settings["game"]["gameId"] = LS_UUID::Generate();
 			CopyProjectIcon(settings, original, root, mode);
@@ -396,10 +399,10 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 
 void Projects::Remember(const fs::path& directory)
 {
-	const auto root = ImportProject(directory);
+	const std::filesystem::path root = ImportProject(directory);
 	CatalogLock lock;
-	auto roots = ReadRoots(true);
-	for (const auto& existing : roots)
+	std::vector<std::filesystem::path> roots = ReadRoots(true);
+	for (const std::filesystem::path& existing : roots)
 	{
 		if (SamePath(existing, root))
 		{
@@ -413,15 +416,18 @@ void Projects::Remember(const fs::path& directory)
 void Projects::Forget(const fs::path& directory)
 {
 	CatalogLock lock;
-	auto roots = ReadRoots(true);
-	std::erase_if(roots, [&](const fs::path& root) { return SamePath(root, directory); });
+	std::vector<std::filesystem::path> roots = ReadRoots(true);
+	std::erase_if(roots, [&](const fs::path& root)
+	{
+		return SamePath(root, directory);
+	});
 	WriteRoots(roots);
 }
 
 void Projects::RemoveMissing()
 {
 	CatalogLock lock;
-	auto roots = ReadRoots(true);
+	std::vector<std::filesystem::path> roots = ReadRoots(true);
 	std::erase_if(roots, MissingManifest);
 	WriteRoots(roots);
 }
@@ -429,9 +435,9 @@ void Projects::RemoveMissing()
 std::vector<Projects::Entry> Projects::List()
 {
 	std::vector<Entry> entries;
-	for (const auto& root : ReadRoots())
+	for (const std::filesystem::path& root : ReadRoots())
 	{
-		auto& entry = entries.emplace_back();
+		Projects::Entry& entry = entries.emplace_back();
 		entry.root = root;
 		entry.version = "?";
 		entry.missing = MissingManifest(root);
@@ -444,7 +450,7 @@ std::vector<Projects::Entry> Projects::List()
 
 		try
 		{
-			const auto data = ReadManifest(root);
+			const nlohmann::ordered_json data = ReadManifest(root);
 			entry.name = data.at("name").get<std::string>();
 			entry.version = data.at("engineVersion").get<std::string>();
 			entry.versionMismatch = !MatchesEngineVersion(entry.version);
@@ -472,7 +478,7 @@ bool Projects::MatchesEngineVersion(const std::string& version)
 
 std::string Projects::Utf8(const fs::path& path)
 {
-	const auto bytes = path.u8string();
+	const std::u8string bytes = path.u8string();
 	return std::string(bytes.begin(), bytes.end());
 }
 
@@ -484,10 +490,12 @@ fs::path Projects::FromUtf8(const std::string& value)
 fs::path Projects::ImportedModel(const fs::path& root, const std::string& path)
 {
 	const fs::path relative = FromUtf8(path);
-	if (relative.parent_path() != PROJECT_MODELS || relative.extension() != ".mdl") return {};
+	if (relative.parent_path() != PROJECT_MODELS || relative.extension() != ".mdl")
+		return {};
 	const fs::path file = fs::canonical(root) / relative;
 	std::error_code error;
-	if (fs::canonical(file, error) != file || !fs::is_regular_file(file, error)) return {};
+	if (fs::canonical(file, error) != file || !fs::is_regular_file(file, error))
+		return {};
 	return file;
 }
 
@@ -504,8 +512,9 @@ static fs::path LightsteamDirectory()
 
 fs::path Projects::DefaultDirectory()
 {
-	auto projects = LightsteamDirectory() / "Projects";
-	if (fs::exists(projects / manifestFile)) throw std::runtime_error("Projects is an existing project. Choose a different parent.");
+	std::filesystem::path projects = LightsteamDirectory() / "Projects";
+	if (fs::exists(projects / manifestFile))
+		throw std::runtime_error("Projects is an existing project. Choose a different parent.");
 	return projects;
 }
 
@@ -516,13 +525,15 @@ fs::path Projects::VaultDirectory()
 
 bool Projects::InAssetVault(const fs::path& path)
 {
-	if (!SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) return false;
-	const auto root = fs::weakly_canonical(VaultDirectory());
-	const auto file = fs::weakly_canonical(path);
-	auto part = file.begin();
-	for (const auto& folder : root)
+	if (!SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS))
+		return false;
+	const std::filesystem::path root = fs::weakly_canonical(VaultDirectory());
+	const std::filesystem::path file = fs::weakly_canonical(path);
+	std::filesystem::path::iterator part = file.begin();
+	for (const std::filesystem::path& folder : root)
 	{
-		if (part == file.end() || _wcsicmp(part->c_str(), folder.c_str()) != 0) return false;
+		if (part == file.end() || _wcsicmp(part->c_str(), folder.c_str()) != 0)
+			return false;
 		++part;
 	}
 	return true;
@@ -550,8 +561,8 @@ void Projects::WriteManifest(const fs::path& root, const std::string& name)
 
 void Projects::UpdateEngineVersion(const fs::path& root)
 {
-	auto manifest = ReadManifest(root);
-	const auto version = EngineVersion();
+	nlohmann::ordered_json manifest = ReadManifest(root);
+	const std::string version = EngineVersion();
 	if (CompareVersions(manifest.at("engineVersion").get<std::string>(), version) == 0)
 	{
 		return;
@@ -567,7 +578,7 @@ fs::path Projects::ImportProject(const fs::path& selection)
 		throw std::runtime_error("Select project.lightsteam or its containing folder.");
 	}
 
-	auto root = fs::canonical(selection);
+	std::filesystem::path root = fs::canonical(selection);
 	if (!fs::is_directory(root))
 	{
 		if (_wcsicmp(root.filename().c_str(), L"project.lightsteam") != 0)
@@ -584,21 +595,25 @@ fs::path Projects::ImportProject(const fs::path& selection)
 
 std::string Projects::PrepareEditor(const fs::path& root)
 {
-	if (InAssetVault(root)) throw std::runtime_error("Move the project outside the shared Vault before opening it.");
-	const auto data = ReadManifest(root);
+	if (InAssetVault(root))
+		throw std::runtime_error("Move the project outside the shared Vault before opening it.");
+	const nlohmann::ordered_json data = ReadManifest(root);
 	fs::create_directories(root / "Assets");
 	fs::create_directories(root / "Resources");
-	for (const auto& [path, text] : RenderingPackage::Files())
+	for (const std::pair<const std::string, std::string>& pathEntry : RenderingPackage::Files())
 	{
-		const auto file = root / RenderingPackage::root / path;
-		if (!fs::exists(file) || GameFiles::Read(file) != text) GameFiles::Replace(file, text);
+		const std::string& path = pathEntry.first;
+		const std::string& text = pathEntry.second;
+		const std::filesystem::path file = root / RenderingPackage::root / path;
+		if (!fs::exists(file) || GameFiles::Read(file) != text)
+			GameFiles::Replace(file, text);
 	}
-	const auto primitives = root / Primitives::folder;
-	const auto meshes = GameFiles::Binaries() / "Resources/Meshes";
+	const std::filesystem::path primitives = root / Primitives::folder;
+	const std::filesystem::path meshes = GameFiles::Binaries() / "Resources/Meshes";
 	fs::create_directories(primitives);
-	const auto preview = root / Primitives::materialPreview;
+	const std::filesystem::path preview = root / Primitives::materialPreview;
 	RefreshPackageMesh(root, meshes / preview.filename(), preview);
-	for (const auto& shape : Primitives::shapes)
+	for (const Primitives::Shape& shape : Primitives::shapes)
 	{
 		RefreshPackageMesh(root, meshes / "Primitives" / shape.file, primitives / shape.file);
 	}
@@ -608,4 +623,12 @@ std::string Projects::PrepareEditor(const fs::path& root)
 	}
 	SeedDefault(root / "Resources/config.xml");
 	return data.at("name").get<std::string>();
+}
+
+namespace Projects
+{
+	bool Entry::Available() const
+	{
+		return !missing && error.empty();
+	}
 }

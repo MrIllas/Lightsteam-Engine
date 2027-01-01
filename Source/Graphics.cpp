@@ -50,7 +50,8 @@ ExposureHistory::~ExposureHistory()
 
 void ExposureHistory::Reset()
 {
-	if (texture) Graphics::Destroy(texture);
+	if (texture)
+		Graphics::Destroy(texture);
 	texture = 0;
 	active = false;
 }
@@ -64,7 +65,8 @@ namespace Graphics
 		{
 			if (result != VK_SUCCESS)
 			{
-				throw std::runtime_error(std::string(operation) + " failed with VkResult " + std::to_string(result) + " (session " + std::to_string(trace::session) + ", attempt " + std::to_string(trace::attempt) + ")");
+				throw std::runtime_error(std::string(operation) + " failed with VkResult " + std::to_string(result) + " (session " +
+					std::to_string(trace::session) + ", attempt " + std::to_string(trace::attempt) + ")");
 			}
 		}
 
@@ -83,14 +85,14 @@ namespace Graphics
 		}
 		uint32_t timestampBits;
 		uint64_t presented;
-		VKAPI_ATTR VkBool32 VKAPI_CALL Report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-			VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
+		VKAPI_ATTR VkBool32 VKAPI_CALL Report(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT type,
+			const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
 		{
 			// The loader also reports broken overlay layers left behind by other programs.
 			const bool validation = type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
-			if (validation && severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ++errors;
-			if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ||
-				validation ||
+			if (validation && severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+				++errors;
+			if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT || validation ||
 				(data->pMessage && strstr(data->pMessage, "Validation Layer")))
 			{
 				fprintf(stderr, "Vulkan session=%llu %s\n", trace::session, data->pMessage);
@@ -123,7 +125,8 @@ namespace Graphics
 
 		VkBufferUsageFlags RayInputFlags()
 		{
-			if (!rayQueries) return 0;
+			if (!rayQueries)
+				return 0;
 			return VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 		}
 #else
@@ -146,7 +149,10 @@ namespace Graphics
 		bool playerOutput, maintenance;
 		bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* name)
 		{
-			return std::any_of(list.begin(), list.end(), [&](auto& e) { return !strcmp(e.extensionName, name); });
+			return std::any_of(list.begin(), list.end(), [&](const VkExtensionProperties& e)
+			{
+				return !strcmp(e.extensionName, name);
+			});
 		}
 		void BlitGame(Handle target);
 
@@ -159,8 +165,8 @@ namespace Graphics
 		bool blockCompression = false;
 		constexpr VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
 		constexpr VkFormat hdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-		constexpr VkImageUsageFlags sampledUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-			VK_IMAGE_USAGE_SAMPLED_BIT;
+		constexpr VkImageUsageFlags sampledUsage =
+			VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 		constexpr VkImageUsageFlags targetUsage = sampledUsage | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
 		struct ImageLimits
@@ -181,18 +187,21 @@ namespace Graphics
 				uint64_t(size.width) * size.height <= image.maxResourceSize / 4;
 		}
 
-		bool ImageSupport(VkPhysicalDevice candidate, VkFormat format, VkImageUsageFlags usage, VkImageFormatProperties& limits, VkImageCreateFlags flags = 0)
+		bool ImageSupport(
+			VkPhysicalDevice candidate, VkFormat format, VkImageUsageFlags usage, VkImageFormatProperties& limits, VkImageCreateFlags flags = 0)
 		{
-			auto result = vkGetPhysicalDeviceImageFormatProperties(candidate, format, VK_IMAGE_TYPE_2D,
-				VK_IMAGE_TILING_OPTIMAL, usage, flags, &limits);
-			if (result == VK_ERROR_FORMAT_NOT_SUPPORTED) return false;
+			VkResult result =
+				vkGetPhysicalDeviceImageFormatProperties(candidate, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, flags, &limits);
+			if (result == VK_ERROR_FORMAT_NOT_SUPPORTED)
+				return false;
 			Check(result, "vkGetPhysicalDeviceImageFormatProperties");
 			return (limits.sampleCounts & VK_SAMPLE_COUNT_1_BIT) != 0;
 		}
 
 		const char* InspectImages(VkPhysicalDevice candidate, const VkPhysicalDeviceLimits& limits, ImageLimits& out)
 		{
-			if (limits.maxSamplerAllocationCount < samplerBudget + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE) return "insufficient engine and UI sampler capacity";
+			if (limits.maxSamplerAllocationCount < samplerBudget + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE)
+				return "insufficient engine and UI sampler capacity";
 			VkFormatProperties format{}, shaded{};
 			vkGetPhysicalDeviceFormatProperties(candidate, colorFormat, &format);
 			vkGetPhysicalDeviceFormatProperties(candidate, shadedFormat, &shaded);
@@ -200,7 +209,8 @@ namespace Graphics
 				VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | (playerOutput ? VK_FORMAT_FEATURE_BLIT_SRC_BIT : 0);
 			if ((format.optimalTilingFeatures & shaded.optimalTilingFeatures & flags) != flags ||
 				!ImageSupport(candidate, colorFormat, sampledUsage, out.sampled, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ||
-				!ImageSupport(candidate, colorFormat, targetUsage, out.target, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) return "RGBA8 sampling, target or blit support";
+				!ImageSupport(candidate, colorFormat, targetUsage, out.target, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT))
+				return "RGBA8 sampling, target or blit support";
 			if (!ImageSupport(candidate, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, out.depth))
 			{
 				return "D32_SFLOAT depth attachment unsupported";
@@ -208,35 +218,37 @@ namespace Graphics
 			// Layer compositing and bloom need both hardware filtering and radiance blending.
 			VkFormatProperties hdr{};
 			vkGetPhysicalDeviceFormatProperties(candidate, hdrFormat, &hdr);
-			const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
-				VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+			const VkFormatFeatureFlags required =
+				VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
 			if ((hdr.optimalTilingFeatures & required) == required)
 			{
 				VkImageFormatProperties image{};
 				if (ImageSupport(candidate, hdrFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, image))
 					out.hdr = image;
 			}
-			auto bound = uint32_t(limits.viewportBoundsRange[1]);
-			out.framebuffer = {
-				std::min({limits.maxFramebufferWidth, limits.maxViewportDimensions[0], limits.maxImageDimension2D, bound}),
+			uint32_t bound = uint32_t(limits.viewportBoundsRange[1]);
+			out.framebuffer = {std::min({limits.maxFramebufferWidth, limits.maxViewportDimensions[0], limits.maxImageDimension2D, bound}),
 				std::min({limits.maxFramebufferHeight, limits.maxViewportDimensions[1], limits.maxImageDimension2D, bound})};
 			return nullptr;
 		}
 
-		template<class T, class Query>
-		std::vector<T> Enumerate(const char* operation, Query query)
+		template<class T, class Query> std::vector<T> Enumerate(const char* operation, Query query)
 		{
 			for (int attempt = 0; attempt < 4; ++attempt)
 			{
 				uint32_t count = 0;
-				auto result = query(&count, nullptr);
-				if (result == VK_INCOMPLETE) continue;
+				VkResult result = query(&count, nullptr);
+				if (result == VK_INCOMPLETE)
+					continue;
 				Check(result, operation);
-				if (!count) return {};
-				if (count > 65536) throw std::runtime_error(std::string(operation) + " count exceeds supported limit");
+				if (!count)
+					return {};
+				if (count > 65536)
+					throw std::runtime_error(std::string(operation) + " count exceeds supported limit");
 				std::vector<T> values(count);
 				result = query(&count, values.data());
-				if (result == VK_INCOMPLETE) continue;
+				if (result == VK_INCOMPLETE)
+					continue;
 				Check(result, operation);
 				values.resize(count);
 				return values;
@@ -253,15 +265,16 @@ namespace Graphics
 			uint32_t count{};
 		};
 
-		const char* InspectSurface(VkPhysicalDevice candidate, const ImageLimits& limits, VkExtent2D requested,
-			bool sync, SurfaceChoice& choice, VkSurfaceKHR surface = swap.Surface)
+		const char* InspectSurface(VkPhysicalDevice candidate, const ImageLimits& limits, VkExtent2D requested, bool sync,
+			SurfaceChoice& choice, VkSurfaceKHR surface = swap.Surface)
 		{
-			auto& caps = choice.caps;
-			Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(candidate, surface, &caps),
-				"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+			VkSurfaceCapabilitiesKHR& caps = choice.caps;
+			Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(candidate, surface, &caps), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
 			VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-			if (playerOutput) usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-			if ((caps.supportedUsageFlags & usage) != usage) return "surface image usage unsupported";
+			if (playerOutput)
+				usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			if ((caps.supportedUsageFlags & usage) != usage)
+				return "surface image usage unsupported";
 			if (!(caps.supportedCompositeAlpha & (VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)))
 			{
 				return "surface composite alpha unsupported";
@@ -273,43 +286,62 @@ namespace Graphics
 				choice.extent.height = std::clamp(requested.height, caps.minImageExtent.height, caps.maxImageExtent.height);
 			}
 			const bool visible = choice.extent.width && choice.extent.height;
-			if (visible && !Fits(choice.extent, limits.framebuffer)) return "surface exceeds framebuffer or viewport limits";
+			if (visible && !Fits(choice.extent, limits.framebuffer))
+				return "surface exceeds framebuffer or viewport limits";
 			if (visible && playerOutput && (!Fits(choice.extent, limits.target) || !Fits(choice.extent, limits.depth)))
 			{
 				return "surface exceeds game target or depth limits";
 			}
 
-			auto modes = Enumerate<VkPresentModeKHR>("vkGetPhysicalDeviceSurfacePresentModesKHR",
-				[&](auto count, auto data) { return vkGetPhysicalDeviceSurfacePresentModesKHR(candidate, surface, count, data); });
-			auto supports = [&](VkPresentModeKHR mode) { return std::find(modes.begin(), modes.end(), mode) != modes.end(); };
-			if (!supports(VK_PRESENT_MODE_FIFO_KHR)) return "surface missing FIFO present mode";
+			std::vector<VkPresentModeKHR> modes =
+				Enumerate<VkPresentModeKHR>("vkGetPhysicalDeviceSurfacePresentModesKHR", [&](uint32_t* count, VkPresentModeKHR* data)
+			{
+				return vkGetPhysicalDeviceSurfacePresentModesKHR(candidate, surface, count, data);
+			});
+			auto supports = [&](VkPresentModeKHR mode)
+			{
+				return std::find(modes.begin(), modes.end(), mode) != modes.end();
+			};
+			if (!supports(VK_PRESENT_MODE_FIFO_KHR))
+				return "surface missing FIFO present mode";
 			if (!sync)
 			{
-				auto first = playerOutput ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
-				auto second = playerOutput ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
-				if (supports(first)) choice.mode = first;
-				else if (supports(second)) choice.mode = second;
+				VkPresentModeKHR first = playerOutput ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
+				VkPresentModeKHR second = playerOutput ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR;
+				if (supports(first))
+					choice.mode = first;
+				else if (supports(second))
+					choice.mode = second;
 			}
-			const bool spare = choice.mode == VK_PRESENT_MODE_FIFO_KHR ||
-				(playerOutput && choice.mode == VK_PRESENT_MODE_MAILBOX_KHR);
+			const bool spare = choice.mode == VK_PRESENT_MODE_FIFO_KHR || (playerOutput && choice.mode == VK_PRESENT_MODE_MAILBOX_KHR);
 			choice.count = std::max(caps.minImageCount, framesInFlight + (spare ? 1u : 0u));
-			if (caps.maxImageCount) choice.count = std::min(choice.count, caps.maxImageCount);
-			if (choice.count < framesInFlight) return "surface requires fewer than two images";
+			if (caps.maxImageCount)
+				choice.count = std::min(choice.count, caps.maxImageCount);
+			if (choice.count < framesInFlight)
+				return "surface requires fewer than two images";
 
-			auto formats = Enumerate<VkSurfaceFormatKHR>("vkGetPhysicalDeviceSurfaceFormatsKHR",
-				[&](auto count, auto data) { return vkGetPhysicalDeviceSurfaceFormatsKHR(candidate, surface, count, data); });
-			if (formats.empty()) return "empty surface format list";
-			for (auto wanted : {VK_FORMAT_B8G8R8A8_UNORM, colorFormat, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB})
+			std::vector<VkSurfaceFormatKHR> formats =
+				Enumerate<VkSurfaceFormatKHR>("vkGetPhysicalDeviceSurfaceFormatsKHR", [&](uint32_t* count, VkSurfaceFormatKHR* data)
 			{
-				for (auto pair : formats)
+				return vkGetPhysicalDeviceSurfaceFormatsKHR(candidate, surface, count, data);
+			});
+			if (formats.empty())
+				return "empty surface format list";
+			for (VkFormat wanted : {VK_FORMAT_B8G8R8A8_UNORM, colorFormat, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB})
+			{
+				for (VkSurfaceFormatKHR pair : formats)
 				{
-					if (pair.format != wanted || pair.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) continue;
+					if (pair.format != wanted || pair.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+						continue;
 					VkFormatProperties info{};
 					vkGetPhysicalDeviceFormatProperties(candidate, wanted, &info);
-					if (!(info.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) continue;
-					if (playerOutput && !(info.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) continue;
+					if (!(info.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT))
+						continue;
+					if (playerOutput && !(info.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
+						continue;
 					VkImageFormatProperties image{};
-					if (!ImageSupport(candidate, wanted, usage, image) || (visible && !Fits(choice.extent, image))) continue;
+					if (!ImageSupport(candidate, wanted, usage, image) || (visible && !Fits(choice.extent, image)))
+						continue;
 					choice.format = pair;
 					return nullptr;
 				}
@@ -319,13 +351,17 @@ namespace Graphics
 
 		void ChooseDevice()
 		{
-			auto devices = Enumerate<VkPhysicalDevice>("vkEnumeratePhysicalDevices",
-				[&](auto count, auto data) { return vkEnumeratePhysicalDevices(instance, count, data); });
+			std::vector<VkPhysicalDevice> devices =
+				Enumerate<VkPhysicalDevice>("vkEnumeratePhysicalDevices", [&](uint32_t* count, VkPhysicalDevice* data)
+			{
+				return vkEnumeratePhysicalDevices(instance, count, data);
+			});
 			int w = 0, h = 0;
-			if (window && !SDL_GetWindowSizeInPixels(window, &w, &h)) throw std::runtime_error(SDL_GetError());
+			if (window && !SDL_GetWindowSizeInPixels(window, &w, &h))
+				throw std::runtime_error(SDL_GetError());
 			std::string rejected;
 			int best = -1;
-			for (auto candidate : devices)
+			for (VkPhysicalDevice candidate : devices)
 			{
 				VkPhysicalDeviceProperties info{};
 				vkGetPhysicalDeviceProperties(candidate, &info);
@@ -352,8 +388,11 @@ namespace Graphics
 				}
 				if (window)
 				{
-					auto extensions = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
-						[&](auto count, auto data) { return vkEnumerateDeviceExtensionProperties(candidate, nullptr, count, data); });
+					std::vector<VkExtensionProperties> extensions = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
+						[&](uint32_t* count, VkExtensionProperties* data)
+					{
+						return vkEnumerateDeviceExtensionProperties(candidate, nullptr, count, data);
+					});
 					if (!HasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
 					{
 						reject("VK_KHR_swapchain unavailable");
@@ -367,11 +406,14 @@ namespace Graphics
 				uint32_t i = 0;
 				for (; i < n; ++i)
 				{
-					if (!(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !families[i].queueCount) continue;
-					if (!window) break;
+					if (!(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !families[i].queueCount)
+						continue;
+					if (!window)
+						break;
 					VkBool32 present = false;
 					Check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, swap.Surface, &present), "vkGetPhysicalDeviceSurfaceSupportKHR");
-					if (present) break;
+					if (present)
+						break;
 				}
 				if (i == n)
 				{
@@ -379,7 +421,7 @@ namespace Graphics
 					continue;
 				}
 				ImageLimits images;
-				if (auto reason = InspectImages(candidate, info.limits, images))
+				if (const char* reason = InspectImages(candidate, info.limits, images))
 				{
 					reject(reason);
 					continue;
@@ -387,14 +429,15 @@ namespace Graphics
 				if (window)
 				{
 					SurfaceChoice surface;
-					if (auto reason = InspectSurface(candidate, images, {uint32_t(w), uint32_t(h)}, true, surface))
+					if (const char* reason = InspectSurface(candidate, images, {uint32_t(w), uint32_t(h)}, true, surface))
 					{
 						reject(reason);
 						continue;
 					}
 				}
 				int score = info.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
-				if (score <= best) continue;
+				if (score <= best)
+					continue;
 				best = score;
 				gpu = candidate;
 				properties = info;
@@ -403,7 +446,8 @@ namespace Graphics
 				computeQueue = (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
 				timestampBits = families[i].timestampValidBits;
 			}
-			if (best < 0) throw std::runtime_error("No compatible Vulkan graphics device" + rejected);
+			if (best < 0)
+				throw std::runtime_error("No compatible Vulkan graphics device" + rejected);
 		}
 	}
 
@@ -421,8 +465,9 @@ namespace Graphics
 	}
 	std::string ApiVersion()
 	{
-		auto v = properties.apiVersion;
-		return std::to_string(VK_API_VERSION_MAJOR(v)) + "." + std::to_string(VK_API_VERSION_MINOR(v)) + "." + std::to_string(VK_API_VERSION_PATCH(v));
+		uint32_t v = properties.apiVersion;
+		return std::to_string(VK_API_VERSION_MAJOR(v)) + "." + std::to_string(VK_API_VERSION_MINOR(v)) + "." +
+			std::to_string(VK_API_VERSION_PATCH(v));
 	}
 
 	void Initialize(SDL_Window* native, bool validation, bool player, uint64_t initialFrame)
@@ -443,11 +488,15 @@ namespace Graphics
 		if (window)
 		{
 			uint32_t count = 0;
-			auto names = SDL_Vulkan_GetInstanceExtensions(&count);
-			if (!names) throw std::runtime_error(SDL_GetError());
+			const char* const* names = SDL_Vulkan_GetInstanceExtensions(&count);
+			if (!names)
+				throw std::runtime_error(SDL_GetError());
 			extensions.assign(names, names + count);
-			auto available = Enumerate<VkExtensionProperties>("vkEnumerateInstanceExtensionProperties",
-				[](auto count, auto data) { return vkEnumerateInstanceExtensionProperties(nullptr, count, data); });
+			std::vector<VkExtensionProperties> available =
+				Enumerate<VkExtensionProperties>("vkEnumerateInstanceExtensionProperties", [](uint32_t* count, VkExtensionProperties* data)
+			{
+				return vkEnumerateInstanceExtensionProperties(nullptr, count, data);
+			});
 			maintenance = HasExtension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) &&
 				HasExtension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
 			if (maintenance)
@@ -465,8 +514,8 @@ namespace Graphics
 		VkDebugUtilsMessengerCreateInfoEXT debug{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
 		if (validation)
 		{
-			debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
-				VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+			debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+				VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
 			debug.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT |
 				VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT;
 			debug.pfnUserCallback = Report;
@@ -478,7 +527,7 @@ namespace Graphics
 		ci.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		ci.ppEnabledExtensionNames = extensions.data();
 		VkInstance createdInstance{};
-		auto result = vkCreateInstance(&ci, nullptr, &createdInstance);
+		VkResult result = vkCreateInstance(&ci, nullptr, &createdInstance);
 		if (result == VK_ERROR_LAYER_NOT_PRESENT && validation)
 		{
 			throw std::runtime_error("Install the Vulkan SDK validation layers or set VK_LAYER_PATH to the SDK Bin directory");
@@ -488,8 +537,10 @@ namespace Graphics
 		if (validation)
 		{
 			debug.messageSeverity &= ~VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
-			auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
-			if (!create) throw std::runtime_error("Missing debug utils extension");
+			PFN_vkCreateDebugUtilsMessengerEXT create =
+				reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
+			if (!create)
+				throw std::runtime_error("Missing debug utils extension");
 			VkDebugUtilsMessengerEXT createdMessenger{};
 			Check(create(instance, &debug, nullptr, &createdMessenger), "vkCreateDebugUtilsMessengerEXT");
 			messenger = createdMessenger;
@@ -523,12 +574,16 @@ namespace Graphics
 		materialAnisotropy = enabled.samplerAnisotropy ? std::min(8.f, properties.limits.maxSamplerAnisotropy) : 1.f;
 		dc.pEnabledFeatures = &enabled;
 		std::vector<const char*> deviceExtensions;
-		if (window) deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+		if (window)
+			deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 		VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR completion{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
 		if (maintenance)
 		{
-			auto list = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
-				[](auto count, auto data) { return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data); });
+			std::vector<VkExtensionProperties> list =
+				Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties", [](uint32_t* count, VkExtensionProperties* data)
+			{
+				return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data);
+			});
 			maintenance = HasExtension(list, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
 			if (maintenance)
 			{
@@ -543,10 +598,13 @@ namespace Graphics
 			}
 		}
 #if LIGHTSTEAM_HAS_RAYS
-		const char* required[] = {VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
-			VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
-		const auto rayExtensions = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
-			[](auto count, auto data) { return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data); });
+		const char* required[] = {
+			VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+		const std::vector<VkExtensionProperties> rayExtensions =
+			Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties", [](uint32_t* count, VkExtensionProperties* data)
+		{
+			return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data);
+		});
 		VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
 		VkPhysicalDeviceBufferDeviceAddressFeatures address{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
@@ -554,7 +612,10 @@ namespace Graphics
 		rayQueries = false;
 		rayTextures = false;
 		if (computeQueue && supportedFeatures.shaderInt64 && !SDL_getenv("LIGHTSTEAM_DISABLE_RAY_QUERIES") &&
-			std::ranges::all_of(required, [&](const char* name) { return HasExtension(rayExtensions, name); }))
+			std::ranges::all_of(required, [&](const char* name)
+		{
+			return HasExtension(rayExtensions, name);
+		}))
 		{
 			query.pNext = &acceleration;
 			acceleration.pNext = &address;
@@ -568,9 +629,8 @@ namespace Graphics
 				vkGetPhysicalDeviceProperties2(gpu, &details);
 				acceleration = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &address, VK_TRUE};
 				address = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES, features.pNext, VK_TRUE};
-				const auto& limits = properties.limits;
-				if (indexing.shaderSampledImageArrayNonUniformIndexing &&
-					limits.maxPerStageDescriptorSampledImages >= rayTextureCount + 3 &&
+				const VkPhysicalDeviceLimits& limits = properties.limits;
+				if (indexing.shaderSampledImageArrayNonUniformIndexing && limits.maxPerStageDescriptorSampledImages >= rayTextureCount + 3 &&
 					limits.maxDescriptorSetSampledImages >= rayTextureCount + 3 && limits.maxPerStageResources >= rayTextureCount + 10)
 				{
 					indexing = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, address.pNext};
@@ -600,13 +660,19 @@ namespace Graphics
 #if LIGHTSTEAM_HAS_RAYS
 		if (rayQueries)
 		{
-			createAcceleration = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkCreateAccelerationStructureKHR"));
-			destroyAcceleration = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkDestroyAccelerationStructureKHR"));
-			buildAcceleration = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(vkGetDeviceProcAddr(device, "vkCmdBuildAccelerationStructuresKHR"));
-			accelerationSizes = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(vkGetDeviceProcAddr(device, "vkGetAccelerationStructureBuildSizesKHR"));
-			accelerationAddress = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(vkGetDeviceProcAddr(device, "vkGetAccelerationStructureDeviceAddressKHR"));
+			createAcceleration =
+				reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkCreateAccelerationStructureKHR"));
+			destroyAcceleration =
+				reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkDestroyAccelerationStructureKHR"));
+			buildAcceleration =
+				reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(vkGetDeviceProcAddr(device, "vkCmdBuildAccelerationStructuresKHR"));
+			accelerationSizes = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(
+				vkGetDeviceProcAddr(device, "vkGetAccelerationStructureBuildSizesKHR"));
+			accelerationAddress = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(
+				vkGetDeviceProcAddr(device, "vkGetAccelerationStructureDeviceAddressKHR"));
 			rayQueries = createAcceleration && destroyAcceleration && buildAcceleration && accelerationSizes && accelerationAddress;
-			if (rayQueries) ac.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+			if (rayQueries)
+				ac.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 		}
 #endif
 		ac.vulkanApiVersion = app.apiVersion;
@@ -640,13 +706,12 @@ namespace Graphics
 		pipelineCache.Open(device, properties);
 		if (validation || trace::enabled)
 		{
-			fprintf(stderr, "RENDER1 device session=%llu player=%d layer=%s debug_utils=%d gpu=\"%s\" api=%s "
-							"driver=%u family=%u dynamic_rendering=1 timestamp_bits=%u period_ns=%g "
-							"max_image=%u max_samplers=%u engine_samplers=5 max_ubo=%u alignment=%llu\n",
-				trace::session, player,
-				validationActive ? layer : "off", messenger != nullptr, properties.deviceName, ApiVersion().c_str(),
-				properties.driverVersion, family, timestampBits,
-				properties.limits.timestampPeriod, properties.limits.maxImageDimension2D,
+			fprintf(stderr,
+				"RENDER1 device session=%llu player=%d layer=%s debug_utils=%d gpu=\"%s\" api=%s "
+				"driver=%u family=%u dynamic_rendering=1 timestamp_bits=%u period_ns=%g "
+				"max_image=%u max_samplers=%u engine_samplers=5 max_ubo=%u alignment=%llu\n",
+				trace::session, player, validationActive ? layer : "off", messenger != nullptr, properties.deviceName, ApiVersion().c_str(),
+				properties.driverVersion, family, timestampBits, properties.limits.timestampPeriod, properties.limits.maxImageDimension2D,
 				properties.limits.maxSamplerAllocationCount, properties.limits.maxUniformBufferRange,
 				(unsigned long long)properties.limits.minUniformBufferOffsetAlignment);
 		}
@@ -672,7 +737,7 @@ namespace Graphics
 			VkQueryPool pool{};
 			uint32_t used{};
 			unsigned long long attempt{};
-			struct Mark
+			struct Timestamp
 			{
 				const char* name;
 				Handle target;
@@ -682,8 +747,10 @@ namespace Graphics
 			void Begin(VkCommandBuffer cmd, bool frame = false)
 			{
 				measuring = frame && (requestTimings || trace::enabled);
-				if (frame) requestTimings = false;
-				if ((!measuring && !trace::enabled) || !timestampBits) return;
+				if (frame)
+					requestTimings = false;
+				if ((!measuring && !trace::enabled) || !timestampBits)
+					return;
 				if (!pool)
 				{
 					VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -698,18 +765,19 @@ namespace Graphics
 			bool measuring = false;
 			uint32_t Mark(VkCommandBuffer cmd, const char* name, Handle target = 0, uint32_t start = unused, bool final = false)
 			{
-				if ((!trace::enabled && !measuring) || !pool || used >= capacity - (final ? 0u : 1u)) return unused;
+				if ((!trace::enabled && !measuring) || !pool || used >= capacity - (final ? 0u : 1u))
+					return unused;
 				marks[used] = {name, target, start};
-				vkCmdWriteTimestamp(cmd, used ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-					pool, used);
+				vkCmdWriteTimestamp(cmd, used ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, used);
 				return used++;
 			}
 
 			void Collect()
 			{
-				if (!used) return;
+				if (!used)
+					return;
 				uint64_t ticks[capacity]{};
-				auto result = vkGetQueryPoolResults(device, pool, 0, used, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+				VkResult result = vkGetQueryPoolResults(device, pool, 0, used, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
 				if (result == VK_SUCCESS)
 				{
 					const uint64_t mask = UINT64_MAX >> (64 - timestampBits);
@@ -718,21 +786,20 @@ namespace Graphics
 						gpuTimes.clear();
 						for (uint32_t i = 1; i < used; ++i)
 						{
-							const auto& mark = marks[i];
+							const Timestamp& mark = marks[i];
 							if (mark.start < i)
 							{
-								const auto elapsed = (ticks[i] - ticks[mark.start]) & mask;
+								const uint64_t elapsed = (ticks[i] - ticks[mark.start]) & mask;
 								gpuTimes[mark.name] += float(double(elapsed) * properties.limits.timestampPeriod / 1e6);
 							}
 						}
-						const auto frame = (ticks[used - 1] - ticks[0]) & mask;
+						const uint64_t frame = (ticks[used - 1] - ticks[0]) & mask;
 						gpuTimes["frame"] = float(double(frame) * properties.limits.timestampPeriod / 1e6);
 					}
 					for (uint32_t i = 1; trace::enabled && i < used; ++i)
 					{
-						fprintf(stderr, "RENDER1 gpu session=%llu attempt=%llu op=%s target=%u elapsed_ns=%.0f\n",
-							trace::session, attempt, marks[i].name, marks[i].target,
-							double((ticks[i] - ticks[i - 1]) & mask) * properties.limits.timestampPeriod);
+						fprintf(stderr, "RENDER1 gpu session=%llu attempt=%llu op=%s target=%u elapsed_ns=%.0f\n", trace::session, attempt,
+							marks[i].name, marks[i].target, double((ticks[i] - ticks[i - 1]) & mask) * properties.limits.timestampPeriod);
 					}
 				}
 				else
@@ -744,7 +811,8 @@ namespace Graphics
 
 			void Release()
 			{
-				if (pool) vkDestroyQueryPool(device, pool, nullptr);
+				if (pool)
+					vkDestroyQueryPool(device, pool, nullptr);
 				pool = nullptr;
 				used = 0;
 			}
@@ -777,23 +845,26 @@ namespace Graphics
 
 		void MemorySnapshot(const char* event)
 		{
-			if (!trace::enabled || !allocator) return;
+			if (!trace::enabled || !allocator)
+				return;
 			VmaTotalStatistics stats{};
 			vmaCalculateStatistics(allocator, &stats);
-			auto& total = stats.total.statistics;
-			fprintf(stderr, "RENDER1 memory session=%llu attempt=%llu event=%s allocations=%u bytes=%llu blocks=%llu "
-							"pending=%zu retired0=%zu retired1=%zu\n",
-				trace::session, trace::attempt, event,
-				total.allocationCount, (unsigned long long)total.allocationBytes, (unsigned long long)total.blockBytes,
-				retiring.size(), flights[0].retired.size(), flights[1].retired.size());
+			VmaStatistics& total = stats.total.statistics;
+			fprintf(stderr,
+				"RENDER1 memory session=%llu attempt=%llu event=%s allocations=%u bytes=%llu blocks=%llu "
+				"pending=%zu retired0=%zu retired1=%zu\n",
+				trace::session, trace::attempt, event, total.allocationCount, (unsigned long long)total.allocationBytes,
+				(unsigned long long)total.blockBytes, retiring.size(), flights[0].retired.size(), flights[1].retired.size());
 		}
 
 		// A frame fence covers draw data, staging buffers and resources last used in
 		// this submission, including any secondary viewports submitted on the queue.
 		void WaitFor(Flight& flight)
 		{
-			if (flight.awaitingTail) throw std::logic_error("Incomplete detached submission requires shutdown");
-			if (!flight.pending) return;
+			if (flight.awaitingTail)
+				throw std::logic_error("Incomplete detached submission requires shutdown");
+			if (!flight.pending)
+				return;
 			{
 				trace::Timer timer{trace::counts.waitNs};
 				Check(vkWaitForFences(device, 1, &flight.pending, VK_TRUE, UINT64_MAX), "vkWaitForFences");
@@ -812,18 +883,18 @@ namespace Graphics
 
 		bool Drawable(int& w, int& h)
 		{
-			return SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 &&
-				!(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
+			return SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
 		}
 
 		bool DetachedWindowVisible()
 		{
-			if (!uiReady || playerOutput || !ImGui::GetCurrentContext() ||
-				!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)) return false;
+			if (!uiReady || playerOutput || !ImGui::GetCurrentContext() || !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable))
+				return false;
 			for (const ImGuiViewport* viewport : ImGui::GetPlatformIO().Viewports)
 			{
 				if (viewport != ImGui::GetMainViewport() && viewport->PlatformWindowCreated &&
-					!(viewport->Flags & ImGuiViewportFlags_IsMinimized)) return true;
+					!(viewport->Flags & ImGuiViewportFlags_IsMinimized))
+					return true;
 			}
 			return false;
 		}
@@ -832,7 +903,7 @@ namespace Graphics
 
 		void BuildSurface(Presentation::Window& w, const SurfaceChoice& choice, bool secondary)
 		{
-			const auto& caps = choice.caps;
+			const VkSurfaceCapabilitiesKHR& caps = choice.caps;
 			VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
 			ci.surface = w.Surface;
 			ci.minImageCount = choice.count;
@@ -841,9 +912,12 @@ namespace Graphics
 			ci.imageExtent = choice.extent;
 			ci.imageArrayLayers = 1;
 			ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-			if (playerOutput) ci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-			ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
-			ci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+			if (playerOutput)
+				ci.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+																								 : caps.currentTransform;
+			ci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
+																								   : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
 			ci.presentMode = choice.mode;
 			ci.clipped = VK_TRUE;
 			Presentation::Replace(w, ci, secondary);
@@ -857,21 +931,24 @@ namespace Graphics
 			if (window)
 			{
 				int w, h;
-				if (!Drawable(w, h)) return false;
-				if (auto reason = InspectSurface(gpu, *imageLimits, {uint32_t(w), uint32_t(h)}, vsync, choice))
+				if (!Drawable(w, h))
+					return false;
+				if (const char* reason = InspectSurface(gpu, *imageLimits, {uint32_t(w), uint32_t(h)}, vsync, choice))
 				{
 					throw std::runtime_error(reason);
 				}
-				if (!choice.extent.width || !choice.extent.height) return false;
+				if (!choice.extent.width || !choice.extent.height)
+					return false;
 				if (uiReady && swap.SurfaceFormat.format != choice.format.format)
 				{
 					throw std::runtime_error("Surface format changed. Restart to recreate the UI pipeline.");
 				}
 			}
 			FinishFrames();
-			for (auto& f : flights)
+			for (Graphics::Flight& f : flights)
 			{
-				if (!f.frame.CommandPool) Presentation::CreateSlot(f.frame, f.acquire);
+				if (!f.frame.CommandPool)
+					Presentation::CreateSlot(f.frame, f.acquire);
 			}
 			if (!window)
 			{
@@ -882,8 +959,8 @@ namespace Graphics
 			++trace::generation;
 			if (trace::enabled)
 			{
-				fprintf(stderr, "RENDER1 swap session=%llu generation=%llu extent=%dx%d format=%d mode=%d images=%u\n",
-					trace::session, trace::generation, swap.Width, swap.Height, swap.SurfaceFormat.format, swap.PresentMode, swap.ImageCount);
+				fprintf(stderr, "RENDER1 swap session=%llu generation=%llu extent=%dx%d format=%d mode=%d images=%u\n", trace::session,
+					trace::generation, swap.Width, swap.Height, swap.SurfaceFormat.format, swap.PresentMode, swap.ImageCount);
 			}
 			dirty = false;
 			return true;
@@ -892,7 +969,7 @@ namespace Graphics
 
 	void FinishFrames()
 	{
-		for (auto& flight : flights)
+		for (Graphics::Flight& flight : flights)
 		{
 			WaitFor(flight);
 		}
@@ -935,18 +1012,20 @@ namespace Graphics
 
 	GpuTimer::GpuTimer(const char* name) : name(name)
 	{
-		if (Recording()) start = flights[slot].graphicsTimes.Mark(commands, name);
+		if (Recording())
+			start = flights[slot].graphicsTimes.Mark(commands, name);
 	}
 
 	GpuTimer::~GpuTimer()
 	{
-		if (start != unused && Recording()) flights[slot].graphicsTimes.Mark(commands, name, 0, start);
+		if (start != unused && Recording())
+			flights[slot].graphicsTimes.Mark(commands, name, 0, start);
 	}
 
 	float GpuMilliseconds(const char* name)
 	{
 		requestTimings = true;
-		auto it = gpuTimes.find(name);
+		std::map<std::string_view, float>::iterator it = gpuTimes.find(name);
 		return it == gpuTimes.end() ? 0.f : it->second;
 	}
 
@@ -964,8 +1043,8 @@ namespace Graphics
 		{
 			if (trace::enabled)
 			{
-				fprintf(stderr, "RENDER1 skip session=%llu attempt=%llu reason=%s next_slot=%u\n",
-					trace::session, trace::attempt, reason, nextSlot);
+				fprintf(stderr, "RENDER1 skip session=%llu attempt=%llu reason=%s next_slot=%u\n", trace::session, trace::attempt, reason,
+					nextSlot);
 			}
 			current.status = FrameStatus::Skipped;
 			return current;
@@ -986,14 +1065,17 @@ namespace Graphics
 			const VkSemaphore acquire = flights[nextSlot].acquire;
 			trace::Timer timer{trace::counts.acquireNs};
 			const VkResult result = Presentation::Acquire(swap, acquire);
-			if (result == VK_TIMEOUT || result == VK_NOT_READY) return skip("timeout");
+			if (result == VK_TIMEOUT || result == VK_NOT_READY)
+				return skip("timeout");
 			if (result == VK_ERROR_OUT_OF_DATE_KHR)
 			{
 				Resize();
 				return skip("out_of_date");
 			}
-			if (result == VK_SUBOPTIMAL_KHR) Resize();
-			else Check(result, "vkAcquireNextImageKHR");
+			if (result == VK_SUBOPTIMAL_KHR)
+				Resize();
+			else
+				Check(result, "vkAcquireNextImageKHR");
 		}
 		slot = nextSlot;
 		boundPipeline = nullptr;
@@ -1001,13 +1083,13 @@ namespace Graphics
 		boundMaterial = {};
 		ReleaseUnusedInputs();
 		ResetDraws();
-		auto& frame = flights[slot].frame;
+		ImGui_ImplVulkanH_Frame& frame = flights[slot].frame;
 		Check(vkResetCommandPool(device, frame.CommandPool, 0), "vkResetCommandPool");
 		commands = frame.CommandBuffer;
 		VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
 		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		Check(vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
-		auto& times = flights[slot].graphicsTimes;
+		Graphics::Timestamps& times = flights[slot].graphicsTimes;
 		times.Begin(commands, true);
 		times.Mark(commands, "start");
 		current = {FrameStatus::Ready, slot, serial, inspection};
@@ -1026,23 +1108,24 @@ namespace Graphics
 		const bool platforms = window && data && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable);
 		if (token.status == FrameStatus::Skipped)
 		{
-			if (platforms) ImGui::UpdatePlatformWindows();
+			if (platforms)
+				ImGui::UpdatePlatformWindows();
 			DrainSkippedWork();
 			if (trace::enabled)
 			{
-				const auto& c = trace::counts;
-				fprintf(stderr, "RENDER1 skipped session=%llu attempt=%llu streams=%u draws=%u uploads=%u "
-								"upload_bytes=%llu wait_ns=%llu acquire_ns=%llu\n",
-					trace::session, trace::attempt, c.streamWrites,
-					c.draws, c.uploads, c.uploadBytes, c.waitNs, c.acquireNs);
+				const RenderTrace::Counters& c = trace::counts;
+				fprintf(stderr,
+					"RENDER1 skipped session=%llu attempt=%llu streams=%u draws=%u uploads=%u "
+					"upload_bytes=%llu wait_ns=%llu acquire_ns=%llu\n",
+					trace::session, trace::attempt, c.streamWrites, c.draws, c.uploads, c.uploadBytes, c.waitNs, c.acquireNs);
 				trace::counts = {};
 			}
 			current = {};
 			return;
 		}
 
-		auto& flight = flights[slot];
-		auto& frame = flights[slot].frame;
+		Graphics::Flight& flight = flights[slot];
+		ImGui_ImplVulkanH_Frame& frame = flights[slot].frame;
 		const bool blit = playerOutput && !data;
 		if (blit)
 		{
@@ -1057,14 +1140,16 @@ namespace Graphics
 			pass.clearValueCount = 1;
 			pass.pClearValues = &swap.ClearValue;
 			vkCmdBeginRenderPass(commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
-			if (data) ImGui_ImplVulkan_RenderDrawData(data, commands);
+			if (data)
+				ImGui_ImplVulkan_RenderDrawData(data, commands);
 			vkCmdEndRenderPass(commands);
 		}
 		flight.graphicsTimes.Mark(commands, blit ? "blit" : "ui", 0, unused, true);
 		Check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 		FlushDraws();
 
-		if (platforms) ImGui::UpdatePlatformWindows();
+		if (platforms)
+			ImGui::UpdatePlatformWindows();
 		const bool detached = platforms && ImGui::GetPlatformIO().Viewports.Size > 1;
 		VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
 		VkPipelineStageFlags stage = blit ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1093,11 +1178,13 @@ namespace Graphics
 		}
 		flight.awaitingTail = detached;
 		flight.submitted = current.serial;
-		if (!detached) flight.pending = frame.Fence;
+		if (!detached)
+			flight.pending = frame.Fence;
 		flight.retired.swap(retiring);
 		if (trace::enabled)
 		{
-			if (uploads) std::swap(transferTimes, flight.uploadTimes);
+			if (uploads)
+				std::swap(transferTimes, flight.uploadTimes);
 			flight.graphicsTimes.attempt = flight.uploadTimes.attempt = trace::attempt;
 		}
 		flight.transfers = uploads;
@@ -1113,10 +1200,13 @@ namespace Graphics
 			info.pImageIndices = &swap.FrameIndex;
 			trace::Timer timer{trace::counts.presentNs};
 			presentResult = Presentation::Present(swap, queue, info);
-			if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR) Resize();
-			else Check(presentResult, "vkQueuePresentKHR");
+			if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR)
+				Resize();
+			else
+				Check(presentResult, "vkQueuePresentKHR");
 		}
-		if (!current.inspection && presentResult != VK_ERROR_OUT_OF_DATE_KHR) ++presented;
+		if (!current.inspection && presentResult != VK_ERROR_OUT_OF_DATE_KHR)
+			++presented;
 		if (detached)
 		{
 			ImGui::RenderPlatformWindowsDefault();
@@ -1129,19 +1219,20 @@ namespace Graphics
 		current = {};
 		if (trace::enabled)
 		{
-			auto& c = trace::counts;
-			fprintf(stderr, "RENDER1 submitted session=%llu attempt=%llu generation=%llu slot=%u image=%u "
-							"offscreen=%d detached=%d present_result=%d counted=%llu retained=%zu targets=%u draws=%u triangles=%u "
-							"mesh_binds=%u pipeline_binds=%u variants=%u probes=%u hits=%u sets=%u uniform_bytes=%llu "
-							"uploads=%u upload_bytes=%llu streams=%u stream_bytes=%llu candidates=%u visible=%u "
-							"wait_ns=%llu acquire_ns=%llu submit_ns=%llu present_ns=%llu descriptors_ns=%llu pipeline_ns=%llu\n",
-				trace::session, trace::attempt, trace::generation, slot, swap.FrameIndex, !window, detached,
-				presentResult, (unsigned long long)presented, flight.retired.size(), c.targets, c.draws, c.triangles,
-				c.meshBinds, c.pipelineBinds, c.variants, c.probes, c.hits, c.sets, c.uniformBytes,
-				c.uploads, c.uploadBytes, c.streamWrites, c.streamBytes, c.candidates, c.visible,
+			RenderTrace::Counters& c = trace::counts;
+			fprintf(stderr,
+				"RENDER1 submitted session=%llu attempt=%llu generation=%llu slot=%u image=%u "
+				"offscreen=%d detached=%d present_result=%d counted=%llu retained=%zu targets=%u draws=%u triangles=%u "
+				"mesh_binds=%u pipeline_binds=%u variants=%u probes=%u hits=%u sets=%u uniform_bytes=%llu "
+				"uploads=%u upload_bytes=%llu streams=%u stream_bytes=%llu candidates=%u visible=%u "
+				"wait_ns=%llu acquire_ns=%llu submit_ns=%llu present_ns=%llu descriptors_ns=%llu pipeline_ns=%llu\n",
+				trace::session, trace::attempt, trace::generation, slot, swap.FrameIndex, !window, detached, presentResult,
+				(unsigned long long)presented, flight.retired.size(), c.targets, c.draws, c.triangles, c.meshBinds, c.pipelineBinds, c.variants,
+				c.probes, c.hits, c.sets, c.uniformBytes, c.uploads, c.uploadBytes, c.streamWrites, c.streamBytes, c.candidates, c.visible,
 				c.waitNs, c.acquireNs, c.submitNs, c.presentNs, c.descriptorsNs, c.pipelineNs);
 			c = {};
-			if (trace::attempt == 1 || trace::attempt % 60 == 0) MemorySnapshot("submit");
+			if (trace::attempt == 1 || trace::attempt % 60 == 0)
+				MemorySnapshot("submit");
 		}
 	}
 
@@ -1152,13 +1243,13 @@ namespace Graphics
 
 		template<class T> T* Find(Handle h)
 		{
-			auto it = resources.find(h);
+			std::unordered_map<unsigned int, std::unique_ptr<Graphics::Resource>>::iterator it = resources.find(h);
 			return it != resources.end() ? dynamic_cast<T*>(it->second.get()) : nullptr;
 		}
 
 		Handle Store(std::unique_ptr<Resource> resource)
 		{
-			auto h = nextHandle++;
+			unsigned int h = nextHandle++;
 			resources.emplace(h, std::move(resource));
 			return h;
 		}
@@ -1178,7 +1269,8 @@ namespace Graphics
 			Buffer(const Buffer&) = delete;
 			~Buffer()
 			{
-				if (buffer) vmaDestroyBuffer(allocator, buffer, memory);
+				if (buffer)
+					vmaDestroyBuffer(allocator, buffer, memory);
 			}
 
 			void Create(VkDeviceSize bytes, VkBufferUsageFlags usage, Access access)
@@ -1189,17 +1281,21 @@ namespace Graphics
 				info.usage = usage;
 				VmaAllocationCreateInfo alloc{};
 				alloc.usage = host ? VMA_MEMORY_USAGE_AUTO : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-				if (host) alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | (access == Access::Read ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
+				if (host)
+					alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT |
+						(access == Access::Read ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
+												: VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT);
 				VmaAllocationInfo result{};
 				Check(vmaCreateBuffer(allocator, &info, &alloc, &buffer, &memory, &result), "vmaCreateBuffer");
 				mapped = result.pMappedData;
-				if (host && !mapped) throw std::runtime_error("VMA did not map the requested host buffer");
+				if (host && !mapped)
+					throw std::runtime_error("VMA did not map the requested host buffer");
 				if (trace::enabled && access == Access::Read)
 				{
 					VkMemoryPropertyFlags flags;
 					vmaGetAllocationMemoryProperties(allocator, memory, &flags);
-					fprintf(stderr, "RENDER1 readback session=%llu attempt=%llu bytes=%llu coherent=%d cached=%d\n",
-						trace::session, trace::attempt, (unsigned long long)bytes, !!(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
+					fprintf(stderr, "RENDER1 readback session=%llu attempt=%llu bytes=%llu coherent=%d cached=%d\n", trace::session,
+						trace::attempt, (unsigned long long)bytes, !!(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT),
 						!!(flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT));
 				}
 			}
@@ -1251,14 +1347,15 @@ namespace Graphics
 			VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 			VkFence done;
 			Check(vkCreateFence(device, &ci, nullptr, &done), "vkCreateFence");
-			auto result = vkQueueSubmit(queue, 1, &submit, done);
+			VkResult result = vkQueueSubmit(queue, 1, &submit, done);
 			if (result != VK_SUCCESS)
 			{
 				vkDestroyFence(device, done, nullptr);
 				Check(result, "vkQueueSubmit(transfer)");
 			}
 			result = vkWaitForFences(device, 1, &done, VK_TRUE, UINT64_MAX);
-			if (result != VK_SUCCESS) vkDeviceWaitIdle(device);
+			if (result != VK_SUCCESS)
+				vkDeviceWaitIdle(device);
 			vkDestroyFence(device, done, nullptr);
 			Check(result, "vkWaitForFences(transfer)");
 			transferTimes.Collect();
@@ -1269,13 +1366,16 @@ namespace Graphics
 
 		void DrainSkippedWork()
 		{
-			if (!uploads && retiring.empty()) return;
+			if (!uploads && retiring.empty())
+				return;
 			// Outside the steady frame path, cap accumulation at one skipped update.
 			// There are no frame commands referencing these resources on a skip.
-			if (uploads) FlushTransfers("suspended_uploads");
+			if (uploads)
+				FlushTransfers("suspended_uploads");
 			FinishFrames();
 			retiring.clear();
-			if (trace::enabled) MemorySnapshot("suspended");
+			if (trace::enabled)
+				MemorySnapshot("suspended");
 		}
 
 		void RequireReadback()
@@ -1298,8 +1398,7 @@ namespace Graphics
 			barrier.buffer = result.buffer;
 			// Each readback owns its entire buffer.
 			barrier.size = VK_WHOLE_SIZE;
-			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-				0, 0, nullptr, 1, &barrier, 0, nullptr);
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
 		}
 
 		void FinishReadback(Buffer& result, void* destination, size_t bytes)
@@ -1317,7 +1416,8 @@ namespace Graphics
 			VkDescriptorSet skinSet{};
 			~Mesh() override
 			{
-				if (skinPool) vkDestroyDescriptorPool(device, skinPool, nullptr);
+				if (skinPool)
+					vkDestroyDescriptorPool(device, skinPool, nullptr);
 			}
 			uint32_t streamSlot = framesInFlight;
 			VkDeviceSize capacity{};
@@ -1333,18 +1433,19 @@ namespace Graphics
 
 			~StoragePipeline()
 			{
-				if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
-				if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
-				if (set) vkDestroyDescriptorSetLayout(device, set, nullptr);
+				if (pipeline)
+					vkDestroyPipeline(device, pipeline, nullptr);
+				if (layout)
+					vkDestroyPipelineLayout(device, layout, nullptr);
+				if (set)
+					vkDestroyDescriptorSetLayout(device, set, nullptr);
 			}
 
-			void Create(const uint32_t* code, size_t bytes, const char* entry,
-				VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bool sampledInput = false,
-				std::span<const VkDescriptorSetLayoutBinding> custom = {})
+			void Create(const uint32_t* code, size_t bytes, const char* entry, VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				bool sampledInput = false, std::span<const VkDescriptorSetLayoutBinding> custom = {})
 			{
 				VkDescriptorSetLayoutBinding bindings[] = {
-					{0, type, 1, VK_SHADER_STAGE_COMPUTE_BIT},
-					{1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT}};
+					{0, type, 1, VK_SHADER_STAGE_COMPUTE_BIT}, {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT}};
 				VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
 				info.bindingCount = custom.empty() ? (sampledInput ? 2 : 1) : uint32_t(custom.size());
 				info.pBindings = custom.empty() ? bindings : custom.data();
@@ -1365,7 +1466,7 @@ namespace Graphics
 				ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 				ci.stage.pName = entry;
 				Check(vkCreateShaderModule(device, &module, nullptr, &ci.stage.module), "Compute shader");
-				auto status = vkCreateComputePipelines(device, pipelineCache.Handle(), 1, &ci, nullptr, &pipeline);
+				VkResult status = vkCreateComputePipelines(device, pipelineCache.Handle(), 1, &ci, nullptr, &pipeline);
 				vkDestroyShaderModule(device, ci.stage.module, nullptr);
 				Check(status, "Compute pipeline");
 			}
@@ -1403,17 +1504,17 @@ namespace Graphics
 
 		void DispatchSkins(VkCommandBuffer cmd)
 		{
-			if (skinJobs.empty()) return;
+			if (skinJobs.empty())
+				return;
 			// Each job writes a separate stream. Synchronize once for the whole list.
 			VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 			ready.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
-			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
 				0, 1, &ready, 0, nullptr, 0, nullptr);
-			auto layout = skinPipeline->layout;
+			VkPipelineLayout layout = skinPipeline->layout;
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skinPipeline->pipeline);
-			for (auto& job : skinJobs)
+			for (Graphics::SkinJob& job : skinJobs)
 			{
 				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &job.set, 0, nullptr);
 				vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof job.constants, job.constants);
@@ -1422,8 +1523,8 @@ namespace Graphics
 			VkMemoryBarrier done{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 			done.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
 			done.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-				0, 1, &done, 0, nullptr, 0, nullptr);
+			vkCmdPipelineBarrier(
+				cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &done, 0, nullptr, 0, nullptr);
 			skinJobs.clear();
 		}
 	}
@@ -1433,35 +1534,40 @@ namespace Graphics
 	{
 		static_assert(sizeof(VertexData) == 72 && sizeof(Animation::Influence) == 64 && sizeof(JointData) == 96);
 		RequireOwner();
-		if (!computeQueue || !Recording() || vertices.empty() || joints.empty() || vertices.size() != influences.size()) return false;
+		if (!computeQueue || !Recording() || vertices.empty() || joints.empty() || vertices.size() != influences.size())
+			return false;
 		size_t vertexBytes = vertices.size() * sizeof(VertexData);
 		size_t weights = vertexBytes + indices.size() * sizeof(uint32_t);
 		size_t palette = weights + influences.size() * sizeof(Animation::Influence);
 		size_t source = palette + joints.size() * sizeof(JointData);
 		size_t bytes = source + vertexBytes;
 		size_t groups = (vertices.size() + 63) / 64;
-		if (bytes > properties.limits.maxStorageBufferRange || groups > properties.limits.maxComputeWorkGroupCount[0]) return false;
+		if (bytes > properties.limits.maxStorageBufferRange || groups > properties.limits.maxComputeWorkGroupCount[0])
+			return false;
 		if (!skinPipeline)
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			pipeline->Create(skinningSpirv, sizeof(skinningSpirv), "Skin");
 			skinPipeline = std::move(pipeline);
 		}
-		auto* mesh = Find<Mesh>(handle);
+		Graphics::Mesh* mesh = Find<Mesh>(handle);
 		if (!mesh || !mesh->skinSet || mesh->capacity != bytes)
 		{
-			auto fresh = std::make_unique<Mesh>();
+			std::unique_ptr<Graphics::Mesh> fresh = std::make_unique<Mesh>();
 			fresh->capacity = bytes;
 			fresh->streamSlot = current.slot;
-			fresh->data.Create(bytes, RayInputFlags() | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-				VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+			fresh->data.Create(bytes,
+				RayInputFlags() | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+					VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				Buffer::Access::Device);
 			skinPipeline->Bind(*fresh, bytes);
 			updateSource = true;
 			Destroy(handle);
 			mesh = fresh.get();
 			handle = Store(std::move(fresh));
 		}
-		if (mesh->streamSlot != current.slot) throw std::logic_error("Wrong flight for skinning");
+		if (mesh->streamSlot != current.slot)
+			throw std::logic_error("Wrong flight for skinning");
 		mesh->vertices = uint32_t(vertices.size());
 		mesh->indices = uint32_t(indices.size());
 		mesh->indexOffset = vertexBytes;
@@ -1481,7 +1587,8 @@ namespace Graphics
 			staging->Create(bytes - start, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
 			if (updateSource)
 			{
-				if (!indices.empty()) staging->Write(indices.data(), weights - vertexBytes);
+				if (!indices.empty())
+					staging->Write(indices.data(), weights - vertexBytes);
 				staging->Write(influences.data(), palette - weights, weights - start);
 			}
 			staging->Write(joints.data(), jointBytes, palette - start);
@@ -1500,19 +1607,19 @@ namespace Graphics
 			{
 				for (size_t offset = 0; offset < jointBytes; offset += 65536)
 				{
-					auto* data = reinterpret_cast<const uint8_t*>(joints.data()) + offset;
+					const unsigned char* data = reinterpret_cast<const uint8_t*>(joints.data()) + offset;
 					vkCmdUpdateBuffer(cmd, mesh->data.buffer, palette + offset, std::min<size_t>(jointBytes - offset, 65536), data);
 				}
 			}
-			skinJobs.push_back({mesh->skinSet, uint32_t(groups),
-				{mesh->vertices, uint32_t(weights), uint32_t(palette), uint32_t(joints.size() - 1)}});
+			skinJobs.push_back(
+				{mesh->skinSet, uint32_t(groups), {mesh->vertices, uint32_t(weights), uint32_t(palette), uint32_t(joints.size() - 1)}});
 		});
 		return true;
 	}
 
 	void ValidateProgramLimits(uint32_t uniformBytes, uint32_t textures, bool instanced)
 	{
-		const auto& limits = properties.limits;
+		const VkPhysicalDeviceLimits& limits = properties.limits;
 		const size_t objectBytes = instanced ? maxInstances * sizeof(InstanceData) : sizeof(ObjectData);
 		if (limits.maxPerStageDescriptorStorageBuffers < 3 || limits.maxDescriptorSetStorageBuffers < 3)
 			throw std::runtime_error("Lighting and bake coordinates require three storage buffer bindings");
@@ -1520,30 +1627,29 @@ namespace Graphics
 			throw std::runtime_error("Shader uniform block exceeds the device limit");
 		const uint32_t images = textures + 9; // Shadow, sky, local probes, scene inputs, AO, depth hierarchy and lightmap.
 		const uint32_t samplers = textures + 2;
-		if (textures > maxTextures || images > limits.maxPerStageDescriptorSampledImages ||
-			samplers > limits.maxPerStageDescriptorSamplers || images > limits.maxDescriptorSetSampledImages ||
-			samplers > limits.maxDescriptorSetSamplers)
+		if (textures > maxTextures || images > limits.maxPerStageDescriptorSampledImages || samplers > limits.maxPerStageDescriptorSamplers ||
+			images > limits.maxDescriptorSetSampledImages || samplers > limits.maxDescriptorSetSamplers)
 			throw std::runtime_error("Shader textures and view samplers exceed the device limit");
 	}
 
-	constexpr VkImageUsageFlags generatorUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-		VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	constexpr VkImageUsageFlags generatorUsage =
+		VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
 	void ValidateTextureGenerator(uint32_t width, uint32_t height)
 	{
-		const auto& limits = properties.limits;
+		const VkPhysicalDeviceLimits& limits = properties.limits;
 		VkImageFormatProperties supported{};
 		if (!computeQueue || !limits.maxPerStageDescriptorStorageImages || !limits.maxDescriptorSetStorageImages ||
-			limits.maxComputeWorkGroupInvocations < 64 || limits.maxComputeWorkGroupSize[0] < 8 ||
-			limits.maxComputeWorkGroupSize[1] < 8 || !ImageSupport(gpu, colorFormat, generatorUsage, supported) ||
-			!Fits({width, height}, supported) || !width || !height ||
+			limits.maxComputeWorkGroupInvocations < 64 || limits.maxComputeWorkGroupSize[0] < 8 || limits.maxComputeWorkGroupSize[1] < 8 ||
+			!ImageSupport(gpu, colorFormat, generatorUsage, supported) || !Fits({width, height}, supported) || !width || !height ||
 			(width - 1) / 8 >= limits.maxComputeWorkGroupCount[0] || (height - 1) / 8 >= limits.maxComputeWorkGroupCount[1])
 			throw std::runtime_error("Render Texture generators require an 8x8 compute workgroup and RGBA8 storage at the requested size.");
 	}
 
 	uint64_t AvailableDeviceBytes()
 	{
-		if (!allocator || !gpu) return 0;
+		if (!allocator || !gpu)
+			return 0;
 		VkPhysicalDeviceMemoryProperties heaps{};
 		vkGetPhysicalDeviceMemoryProperties(gpu, &heaps);
 		VmaBudget budgets[VK_MAX_MEMORY_HEAPS]{};
@@ -1551,9 +1657,11 @@ namespace Graphics
 		uint64_t available = 0;
 		for (uint32_t i = 0; i < heaps.memoryHeapCount; ++i)
 		{
-			if (!(heaps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) continue;
-			const auto& heap = budgets[i];
-			if (heap.usage < heap.budget) available = std::max<uint64_t>(available, heap.budget - heap.usage);
+			if (!(heaps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT))
+				continue;
+			const VmaBudget& heap = budgets[i];
+			if (heap.usage < heap.budget)
+				available = std::max<uint64_t>(available, heap.budget - heap.usage);
 		}
 		return available;
 	}
@@ -1563,7 +1671,7 @@ namespace Graphics
 		RequireOwner();
 		if (coordinates.empty() || coordinates.size() % 2 || coordinates.size_bytes() > properties.limits.maxStorageBufferRange)
 			throw std::runtime_error("Invalid lightmap coordinate buffer size");
-		auto buffer = std::make_unique<Buffer>();
+		std::unique_ptr<Graphics::Buffer> buffer = std::make_unique<Buffer>();
 		buffer->Create(coordinates.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Write);
 		buffer->Write(coordinates.data(), coordinates.size_bytes());
 		return Store(std::move(buffer));
@@ -1571,12 +1679,14 @@ namespace Graphics
 
 	Handle CreateMesh(const VertexData* vertices, size_t count, const uint32_t* indices, size_t indexCount)
 	{
-		if (!vertices || !count) return 0;
+		if (!vertices || !count)
+			return 0;
 		for (size_t i = 0; i < indexCount; ++i)
 		{
-			if (!indices || indices[i] >= count) throw std::runtime_error("Mesh index out of bounds");
+			if (!indices || indices[i] >= count)
+				throw std::runtime_error("Mesh index out of bounds");
 		}
-		auto mesh = std::make_unique<Mesh>();
+		std::unique_ptr<Graphics::Mesh> mesh = std::make_unique<Mesh>();
 		mesh->vertices = uint32_t(count);
 		mesh->indices = uint32_t(indexCount);
 		mesh->indexOffset = count * sizeof(VertexData);
@@ -1586,11 +1696,14 @@ namespace Graphics
 			++trace::counts.uploads;
 			trace::counts.uploadBytes += bytes;
 		}
-		auto staging = std::make_unique<Buffer>();
+		std::unique_ptr<Graphics::Buffer> staging = std::make_unique<Buffer>();
 		staging->Create(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
 		staging->Write(vertices, mesh->indexOffset);
-		if (indexCount) staging->Write(indices, bytes - mesh->indexOffset, mesh->indexOffset);
-		mesh->data.Create(bytes, RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+		if (indexCount)
+			staging->Write(indices, bytes - mesh->indexOffset, mesh->indexOffset);
+		mesh->data.Create(bytes,
+			RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			Buffer::Access::Device);
 		Upload([&](VkCommandBuffer cmd)
 		{
 			VkBufferCopy copy{0, 0, bytes};
@@ -1598,8 +1711,8 @@ namespace Graphics
 			VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 			barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
-			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-				0, 1, &barrier, 0, nullptr, 0, nullptr);
+			vkCmdPipelineBarrier(
+				cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 		});
 		retiring.push_back(std::move(staging));
 		return Store(std::move(mesh));
@@ -1609,7 +1722,8 @@ namespace Graphics
 	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices)
 	{
 		RequireOwner();
-		if (!Recording() || vertices.empty()) return;
+		if (!Recording() || vertices.empty())
+			return;
 		size_t vertexBytes = vertices.size() * sizeof(VertexData);
 		size_t bytes = vertexBytes + indices.size() * sizeof(uint32_t);
 		if (trace::enabled)
@@ -1617,7 +1731,7 @@ namespace Graphics
 			++trace::counts.streamWrites;
 			trace::counts.streamBytes += bytes;
 		}
-		auto mesh = Find<Mesh>(slotMesh);
+		Graphics::Mesh* mesh = Find<Mesh>(slotMesh);
 		if (mesh && mesh->data.mapped && mesh->streamSlot != current.slot)
 		{
 			throw std::logic_error("Streaming mesh belongs to a different flight");
@@ -1625,10 +1739,12 @@ namespace Graphics
 		if (!mesh || !mesh->data.mapped || mesh->capacity < bytes)
 		{
 			Destroy(slotMesh);
-			auto fresh = std::make_unique<Mesh>();
+			std::unique_ptr<Graphics::Mesh> fresh = std::make_unique<Mesh>();
 			fresh->streamSlot = current.slot;
 			fresh->capacity = std::max<size_t>(4096, bytes + bytes / 2);
-			fresh->data.Create(fresh->capacity, RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, Buffer::Access::Write);
+			fresh->data.Create(fresh->capacity,
+				RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+				Buffer::Access::Write);
 			mesh = fresh.get();
 			slotMesh = Store(std::move(fresh));
 		}
@@ -1636,13 +1752,15 @@ namespace Graphics
 		mesh->indices = uint32_t(indices.size());
 		mesh->indexOffset = vertexBytes;
 		mesh->data.Write(vertices.data(), vertexBytes);
-		if (!indices.empty()) mesh->data.Write(indices.data(), bytes - vertexBytes, vertexBytes);
+		if (!indices.empty())
+			mesh->data.Write(indices.data(), bytes - vertexBytes, vertexBytes);
 	}
 
 	void Destroy(Handle h)
 	{
-		auto it = resources.find(h);
-		if (it == resources.end()) return;
+		std::unordered_map<unsigned int, std::unique_ptr<Graphics::Resource>>::iterator it = resources.find(h);
+		if (it == resources.end())
+			return;
 		retiring.emplace_back(std::move(it->second));
 		resources.erase(it);
 	}
@@ -1661,9 +1779,12 @@ namespace Graphics
 			VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 			~Image()
 			{
-				if (view) vkDestroyImageView(device, view, nullptr);
-				if (shaded) vkDestroyImageView(device, shaded, nullptr);
-				if (image) vmaDestroyImage(allocator, image, allocation);
+				if (view)
+					vkDestroyImageView(device, view, nullptr);
+				if (shaded)
+					vkDestroyImageView(device, shaded, nullptr);
+				if (image)
+					vmaDestroyImage(allocator, image, allocation);
 			}
 
 			void Create(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage, bool shadedView = false,
@@ -1699,7 +1820,8 @@ namespace Graphics
 				VkImageView createdView{};
 				Check(vkCreateImageView(device, &vi, nullptr, &createdView), "vkCreateImageView");
 				view = createdView;
-				if (!shadedView) return;
+				if (!shadedView)
+					return;
 				vi.format = views[1];
 				Check(vkCreateImageView(device, &vi, nullptr, &createdView), "vkCreateImageView(shaded)");
 				shaded = createdView;
@@ -1726,7 +1848,7 @@ namespace Graphics
 							return {VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT};
 						case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
 							return {VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-								(computeQueue ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0u),
+									(computeQueue ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0u),
 								VK_ACCESS_SHADER_READ_BIT};
 						case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
 							return {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -1734,13 +1856,15 @@ namespace Graphics
 						case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
 							// A multisampled depth resolve can also write during color attachment output.
 							return {VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
-								VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-								VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
-						default: throw std::logic_error("Unsupported image transition");
+									VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+								VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+									VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+						default:
+							throw std::logic_error("Unsupported image transition");
 					}
 				};
-				auto src = scope(layout);
-				auto dst = scope(next);
+				Access src = scope(layout);
+				Access dst = scope(next);
 				VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
 				barrier.srcAccessMask = src.access;
 				barrier.dstAccessMask = dst.access;
@@ -1749,8 +1873,7 @@ namespace Graphics
 				barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 				barrier.image = image;
 				barrier.subresourceRange = {aspect, 0, levels, 0, 1};
-				vkCmdPipelineBarrier(cmd, src.stage, dst.stage,
-					0, 0, nullptr, 0, nullptr, 1, &barrier);
+				vkCmdPipelineBarrier(cmd, src.stage, dst.stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 				layout = next;
 			}
 		};
@@ -1761,7 +1884,8 @@ namespace Graphics
 			VkFramebuffer framebuffer{};
 			~PanelImage()
 			{
-				if (framebuffer) vkDestroyFramebuffer(device, framebuffer, nullptr);
+				if (framebuffer)
+					vkDestroyFramebuffer(device, framebuffer, nullptr);
 			}
 		};
 
@@ -1779,24 +1903,27 @@ namespace Graphics
 			void SetSamples(int requested, int limit, size_t unallocated)
 			{
 				requestedSamples = requested;
-				if (limit <= 1) return;
+				if (limit <= 1)
+					return;
 				VkPhysicalDeviceDepthStencilResolveProperties modes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
 				VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &modes};
 				vkGetPhysicalDeviceProperties2(gpu, &details);
-				if (!(modes.supportedDepthResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT)) return;
-				auto format = hdr ? hdrFormat : shadedFormat;
+				if (!(modes.supportedDepthResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT))
+					return;
+				VkFormat format = hdr ? hdrFormat : shadedFormat;
 				VkImageFormatProperties colors{}, depths{};
 				if (!ImageSupport(gpu, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, colors) || !Fits(extent, colors) ||
 					!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depths) || !Fits(extent, depths))
 					return;
-				const auto& limits = properties.limits;
-				const auto mask = colors.sampleCounts & depths.sampleCounts &
-					limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
+				const VkPhysicalDeviceLimits& limits = properties.limits;
+				const VkSampleCountFlags mask =
+					colors.sampleCounts & depths.sampleCounts & limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
 				const uint64_t bytes = uint64_t(extent.width) * extent.height * (hdr ? 12 : 8);
-				const auto remaining = AvailableDeviceBytes();
-				for (auto count : {VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT})
+				const uint64_t remaining = AvailableDeviceBytes();
+				for (VkSampleCountFlagBits count : {VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_2_BIT})
 				{
-					if (int(count) > limit || !(mask & count) || bytes * count * unallocated > remaining) continue;
+					if (int(count) > limit || !(mask & count) || bytes * count * unallocated > remaining)
+						continue;
 					multisample = std::make_unique<MultisampleAttachments>();
 					multisample->color.Create(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, false, count);
 					multisample->depth.Create(extent, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, false, count);
@@ -1814,7 +1941,8 @@ namespace Graphics
 			VkDescriptorSet generatorSet{};
 			~Texture()
 			{
-				if (generatorPool) vkDestroyDescriptorPool(device, generatorPool, nullptr);
+				if (generatorPool)
+					vkDestroyDescriptorPool(device, generatorPool, nullptr);
 				if (ui && uiReady && registration == uiGeneration)
 				{
 					ImGui_ImplVulkan_RemoveTexture(ui);
@@ -1825,17 +1953,20 @@ namespace Graphics
 			bool copyColor = false, copyDepth = false;
 			uint32_t blockBytes = 0;
 			Texture() = default;
-			Texture(int w, int h, bool nearest, bool target, bool mipmaps = false, bool floating = false,
-				bool sampledDepth = false, bool storage = false) : hdr(floating)
+			Texture(int w, int h, bool nearest, bool target, bool mipmaps = false, bool floating = false, bool sampledDepth = false,
+				bool storage = false)
+				: hdr(floating)
 			{
-				if (w < 1 || h < 1) throw std::runtime_error("Invalid texture extent");
+				if (w < 1 || h < 1)
+					throw std::runtime_error("Invalid texture extent");
 				extent = {uint32_t(w), uint32_t(h)};
 				if (target)
 				{
-					if (!Fits(extent, imageLimits->framebuffer) || !Fits(extent, imageLimits->target) ||
-						!Fits(extent, imageLimits->depth)) throw std::runtime_error("Unsupported render target extent");
+					if (!Fits(extent, imageLimits->framebuffer) || !Fits(extent, imageLimits->target) || !Fits(extent, imageLimits->depth))
+						throw std::runtime_error("Unsupported render target extent");
 				}
-				else if (!Fits(extent, imageLimits->sampled)) throw std::runtime_error("Unsupported texture extent");
+				else if (!Fits(extent, imageLimits->sampled))
+					throw std::runtime_error("Unsupported texture extent");
 				if (mipmaps && !target)
 					color.levels = std::min(uint32_t(std::bit_width(std::max(extent.width, extent.height))), imageLimits->sampled.maxMipLevels);
 				if (storage)
@@ -1849,26 +1980,29 @@ namespace Graphics
 					VkImageFormatProperties limits{};
 					VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 					copyColor = ImageSupport(gpu, hdrFormat, usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, limits) && Fits(extent, limits);
-					if (copyColor) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+					if (copyColor)
+						usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 					color.Create(extent, hdrFormat, usage);
 				}
 				else
 				{
 					// A blit into an sRGB swapchain decodes the source before encoding the output.
 					// Keep sampled views unchanged and match the underlying game image to that conversion.
-					const auto format = swap.SurfaceFormat.format;
-					const bool srgb = playerOutput && target &&
-						(format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB);
+					const VkFormat format = swap.SurfaceFormat.format;
+					const bool srgb = playerOutput && target && (format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB);
 					color.Create(extent, srgb ? shadedFormat : colorFormat, target ? targetUsage : sampledUsage, true);
 				}
 				if (target)
 				{
 					VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-					if (sampledDepth) depthUsage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+					if (sampledDepth)
+						depthUsage |= VK_IMAGE_USAGE_SAMPLED_BIT;
 					VkImageFormatProperties limits{};
 					copyDepth = ImageSupport(gpu, depthFormat, depthUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, limits) && Fits(extent, limits);
-					if (copyDepth) depthUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-					if (!hdr) copyColor = true;
+					if (copyDepth)
+						depthUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+					if (!hdr)
+						copyColor = true;
 					canReadDepth = sampledDepth;
 					depth.Create(extent, depthFormat, depthUsage);
 				}
@@ -1879,9 +2013,10 @@ namespace Graphics
 		// Game cameras use the same bottom-up texture coordinates as the Game panel.
 		void BlitGame(Handle target)
 		{
-			auto t = Find<Texture>(target);
-			if (!t) throw std::runtime_error("Missing game camera render target.");
-			auto dst = swap.Frames[swap.FrameIndex].Backbuffer;
+			Graphics::Texture* t = Find<Texture>(target);
+			if (!t)
+				throw std::runtime_error("Missing game camera render target.");
+			VkImage dst = swap.Frames[swap.FrameIndex].Backbuffer;
 			VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
 			barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			barrier.image = dst;
@@ -1890,8 +2025,8 @@ namespace Graphics
 			barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 			barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			// Match the acquisition semaphore wait stage before changing swapchain layout.
-			vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-				0, 0, nullptr, 0, nullptr, 1, &barrier);
+			vkCmdPipelineBarrier(
+				commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 			t->color.Transition(commands, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 			VkImageBlit region{};
 			region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -1904,13 +2039,14 @@ namespace Graphics
 			barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 			barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 			barrier.dstAccessMask = 0;
-			vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-				0, 0, nullptr, 0, nullptr, 1, &barrier);
+			vkCmdPipelineBarrier(
+				commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 		}
 
 		Texture* Sample(Handle h)
 		{
-			if (auto t = Find<Texture>(h)) return t;
+			if (Graphics::Texture* t = Find<Texture>(h))
+				return t;
 			if (!white)
 			{
 				uint32_t pixel = 0xffffffff;
@@ -1926,8 +2062,9 @@ namespace Graphics
 	}
 	uint64_t UiTexture(Handle h)
 	{
-		if (!uiReady) return 0;
-		auto t = Sample(h);
+		if (!uiReady)
+			return 0;
+		Graphics::Texture* t = Sample(h);
 		if (!t->ui || t->registration != uiGeneration)
 		{
 			if (uiTextureCount >= uiTextureLimit)
@@ -1935,7 +2072,8 @@ namespace Graphics
 				Check(VK_ERROR_OUT_OF_POOL_MEMORY, "ImGui texture registration");
 			}
 			t->ui = ImGui_ImplVulkan_AddTexture(t->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-			if (!t->ui) throw std::runtime_error("UI sampled image descriptor unavailable");
+			if (!t->ui)
+				throw std::runtime_error("UI sampled image descriptor unavailable");
 			++uiTextureCount;
 			t->registration = uiGeneration;
 		}
@@ -1945,7 +2083,7 @@ namespace Graphics
 	// Generate the chain in one staging allocation. Odd sizes include the last row and column.
 	void ReduceMip(const uint8_t* src, uint8_t* dst, int width, int height, bool linear)
 	{
-		static const auto decoded = []
+		static const std::array<float, 256> decoded = []
 		{
 			std::array<float, 256> values{};
 			for (int i = 0; i < 256; ++i)
@@ -1966,7 +2104,7 @@ namespace Graphics
 				{
 					for (int col = x * width / w; col < (x + 1) * width / w; ++col)
 					{
-						auto pixel = src + (size_t(row) * width + col) * 4;
+						const unsigned char* pixel = src + (size_t(row) * width + col) * 4;
 						for (int k = 0; k < 4; ++k)
 							channels[k] += linear || k == 3 ? float(pixel[k]) / 255 : decoded[pixel[k]];
 						++count;
@@ -1985,18 +2123,19 @@ namespace Graphics
 
 	static void WriteTexture(Texture& texture, const void* rgba, bool linear, bool suppliedMipChain, size_t compressedSize = 0)
 	{
-		auto [w, h] = texture.extent;
+		uint32_t w = texture.extent.width;
+		uint32_t h = texture.extent.height;
 		const size_t texelBytes = texture.hdr ? 8 : 4;
-		auto staging = std::make_unique<Buffer>();
+		std::unique_ptr<Graphics::Buffer> staging = std::make_unique<Buffer>();
 		std::vector<VkBufferImageCopy> regions(texture.color.levels);
 		size_t bytes = 0;
 		for (uint32_t i = 0; i < regions.size(); ++i)
 		{
-			auto& region = regions[i];
+			VkBufferImageCopy& region = regions[i];
 			region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1};
 			region.imageExtent = {std::max(uint32_t(w) >> i, 1u), std::max(uint32_t(h) >> i, 1u), 1};
 			region.bufferOffset = bytes;
-			const auto& size = region.imageExtent;
+			const VkExtent3D& size = region.imageExtent;
 			if (texture.blockBytes)
 				bytes += size_t((size.width + 3) / 4) * ((size.height + 3) / 4) * texture.blockBytes;
 			else
@@ -2017,16 +2156,16 @@ namespace Graphics
 			memcpy(chain.data(), rgba, size_t(w) * h * 4);
 			for (size_t i = 1; i < regions.size(); ++i)
 			{
-				auto& prev = regions[i - 1];
-				ReduceMip(chain.data() + prev.bufferOffset, chain.data() + regions[i].bufferOffset,
-					prev.imageExtent.width, prev.imageExtent.height, linear);
+				VkBufferImageCopy& prev = regions[i - 1];
+				ReduceMip(chain.data() + prev.bufferOffset, chain.data() + regions[i].bufferOffset, prev.imageExtent.width,
+					prev.imageExtent.height, linear);
 			}
 			rgba = chain.data();
 		}
 		staging->Write(rgba, bytes);
 		Upload([&](VkCommandBuffer cmd)
 		{
-			auto& dst = texture.color;
+			Image& dst = texture.color;
 			dst.Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 			vkCmdCopyBufferToImage(cmd, staging->buffer, dst.image, dst.layout, uint32_t(regions.size()), regions.data());
 			dst.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -2034,8 +2173,8 @@ namespace Graphics
 		retiring.push_back(std::move(staging));
 	}
 
-	static Handle UploadTexture(std::unique_ptr<Texture> texture, const void* rgba, bool linear, bool suppliedMipChain,
-		size_t compressedSize = 0)
+	static Handle UploadTexture(
+		std::unique_ptr<Texture> texture, const void* rgba, bool linear, bool suppliedMipChain, size_t compressedSize = 0)
 	{
 		WriteTexture(*texture, rgba, linear, suppliedMipChain, compressedSize);
 		return Store(std::move(texture));
@@ -2043,29 +2182,33 @@ namespace Graphics
 
 	Handle CreateTexture(int w, int h, const void* rgba, bool nearest, bool mipmaps, bool linear, bool suppliedMipChain)
 	{
-		if (!rgba) return 0;
+		if (!rgba)
+			return 0;
 		return UploadTexture(std::make_unique<Texture>(w, h, nearest, false, mipmaps), rgba, linear, suppliedMipChain);
 	}
 
-	Handle CreateCompressedTexture(int width, int height, const void* blocks, size_t byteCount,
-		bool bc3, bool nearest, bool mipmaps, bool linear)
+	Handle CreateCompressedTexture(
+		int width, int height, const void* blocks, size_t byteCount, bool bc3, bool nearest, bool mipmaps, bool linear)
 	{
 		RequireOwner();
-		if (!blocks || width <= 0 || height <= 0) throw std::invalid_argument("Invalid compressed texture");
-		if (!blockCompression) return 0;
-		const auto& views = bc3 ? alphaViews : opaqueViews;
+		if (!blocks || width <= 0 || height <= 0)
+			throw std::invalid_argument("Invalid compressed texture");
+		if (!blockCompression)
+			return 0;
+		const VkFormat(&views)[2] = bc3 ? alphaViews : opaqueViews;
 		VkExtent2D extent{uint32_t(width), uint32_t(height)};
-		const auto levels = mipmaps ? uint32_t(std::bit_width(std::max(extent.width, extent.height))) : 1u;
-		for (auto format : views)
+		const unsigned int levels = mipmaps ? uint32_t(std::bit_width(std::max(extent.width, extent.height))) : 1u;
+		for (VkFormat format : views)
 		{
 			VkFormatProperties features{};
 			VkImageFormatProperties limits{};
 			vkGetPhysicalDeviceFormatProperties(gpu, format, &features);
 			if (!(features.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ||
-				!ImageSupport(gpu, format, sampledUsage, limits, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ||
-				!Fits(extent, limits) || levels > limits.maxMipLevels || byteCount > limits.maxResourceSize) return 0;
+				!ImageSupport(gpu, format, sampledUsage, limits, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) || !Fits(extent, limits) ||
+				levels > limits.maxMipLevels || byteCount > limits.maxResourceSize)
+				return 0;
 		}
-		auto texture = std::make_unique<Texture>();
+		std::unique_ptr<Graphics::Texture> texture = std::make_unique<Texture>();
 		texture->extent = extent;
 		texture->color.levels = levels;
 		texture->blockBytes = bc3 ? 16 : 8;
@@ -2078,13 +2221,12 @@ namespace Graphics
 	{
 		RequireOwner();
 		VkExtent2D extent{width, height};
-		const auto levels = uint32_t(std::bit_width(std::max(extent.width, extent.height)));
+		const uint32_t levels = uint32_t(std::bit_width(std::max(extent.width, extent.height)));
 		VkImageFormatProperties limits{};
 		VkFormatProperties features{};
 		vkGetPhysicalDeviceFormatProperties(gpu, hdrFormat, &features);
 		if (!(features.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) ||
-			!ImageSupport(gpu, hdrFormat, sampledUsage, limits) || !Fits(extent, limits) ||
-			levels > limits.maxMipLevels)
+			!ImageSupport(gpu, hdrFormat, sampledUsage, limits) || !Fits(extent, limits) || levels > limits.maxMipLevels)
 			throw std::runtime_error("HDR panorama requires a filterable RGBA16F mip chain within device limits");
 		size_t expected = 0;
 		for (uint32_t i = 0; i < levels; ++i)
@@ -2101,12 +2243,13 @@ namespace Graphics
 			throw std::invalid_argument("Invalid or incomplete radiance mip chain");
 		for (size_t i = 0; i < count; ++i)
 		{
-			const auto magnitude = std::bit_cast<uint32_t>(rgba[i]) & 0x7fffffffu;
-			if (magnitude > std::bit_cast<uint32_t>(65504.f)) throw std::invalid_argument("Radiance outside finite RGBA16F range");
+			const unsigned int magnitude = std::bit_cast<uint32_t>(rgba[i]) & 0x7fffffffu;
+			if (magnitude > std::bit_cast<uint32_t>(65504.f))
+				throw std::invalid_argument("Radiance outside finite RGBA16F range");
 		}
 		std::vector<HALF> packed(count);
 		XMConvertFloatToHalfStream(packed.data(), sizeof(HALF), rgba, sizeof(float), count);
-		auto texture = std::make_unique<Texture>();
+		std::unique_ptr<Graphics::Texture> texture = std::make_unique<Texture>();
 		texture->extent = {uint32_t(width), uint32_t(height)};
 		texture->hdr = true;
 		texture->color.levels = uint32_t(std::bit_width(std::max(uint32_t(width), uint32_t(height))));
@@ -2118,8 +2261,9 @@ namespace Graphics
 	Handle CreateRadianceTarget(int width, int height)
 	{
 		RequireOwner();
-		auto target = std::make_unique<Texture>(width, height, false, true, false, true);
-		if (!target->copyColor) throw std::runtime_error("This device cannot capture RGBA16F targets.");
+		std::unique_ptr<Graphics::Texture> target = std::make_unique<Texture>(width, height, false, true, false, true);
+		if (!target->copyColor)
+			throw std::runtime_error("This device cannot capture RGBA16F targets.");
 		return Store(std::move(target));
 	}
 
@@ -2143,7 +2287,7 @@ namespace Graphics
 	std::vector<float> CaptureRadiance(Handle target)
 	{
 		using namespace DirectX::PackedVector;
-		auto* image = Find<Texture>(target);
+		Graphics::Texture* image = Find<Texture>(target);
 		if (!image || !image->hdr || !image->copyColor || image->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 			throw std::invalid_argument("Radiance capture needs a completed RGBA16F target.");
 		std::vector<HALF> packed(size_t(image->extent.width) * image->extent.height * 4);
@@ -2156,9 +2300,9 @@ namespace Graphics
 	static Texture& CameraTarget(Handle handle)
 	{
 		RequireOwner();
-		auto* image = Find<Texture>(handle);
-		if (!image || (!image->depth.view && !image->generated) || !image->color.view ||
-			image->blockBytes || image->hdr || image->color.levels != 1)
+		Graphics::Texture* image = Find<Texture>(handle);
+		if (!image || (!image->depth.view && !image->generated) || !image->color.view || image->blockBytes || image->hdr ||
+			image->color.levels != 1)
 		{
 			throw std::invalid_argument("Expected an RGBA8 camera target.");
 		}
@@ -2183,8 +2327,9 @@ namespace Graphics
 
 	void RestoreTarget(Handle target, std::span<const uint8_t> rgba)
 	{
-		auto& image = CameraTarget(target);
-		if (!BetweenFrames()) throw std::logic_error("Restore targets between frames.");
+		Graphics::Texture& image = CameraTarget(target);
+		if (!BetweenFrames())
+			throw std::logic_error("Restore targets between frames.");
 		if (rgba.size() != size_t(image.extent.width) * image.extent.height * 4)
 		{
 			throw std::invalid_argument("Camera target dimensions do not match the pixel data.");
@@ -2195,14 +2340,14 @@ namespace Graphics
 
 	std::vector<uint8_t> CaptureCamera(Handle handle, int& width, int& height)
 	{
-		auto& image = CameraTarget(handle);
-		auto rgba = ReadTarget(image);
+		Graphics::Texture& image = CameraTarget(handle);
+		std::vector<unsigned char> rgba = ReadTarget(image);
 		width = int(image.extent.width);
 		height = int(image.extent.height);
 		const size_t rowBytes = size_t(width) * 4;
 		for (int y = 0; y < height / 2; ++y)
 		{
-			auto* row = rgba.data() + y * rowBytes;
+			unsigned char* row = rgba.data() + y * rowBytes;
 			std::swap_ranges(row, row + rowBytes, rgba.data() + (height - 1 - y) * rowBytes);
 		}
 		for (size_t i = 3; i < rgba.size(); i += 4)
@@ -2214,8 +2359,9 @@ namespace Graphics
 
 	static VkRenderPass PanelPass(VkFormat format)
 	{
-		if (panelPass) return panelPass;
-		auto attachment = swap.AttachmentDesc;
+		if (panelPass)
+			return panelPass;
+		VkAttachmentDescription attachment = swap.AttachmentDesc;
 		attachment.format = format;
 		attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 		attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -2240,7 +2386,7 @@ namespace Graphics
 
 	std::vector<uint8_t> CapturePanel(ImDrawData& panel, int width, int height)
 	{
-		const auto format = window ? swap.SurfaceFormat.format : colorFormat;
+		const VkFormat format = window ? swap.SurfaceFormat.format : colorFormat;
 		bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB;
 		if (!bgra && format != colorFormat && format != VK_FORMAT_R8G8B8A8_SRGB)
 		{
@@ -2255,11 +2401,13 @@ namespace Graphics
 		RequireReadback();
 		VkExtent2D extent{uint32_t(width), uint32_t(height)};
 		VkImageFormatProperties panelLimits{};
-		if (!Fits(extent, imageLimits->framebuffer) || !ImageSupport(gpu, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, panelLimits) || !Fits(extent, panelLimits))
+		if (!Fits(extent, imageLimits->framebuffer) ||
+			!ImageSupport(gpu, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, panelLimits) ||
+			!Fits(extent, panelLimits))
 		{
 			throw std::runtime_error("Unsupported panel extent or transfer format");
 		}
-		const auto pass = PanelPass(format);
+		const VkRenderPass pass = PanelPass(format);
 		PanelImage target;
 		target.color.Create(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
@@ -2270,12 +2418,12 @@ namespace Graphics
 		fb.height = extent.height;
 		Check(vkCreateFramebuffer(device, &fb, nullptr, &target.framebuffer), "vkCreateFramebuffer");
 		Buffer result;
-		const auto bytes = size_t(width) * height * 4;
+		const size_t bytes = size_t(width) * height * 4;
 		std::vector<uint8_t> rgba(bytes);
 		result.Create(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Read);
 		Upload([&](VkCommandBuffer cmd)
 		{
-			auto bg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+			ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
 			VkClearValue clear{};
 			clear.color = {{bg.x, bg.y, bg.z, 1.f}};
 			VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -2297,7 +2445,8 @@ namespace Graphics
 		FinishReadback(result, rgba.data(), bytes);
 		for (size_t i = 0; i < bytes; i += 4)
 		{
-			if (bgra) std::swap(rgba[i], rgba[i + 2]);
+			if (bgra)
+				std::swap(rgba[i], rgba[i + 2]);
 			rgba[i + 3] = 255;
 		}
 		return rgba;
@@ -2317,11 +2466,15 @@ namespace Graphics
 #endif
 			~SharedLayouts()
 			{
-				if (view) vkDestroyPipelineLayout(device, view, nullptr);
-				if (block) vkDestroyDescriptorSetLayout(device, block, nullptr);
-				if (camera) vkDestroyDescriptorSetLayout(device, camera, nullptr);
+				if (view)
+					vkDestroyPipelineLayout(device, view, nullptr);
+				if (block)
+					vkDestroyDescriptorSetLayout(device, block, nullptr);
+				if (camera)
+					vkDestroyDescriptorSetLayout(device, camera, nullptr);
 #if LIGHTSTEAM_HAS_RAYS
-				if (rayOutput) vkDestroyDescriptorSetLayout(device, rayOutput, nullptr);
+				if (rayOutput)
+					vkDestroyDescriptorSetLayout(device, rayOutput, nullptr);
 #endif
 			}
 		};
@@ -2329,18 +2482,19 @@ namespace Graphics
 
 		const SharedLayouts& Layouts()
 		{
-			if (sharedLayouts) return *sharedLayouts;
-			auto layouts = std::make_unique<SharedLayouts>();
+			if (sharedLayouts)
+				return *sharedLayouts;
+			std::unique_ptr<Graphics::SharedLayouts> layouts = std::make_unique<SharedLayouts>();
 			VkDescriptorSetLayoutBinding entry{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr};
 			VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-			const VkDescriptorSetLayoutBinding objectBindings[] = {
-				entry, {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
+			const VkDescriptorSetLayoutBinding objectBindings[] = {entry,
+				{1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
 				{2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
 			set.bindingCount = uint32_t(std::size(objectBindings));
 			set.pBindings = objectBindings;
 			Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &layouts->block), "vkCreateDescriptorSetLayout(shared)");
-			const VkDescriptorSetLayoutBinding bindings[] = {
-				entry, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+			const VkDescriptorSetLayoutBinding bindings[] = {entry,
+				{1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 				{2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
 				{3, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
 				{4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
@@ -2417,9 +2571,12 @@ namespace Graphics
 		{
 			switch (mode)
 			{
-				case CullMode::Off: return VK_CULL_MODE_NONE;
-				case CullMode::Front: return VK_CULL_MODE_FRONT_BIT;
-				default: return VK_CULL_MODE_BACK_BIT;
+				case CullMode::Off:
+					return VK_CULL_MODE_NONE;
+				case CullMode::Front:
+					return VK_CULL_MODE_FRONT_BIT;
+				default:
+					return VK_CULL_MODE_BACK_BIT;
 			}
 		}
 
@@ -2439,19 +2596,26 @@ namespace Graphics
 #endif
 			~Pipeline()
 			{
-				for (auto& [key, pipeline] : variants)
+				for (std::pair<const unsigned int, VkPipeline>& keyEntry : variants)
 				{
+					VkPipeline& pipeline = keyEntry.second;
 					vkDestroyPipeline(device, pipeline, nullptr);
 				}
-				for (auto m : stages)
+				for (VkShaderModule m : stages)
 				{
-					if (m) vkDestroyShaderModule(device, m, nullptr);
+					if (m)
+						vkDestroyShaderModule(device, m, nullptr);
 				}
-				if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
-				if (materialLayout) vkDestroyDescriptorSetLayout(device, materialLayout, nullptr);
+				if (layout)
+					vkDestroyPipelineLayout(device, layout, nullptr);
+				if (materialLayout)
+					vkDestroyDescriptorSetLayout(device, materialLayout, nullptr);
 			}
 
-			bool HasMaterial() const { return bytes || !textures.empty(); }
+			bool HasMaterial() const
+			{
+				return bytes || !textures.empty();
+			}
 
 			void Init(const Program& program)
 			{
@@ -2464,8 +2628,10 @@ namespace Graphics
 				instanced = program.instanced;
 				ValidateProgramLimits(bytes, uint32_t(textures.size()), instanced);
 				std::vector<VkDescriptorSetLayoutBinding> slots;
-				if (bytes) slots.push_back({materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
-				for (auto& field : textures)
+				if (bytes)
+					slots.push_back(
+						{materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
+				for (Graphics::TextureField& field : textures)
 				{
 					slots.push_back({field.binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
 					if (field.sampler != unused)
@@ -2483,7 +2649,8 @@ namespace Graphics
 				if (program.raySurface)
 				{
 #if LIGHTSTEAM_HAS_RAYS
-					if (!Layouts().rayOutput) throw std::runtime_error("Ray vertex streams are unavailable");
+					if (!Layouts().rayOutput)
+						throw std::runtime_error("Ray vertex streams are unavailable");
 					raySurface = true;
 					sets[3] = Layouts().rayOutput;
 					pl.setLayoutCount = 4;
@@ -2495,7 +2662,7 @@ namespace Graphics
 				Check(vkCreatePipelineLayout(device, &pl, nullptr, &layout), "vkCreatePipelineLayout");
 				for (int i = 0; i < 2; ++i)
 				{
-					const auto& code = i ? program.fragment : program.vertex;
+					const std::vector<unsigned int>& code = i ? program.fragment : program.vertex;
 					entries[i] = i ? program.fragmentEntry : program.vertexEntry;
 					VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
 					module.codeSize = code.size() * sizeof(uint32_t);
@@ -2505,21 +2672,20 @@ namespace Graphics
 			}
 
 			VkPipeline Get(const DrawOptions& options, bool hdr = false, bool caster = false, bool resolve = false,
-				VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool depthOnly = false, bool colorOnly = false,
-				bool extended = false)
+				VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool depthOnly = false, bool colorOnly = false, bool extended = false)
 			{
-				const auto& state = options.state;
+				const Graphics::RenderState& state = options.state;
 				extended = extended && specializesLighting;
 				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
-									 (options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) |
-									 (options.surfaceOverlay ? 1u << 11 : 0) | (options.writeAlpha ? 1u << 12 : 0) |
-									 (options.mirrored ? 1u << 13 : 0) | (options.depthEqual ? 1u << 14 : 0) |
-									 (hdr ? 1u << 15 : 0) | (caster ? 1u << 16 : 0) | (resolve ? 1u << 17 : 0) |
-									 (uint32_t(samples) << 18) | (depthOnly ? 1u << 25 : 0) | (colorOnly ? 1u << 26 : 0) |
-									 (extended ? 1u << 27 : 0) | (options.maskColor ? 1u << 28 : 0);
-				if (auto it = variants.find(key); it != variants.end()) return it->second;
+					(options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) | (options.surfaceOverlay ? 1u << 11 : 0) |
+					(options.writeAlpha ? 1u << 12 : 0) | (options.mirrored ? 1u << 13 : 0) | (options.depthEqual ? 1u << 14 : 0) |
+					(hdr ? 1u << 15 : 0) | (caster ? 1u << 16 : 0) | (resolve ? 1u << 17 : 0) | (uint32_t(samples) << 18) |
+					(depthOnly ? 1u << 25 : 0) | (colorOnly ? 1u << 26 : 0) | (extended ? 1u << 27 : 0) | (options.maskColor ? 1u << 28 : 0);
+				if (std::map<unsigned int, VkPipeline>::iterator it = variants.find(key); it != variants.end())
+					return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
-				if (trace::enabled) ++trace::counts.variants;
+				if (trace::enabled)
+					++trace::counts.variants;
 				VkPipelineShaderStageCreateInfo shaders[2]{};
 				for (int i = 0; i < 2; ++i)
 				{
@@ -2529,13 +2695,10 @@ namespace Graphics
 					shaders[i].pName = entries[i].c_str();
 				}
 				VkVertexInputBindingDescription bindings[] = {
-					{0, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX},
-					{1, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX}};
-				constexpr VkFormat formats[] = {
-					VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32_SFLOAT,
+					{0, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX}};
+				constexpr VkFormat formats[] = {VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32_SFLOAT,
 					VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT};
-				constexpr uint32_t offsets[] = {
-					offsetof(VertexData, position), offsetof(VertexData, normal), offsetof(VertexData, uv),
+				constexpr uint32_t offsets[] = {offsetof(VertexData, position), offsetof(VertexData, normal), offsetof(VertexData, uv),
 					offsetof(VertexData, tangent), offsetof(VertexData, color), offsetof(VertexData, uv1), offsetof(VertexData, position)};
 				VkVertexInputAttributeDescription attributes[std::size(formats)]{};
 				VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
@@ -2544,7 +2707,8 @@ namespace Graphics
 				vi.pVertexAttributeDescriptions = attributes;
 				for (uint32_t i = 0; i < inputs.size(); ++i)
 				{
-					if (inputs[i] == unused) continue;
+					if (inputs[i] == unused)
+						continue;
 					attributes[vi.vertexAttributeDescriptionCount++] = {inputs[i], i == 6 ? 1u : 0u, formats[i], offsets[i]};
 				}
 				VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -2565,8 +2729,10 @@ namespace Graphics
 				depth.depthTestEnable = options.depthTest;
 				depth.depthWriteEnable = options.depthTest && state.depthWrite;
 				depth.depthCompareOp = options.surfaceOverlay ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
-				if (options.depthEqual) depth.depthCompareOp = VK_COMPARE_OP_EQUAL;
-				if (resolve && !options.depthEqual) depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+				if (options.depthEqual)
+					depth.depthCompareOp = VK_COMPARE_OP_EQUAL;
+				if (resolve && !options.depthEqual)
+					depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
 				if (caster)
 				{
 					// Move sloping casters away from the light by the PCF footprint.
@@ -2583,10 +2749,11 @@ namespace Graphics
 				}
 				VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
 				ms.rasterizationSamples = samples;
-				auto color = BlendState(state.blend);
+				VkPipelineColorBlendAttachmentState color = BlendState(state.blend);
 				if (options.writeAlpha)
 					color.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
-				if (options.maskColor) color.colorWriteMask = 0;
+				if (options.maskColor)
+					color.colorWriteMask = 0;
 				VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
 				blend.attachmentCount = depthOnly ? 0 : 1;
 				blend.pAttachments = &color;
@@ -2598,10 +2765,7 @@ namespace Graphics
 				// Fold fog blending and the optional lighting paths into the pipeline.
 				// A single lighting bit avoids compiling a variant for every combination.
 				const uint32_t values[] = {uint32_t(state.blend), uint32_t(extended)};
-				const VkSpecializationMapEntry fields[] = {
-					{0x4c53, 0, sizeof(uint32_t)},
-					{0x4c54, sizeof(uint32_t), sizeof(uint32_t)}
-				};
+				const VkSpecializationMapEntry fields[] = {{0x4c53, 0, sizeof(uint32_t)}, {0x4c54, sizeof(uint32_t), sizeof(uint32_t)}};
 				const VkSpecializationInfo settings{2, fields, sizeof(values), values};
 				shaders[1].pSpecializationInfo = &settings;
 				ci.stageCount = 2;
@@ -2636,7 +2800,9 @@ namespace Graphics
 		struct Batch
 		{
 			using Images = std::array<std::pair<VkImageView, VkSampler>, maxTextures>;
-			std::map<std::pair<VkDescriptorSetLayout, Images>, VkDescriptorSet> sets;
+			using ImageKey = std::pair<VkDescriptorSetLayout, Images>;
+			using ImageSets = std::map<ImageKey, VkDescriptorSet>;
+			ImageSets sets;
 			VkDescriptorSet view{}, object{}, instances{};
 			std::map<std::tuple<Handle, Handle, uint32_t>, VkDescriptorSet> lightmaps;
 			VkDescriptorPool pool{};
@@ -2648,8 +2814,7 @@ namespace Graphics
 			{
 				data.Create(capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Write);
 				VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, maxSets * 2 + 2},
-					{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, maxSets * 3 + 2},
-					{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, maxSets},
+					{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, maxSets * 3 + 2}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, maxSets},
 					{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, maxSets * (maxTextures + 4) + 2},
 					{VK_DESCRIPTOR_TYPE_SAMPLER, maxSets * (maxTextures + 2) + 2}};
 				VkDescriptorPoolCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -2658,11 +2823,15 @@ namespace Graphics
 				ci.pPoolSizes = sizes;
 				Check(vkCreateDescriptorPool(device, &ci, nullptr, &pool), "vkCreateDescriptorPool");
 			}
-			~Batch() { vkDestroyDescriptorPool(device, pool, nullptr); }
+			~Batch()
+			{
+				vkDestroyDescriptorPool(device, pool, nullptr);
+			}
 
 			VkDescriptorSet Allocate(VkDescriptorSetLayout layout)
 			{
-				if (trace::enabled) ++trace::counts.sets;
+				if (trace::enabled)
+					++trace::counts.sets;
 				VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
 				alloc.descriptorPool = pool;
 				alloc.descriptorSetCount = 1;
@@ -2674,72 +2843,74 @@ namespace Graphics
 			}
 
 			VkDescriptorSet CameraSet(VkBuffer storage, VkDeviceSize size, VkImageView shadow, VkImageView environment,
-				const VkImageView (&reflections)[2], VkImageView color, VkImageView depth, VkImageView coverage, VkImageView hierarchy, VkDescriptorBufferInfo rays)
+				const VkImageView (&reflections)[2], VkImageView color, VkImageView depth, VkImageView coverage, VkImageView hierarchy,
+				VkDescriptorBufferInfo rays)
 			{
-				const bool shared = !storage && !shadow && !environment && !reflections[0] && !reflections[1] && !color && !depth && !coverage && !hierarchy && !rays.buffer;
-				if (!rays.buffer) rays = {data.buffer, 0, 32};
+				const bool shared = !storage && !shadow && !environment && !reflections[0] && !reflections[1] && !color && !depth &&
+					!coverage && !hierarchy && !rays.buffer;
+				if (!rays.buffer)
+					rays = {data.buffer, 0, 32};
 				VkDescriptorImageInfo ranges{nullptr, hierarchy ? hierarchy : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo occlusion{nullptr, coverage ? coverage : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo opaque{nullptr, color ? color : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo sceneDepth{nullptr, depth ? depth : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				if (shared && view) return view;
-				auto set = Allocate(Layouts().camera);
+				if (shared && view)
+					return view;
+				VkDescriptorSet set = Allocate(Layouts().camera);
 				VkDescriptorImageInfo image{nearestClamp, shadow ? shadow : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				VkDescriptorImageInfo panorama{panoramaSampler, environment ? environment : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+				VkDescriptorImageInfo panorama{
+					panoramaSampler, environment ? environment : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo local[2] = {panorama, panorama};
 				for (int i = 0; i < 2; ++i)
-					if (reflections[i]) local[i].imageView = reflections[i];
+					if (reflections[i])
+						local[i].imageView = reflections[i];
 				VkDescriptorBufferInfo uniform{data.buffer, 0, sizeof(ViewData)};
 				// The zero-grid branch never reads storage. Bind a valid small range for it.
 				VkDescriptorBufferInfo grid{storage ? storage : data.buffer, 0, storage ? size : 16};
-				VkWriteDescriptorSet updates[] = {
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1,
-						VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &uniform, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1,
-						VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &grid, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &image, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLER, &image, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 4, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &panorama, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 5, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLER, &panorama, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 6, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &local[0], nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 7, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &local[1], nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 8, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &opaque, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 9, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &sceneDepth, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 10, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &occlusion, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 11, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ranges, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 12, 0, 1,
-						VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &rays, nullptr}};
+				VkWriteDescriptorSet updates[] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1,
+													  VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &uniform, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 1, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &grid, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 2, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &image, nullptr, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 3, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLER, &image, nullptr, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 4, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &panorama, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 5, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLER, &panorama, nullptr, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 6, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &local[0], nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 7, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &local[1], nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 8, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &opaque, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 9, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &sceneDepth, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 10, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &occlusion, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 11, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ranges, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 12, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &rays,
+						nullptr}};
 				vkUpdateDescriptorSets(device, uint32_t(std::size(updates)), updates, 0, nullptr);
-				if (shared) view = set;
+				if (shared)
+					view = set;
 				return set;
 			}
 
 			VkDescriptorSet Block(VkDescriptorSet& fallback, uint32_t range, LightmapBinding lightmap)
 			{
-				auto& set = lightmap.atlas ? lightmaps[{lightmap.atlas, lightmap.coordinates, range}] : fallback;
-				if (set) return set;
-				auto created = Allocate(Layouts().block);
+				VkDescriptorSet& set = lightmap.atlas ? lightmaps[{lightmap.atlas, lightmap.coordinates, range}] : fallback;
+				if (set)
+					return set;
+				VkDescriptorSet created = Allocate(Layouts().block);
 				VkDescriptorBufferInfo buffer{data.buffer, 0, range};
 				VkDescriptorImageInfo image{nullptr, Sample(lightmap.atlas)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				const auto* stream = Find<Buffer>(lightmap.coordinates);
+				const Graphics::Buffer* stream = Find<Buffer>(lightmap.coordinates);
 				VkDescriptorBufferInfo coordinates{stream ? stream->buffer : data.buffer, 0, stream ? VK_WHOLE_SIZE : 16u};
-				VkWriteDescriptorSet writes[] = {
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 0, 0, 1,
-						VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 1, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &image, nullptr, nullptr},
-					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 2, 0, 1,
-						VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &coordinates, nullptr}};
+				VkWriteDescriptorSet writes[] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 0, 0, 1,
+													 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 1, 0, 1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &image, nullptr,
+						nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 2, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr,
+						&coordinates, nullptr}};
 				vkUpdateDescriptorSets(device, uint32_t(std::size(writes)), writes, 0, nullptr);
 				set = created;
 				return set;
@@ -2757,9 +2928,10 @@ namespace Graphics
 		void ResetDraws()
 		{
 			clusterIndex = 0;
-			for (auto& b : frameBatches[slot])
+			for (std::unique_ptr<Graphics::Batch>& b : frameBatches[slot])
 			{
-				if (!b->writes) break;
+				if (!b->writes)
+					break;
 				Check(vkResetDescriptorPool(device, b->pool, 0), "vkResetDescriptorPool");
 				b->sets.clear();
 				b->lightmaps.clear();
@@ -2772,10 +2944,12 @@ namespace Graphics
 		// sufficient even when the allocator selects non-coherent memory.
 		void FlushDraws()
 		{
-			for (auto& b : frameBatches[slot])
+			for (std::unique_ptr<Graphics::Batch>& b : frameBatches[slot])
 			{
-				if (!b->writes) break;
-				if (b->used) Check(vmaFlushAllocation(allocator, b->data.memory, 0, b->used), "vmaFlushAllocation");
+				if (!b->writes)
+					break;
+				if (b->used)
+					Check(vmaFlushAllocation(allocator, b->data.memory, 0, b->used), "vmaFlushAllocation");
 			}
 		}
 
@@ -2788,25 +2962,28 @@ namespace Graphics
 		// Copy one block into the uniform memory of this frame. The dynamic offset selects it later.
 		Slice Write(const void* data, uint32_t bytes, uint32_t minimumRange = 0)
 		{
-			if (trace::enabled) trace::counts.uniformBytes += bytes;
-			auto& batches = frameBatches[slot];
+			if (trace::enabled)
+				trace::counts.uniformBytes += bytes;
+			std::vector<std::unique_ptr<Graphics::Batch>>& batches = frameBatches[slot];
 			Batch* batch = nullptr;
-			for (auto& b : batches)
+			for (std::unique_ptr<Graphics::Batch>& b : batches)
 			{
-				if (trace::enabled) ++trace::counts.probes;
+				if (trace::enabled)
+					++trace::counts.probes;
 				if (b->allocations < Batch::maxSets && b->used + std::max(bytes, minimumRange) <= Batch::capacity)
 				{
 					batch = b.get();
 					break;
 				}
 			}
-			if (!batch) batch = batches.emplace_back(std::make_unique<Batch>()).get();
+			if (!batch)
+				batch = batches.emplace_back(std::make_unique<Batch>()).get();
 			++batch->writes;
 			const uint32_t offset = batch->used;
 			if (bytes)
 			{
 				memcpy(static_cast<uint8_t*>(batch->data.mapped) + offset, data, bytes);
-				const auto align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
+				const uint32_t align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
 				batch->used += (bytes + align - 1) & ~(align - 1);
 			}
 			return {batch, offset};
@@ -2815,7 +2992,8 @@ namespace Graphics
 		// Cache a sampler per effective wrap and filter combination across all materials.
 		VkSampler MaterialSampler(const Texture& texture, TextureSampling settings)
 		{
-			if (settings == TextureSampling{}) return texture.sampler;
+			if (settings == TextureSampling{})
+				return texture.sampler;
 			const bool point = texture.sampler == nearestSampler || texture.sampler == nearestClamp;
 			bool minPoint = point;
 			bool mipPoint = point;
@@ -2824,16 +3002,18 @@ namespace Graphics
 				minPoint = settings.minFilter == MinFilter::PointMipPoint || settings.minFilter == MinFilter::PointMipLinear;
 				mipPoint = settings.minFilter == MinFilter::PointMipPoint || settings.minFilter == MinFilter::LinearMipPoint;
 			}
-			const bool anisotropic = settings.anisotropic && materialAnisotropy > 1.f &&
-				texture.color.levels > 1 && !point && !minPoint && !mipPoint;
+			const bool anisotropic =
+				settings.anisotropic && materialAnisotropy > 1.f && texture.color.levels > 1 && !point && !minPoint && !mipPoint;
 			const int filter = anisotropic ? 8 : int(point) + 2 * int(minPoint) + 4 * int(mipPoint);
-			constexpr VkSamplerAddressMode modes[] = {VK_SAMPLER_ADDRESS_MODE_REPEAT,
-				VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
-			const auto u = unsigned(settings.wrapU);
-			const auto v = unsigned(settings.wrapV);
-			if (u >= std::size(modes) || v >= std::size(modes)) return texture.sampler;
-			auto& sampler = materialSamplers[u][v][filter];
-			if (sampler) return sampler;
+			constexpr VkSamplerAddressMode modes[] = {
+				VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
+			const unsigned int u = unsigned(settings.wrapU);
+			const unsigned int v = unsigned(settings.wrapV);
+			if (u >= std::size(modes) || v >= std::size(modes))
+				return texture.sampler;
+			VkSampler& sampler = materialSamplers[u][v][filter];
+			if (sampler)
+				return sampler;
 
 			VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 			info.addressModeU = modes[u];
@@ -2856,8 +3036,8 @@ namespace Graphics
 			Batch::Images views{};
 			for (size_t i = 0; i < p.textures.size(); ++i)
 			{
-				const auto binding = i < textures.size() ? textures[i] : TextureBinding{};
-				auto texture = Sample(binding.texture);
+				const Graphics::TextureBinding binding = i < textures.size() ? textures[i] : TextureBinding{};
+				Graphics::Texture* texture = Sample(binding.texture);
 				if (binding.depth)
 				{
 					if (!texture->depth.view || texture->depth.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
@@ -2866,17 +3046,19 @@ namespace Graphics
 				}
 				else
 				{
-					const auto image = binding.linear || texture->hdr || texture->generated ? texture->color.view : texture->color.shaded;
+					const VkImageView image =
+						binding.linear || texture->hdr || texture->generated ? texture->color.view : texture->color.shaded;
 					views[i] = {image, binding.filteredClamp ? linearClamp : MaterialSampler(*texture, binding.sampling)};
 				}
 			}
-			const auto key = std::make_pair(p.materialLayout, views);
-			if (auto it = batch.sets.find(key); it != batch.sets.end())
+			const Batch::ImageKey key = std::make_pair(p.materialLayout, views);
+			if (Batch::ImageSets::iterator it = batch.sets.find(key); it != batch.sets.end())
 			{
-				if (trace::enabled) ++trace::counts.hits;
+				if (trace::enabled)
+					++trace::counts.hits;
 				return it->second;
 			}
-			auto set = batch.Allocate(p.materialLayout);
+			VkDescriptorSet set = batch.Allocate(p.materialLayout);
 			VkDescriptorBufferInfo buffer{batch.data.buffer, 0, p.bytes};
 			VkDescriptorImageInfo images[maxTextures]{};
 			std::vector<VkWriteDescriptorSet> writes;
@@ -2884,12 +3066,14 @@ namespace Graphics
 			{
 				writes.push_back({VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, image, block, nullptr});
 			};
-			if (p.bytes) add(materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer);
+			if (p.bytes)
+				add(materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer);
 			for (size_t i = 0; i < p.textures.size(); ++i)
 			{
 				images[i] = {views[i].second, views[i].first, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				add(p.textures[i].binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &images[i], nullptr);
-				if (p.textures[i].sampler != unused) add(p.textures[i].sampler, VK_DESCRIPTOR_TYPE_SAMPLER, &images[i], nullptr);
+				if (p.textures[i].sampler != unused)
+					add(p.textures[i].sampler, VK_DESCRIPTOR_TYPE_SAMPLER, &images[i], nullptr);
 			}
 			vkUpdateDescriptorSets(device, uint32_t(writes.size()), writes.data(), 0, nullptr);
 			batch.sets.emplace(key, set);
@@ -2901,13 +3085,13 @@ namespace Graphics
 	{
 		if (!program.generator.empty())
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			if (computeQueue)
-				pipeline->Create(program.generator.data(), program.generator.size() * sizeof(uint32_t), "LS_Generate",
-					VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+				pipeline->Create(
+					program.generator.data(), program.generator.size() * sizeof(uint32_t), "LS_Generate", VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
 			return Store(std::move(pipeline));
 		}
-		auto pipeline = std::make_unique<Pipeline>();
+		std::unique_ptr<Graphics::Pipeline> pipeline = std::make_unique<Pipeline>();
 		pipeline->Init(program);
 		pipeline->Get({});
 		return Store(std::move(pipeline));
@@ -2961,12 +3145,13 @@ namespace Graphics
 		// Once the flight fence signals, discard targets unused on the last visit to this slot.
 		void ReleaseUnusedInputs()
 		{
-			auto& cache = inputCache[slot];
-			for (auto* images : {&cache.color, &cache.depth})
+			Graphics::InputCache& cache = inputCache[slot];
+			for (std::array<Graphics::Snapshot, 2>* images : {&cache.color, &cache.depth})
 			{
-				for (auto& snapshot : *images)
+				for (Graphics::Snapshot& snapshot : *images)
 				{
-					if (!snapshot.used) Destroy(std::exchange(snapshot.image, 0));
+					if (!snapshot.used)
+						Destroy(std::exchange(snapshot.image, 0));
 					snapshot.used = false;
 				}
 			}
@@ -2977,20 +3162,22 @@ namespace Graphics
 				if (!std::exchange(pass.used[slot], false))
 				{
 					Destroy(std::exchange(pass.targets[slot], 0));
-					if (&pass == &shadowPass) shadowRevision[slot] = 0;
+					if (&pass == &shadowPass)
+						shadowRevision[slot] = 0;
 				}
 				if (!std::exchange(pass.switched[slot], false))
 					Destroy(std::exchange(pass.alternate[slot], 0));
 			};
 			// Reflection images and temporal history have separate component owners.
-			for (TargetPass* pass : {&layerPass, &cleanPass, &shadowPass, &effectPass, &nextEffectPass,
-				&finalPass, &pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
+			for (TargetPass* pass : {&layerPass, &cleanPass, &shadowPass, &effectPass, &nextEffectPass, &finalPass, &pickPass, &inkPass,
+					 &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
 				release(*pass);
 #if LIGHTSTEAM_HAS_POLYX
 			release(probePass);
 			release(eyePass);
 #endif
-			for (auto& level : bloomPasses) release(level);
+			for (Graphics::TargetPass& level : bloomPasses)
+				release(level);
 		}
 		Handle layerInk = 0;
 		bool writeCoverage = false;
@@ -2998,8 +3185,9 @@ namespace Graphics
 
 	Handle CreateTarget(int width, int height, bool nearest, bool clamp)
 	{
-		auto image = std::make_unique<Texture>(width, height, nearest, true);
-		if (clamp) image->sampler = nearest ? nearestClamp : linearClamp;
+		std::unique_ptr<Graphics::Texture> image = std::make_unique<Texture>(width, height, nearest, true);
+		if (clamp)
+			image->sampler = nearest ? nearestClamp : linearClamp;
 		// The initial clear also covers every subsequent frame of an empty camera.
 		image->blank = true;
 		Upload([&](VkCommandBuffer cmd)
@@ -3016,18 +3204,20 @@ namespace Graphics
 	Handle CreateGeneratedTarget(int width, int height, bool nearest, bool clamp)
 	{
 		RequireOwner();
-		auto texture = std::make_unique<Texture>(width, height, nearest, false, false, false, false, true);
-		if (clamp) texture->sampler = nearest ? nearestClamp : linearClamp;
+		std::unique_ptr<Graphics::Texture> texture = std::make_unique<Texture>(width, height, nearest, false, false, false, false, true);
+		if (clamp)
+			texture->sampler = nearest ? nearestClamp : linearClamp;
 		return Store(std::move(texture));
 	}
 
 	bool GenerateTexture(Handle program, Handle target, float time, float parameter)
 	{
 		RequireOwner();
-		auto* pipeline = Find<StoragePipeline>(program);
-		auto* texture = Find<Texture>(target);
-		if (!Recording() || !pipeline || !pipeline->pipeline || !texture || !texture->generated) return false;
-		const auto& size = texture->extent;
+		Graphics::StoragePipeline* pipeline = Find<StoragePipeline>(program);
+		Graphics::Texture* texture = Find<Texture>(target);
+		if (!Recording() || !pipeline || !pipeline->pipeline || !texture || !texture->generated)
+			return false;
+		const VkExtent2D& size = texture->extent;
 		uint32_t x = (size.width + 7) / 8, y = (size.height + 7) / 8;
 		if (x > properties.limits.maxComputeWorkGroupCount[0] || y > properties.limits.maxComputeWorkGroupCount[1])
 			return false;
@@ -3043,13 +3233,14 @@ namespace Graphics
 			alloc.descriptorPool = pool;
 			alloc.descriptorSetCount = 1;
 			alloc.pSetLayouts = &pipeline->set;
-			auto status = vkAllocateDescriptorSets(device, &alloc, &texture->generatorSet);
-			if (status != VK_SUCCESS) vkDestroyDescriptorPool(device, pool, nullptr);
+			VkResult status = vkAllocateDescriptorSets(device, &alloc, &texture->generatorSet);
+			if (status != VK_SUCCESS)
+				vkDestroyDescriptorPool(device, pool, nullptr);
 			Check(status, "Generate texture descriptor");
 			texture->generatorPool = pool;
 			VkDescriptorImageInfo image{nullptr, texture->color.view, VK_IMAGE_LAYOUT_GENERAL};
-			VkWriteDescriptorSet update{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, texture->generatorSet,
-				0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &image, nullptr, nullptr};
+			VkWriteDescriptorSet update{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, texture->generatorSet, 0, 0, 1,
+				VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &image, nullptr, nullptr};
 			vkUpdateDescriptorSets(device, 1, &update, 0, nullptr);
 		}
 		Upload([&](VkCommandBuffer cmd)
@@ -3062,8 +3253,7 @@ namespace Graphics
 			static_assert(sizeof(Constants) == 16);
 			texture->color.Transition(cmd, VK_IMAGE_LAYOUT_GENERAL);
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->pipeline);
-			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->layout,
-				0, 1, &texture->generatorSet, 0, nullptr);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->layout, 0, 1, &texture->generatorSet, 0, nullptr);
 			vkCmdPushConstants(cmd, pipeline->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
 			vkCmdDispatch(cmd, x, y, 1);
 			texture->color.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -3074,11 +3264,15 @@ namespace Graphics
 	static void OpenTarget(Handle h, bool empty, bool resume)
 	{
 		RequireOwner();
-		if (!Recording()) return;
-		auto target = Find<Texture>(h);
-		if (!target || (!target->depth.view && !target->colorOnly) || activeTarget) throw std::runtime_error("Invalid render target");
-		if (empty && target->blank) return;
-		if (!resume) target->blank = true;
+		if (!Recording())
+			return;
+		Graphics::Texture* target = Find<Texture>(h);
+		if (!target || (!target->depth.view && !target->colorOnly) || activeTarget)
+			throw std::runtime_error("Invalid render target");
+		if (empty && target->blank)
+			return;
+		if (!resume)
+			target->blank = true;
 		activeTarget = target;
 		activeHandle = h;
 		activeArea = {{0, 0}, target->extent};
@@ -3089,11 +3283,13 @@ namespace Graphics
 		if (trace::enabled)
 		{
 			++trace::counts.targets;
-			fprintf(stderr, "RENDER1 target session=%llu attempt=%llu slot=%u handle=%u extent=%ux%u\n",
-				trace::session, trace::attempt, slot, h, target->extent.width, target->extent.height);
+			fprintf(stderr, "RENDER1 target session=%llu attempt=%llu slot=%u handle=%u extent=%ux%u\n", trace::session, trace::attempt, slot,
+				h, target->extent.width, target->extent.height);
 		}
-		if (!target->depthOnly) target->color.Transition(commands, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-		if (!target->colorOnly) target->depth.Transition(commands, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+		if (!target->depthOnly)
+			target->color.Transition(commands, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		if (!target->colorOnly)
+			target->depth.Transition(commands, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 		VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
 		color.imageView = target->hdr ? target->color.view : target->color.shaded;
 		color.imageLayout = target->color.layout;
@@ -3103,13 +3299,14 @@ namespace Graphics
 		color.clearValue.color = {{0.2140411f, 0.2140411f, 0.2140411f, 1.0f}};
 		// A zero-length decoded normal asks ray lighting to reconstruct the
 		// geometric normal from depth for this receiver alone.
-		if (h == occlusionPass.targets[slot]) color.clearValue.color = {{.5f, .5f, .5f, 0.f}};
-		auto depth = color;
+		if (h == occlusionPass.targets[slot])
+			color.clearValue.color = {{.5f, .5f, .5f, 0.f}};
+		VkRenderingAttachmentInfo depth = color;
 		depth.imageView = target->depth.view;
 		depth.imageLayout = target->depth.layout;
 		depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		depth.clearValue.depthStencil = {1, 0};
-		if (auto* ms = target->multisample.get())
+		if (Graphics::MultisampleAttachments* ms = target->multisample.get())
 		{
 			// Retain the multisampled surfaces too. A nested shadow pass resumes this layer with LOAD.
 			ms->color.Transition(commands, color.imageLayout);
@@ -3154,7 +3351,8 @@ namespace Graphics
 	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth)
 	{
 		RequireOwner();
-		if (!Recording() || !activeTarget) return;
+		if (!Recording() || !activeTarget)
+			return;
 		// Camera output is sampled bottom-up, screen coordinates are top-down.
 		int bottom = int(activeTarget->extent.height) - y - height;
 		VkRect2D area{{x, bottom}, {uint32_t(width), uint32_t(height)}};
@@ -3166,69 +3364,86 @@ namespace Graphics
 		uint32_t count = 0;
 		if (clearColor && !activeTarget->depthOnly)
 		{
-			auto& color = attachments[count++];
+			VkClearAttachment& color = attachments[count++];
 			color.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 			std::copy_n(clearColor, 4, color.clearValue.color.float32);
 			activeTarget->blank = false;
 		}
 		if (clearDepth && !activeTarget->colorOnly)
 		{
-			auto& depth = attachments[count++];
+			VkClearAttachment& depth = attachments[count++];
 			depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
 			depth.clearValue.depthStencil = {1, 0};
 		}
 		VkClearRect rect{area, 0, 1};
-		if (count) vkCmdClearAttachments(commands, count, attachments, 1, &rect);
+		if (count)
+			vkCmdClearAttachments(commands, count, attachments, 1, &rect);
 	}
 
 	static void TraceAttachments(const char* operation, Handle id, const Texture& target)
 	{
-		if (!trace::enabled) return;
+		if (!trace::enabled)
+			return;
 		VkDeviceSize bytes = 0;
 		auto count = [&](const Image& image)
 		{
-			if (!image.allocation) return;
+			if (!image.allocation)
+				return;
 			VmaAllocationInfo info{};
 			vmaGetAllocationInfo(allocator, image.allocation, &info);
 			bytes += info.size;
 		};
 		count(target.color);
 		count(target.depth);
-		if (auto* ms = target.multisample.get())
+		if (Graphics::MultisampleAttachments* ms = target.multisample.get())
 		{
 			count(ms->color);
 			count(ms->depth);
 		}
 		// The same allocation can resume in several passes. Report its identity
 		// so a profiler can count each target once rather than summing its uses.
-		fprintf(stderr, "RENDER1 attachments session=%llu attempt=%llu op=%s target=%u bytes=%llu\n",
-			trace::session, trace::attempt, operation, id, static_cast<unsigned long long>(bytes));
+		fprintf(stderr, "RENDER1 attachments session=%llu attempt=%llu op=%s target=%u bytes=%llu\n", trace::session, trace::attempt, operation,
+			id, static_cast<unsigned long long>(bytes));
 	}
 
 	void EndTarget()
 	{
 		RequireOwner();
-		if (!Recording() || !activeTarget) return;
+		if (!Recording() || !activeTarget)
+			return;
 		vkCmdEndRendering(commands);
 		if (!activeTarget->depthOnly)
 			activeTarget->color.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const char* operation = "camera";
-		if (activeHandle == shadowPass.targets[slot]) operation = "shadow";
-		else if (activeHandle == inkPass.targets[slot]) operation = "ink";
-		else if (activeHandle == motionPass.targets[slot]) operation = "motion";
-		else if (activeHandle == occlusionPass.targets[slot]) operation = "occlusionDepth";
-		else if (activeHandle == ambientPass.targets[slot]) operation = "ambientOcclusion";
-		else if (activeHandle == depthRangePass.targets[slot] || activeHandle == coarseDepthPass.targets[slot]) operation = "depthRange";
-		else if (activeHandle == reflectionPass.targets[slot]) operation = "reflection";
-		else if (activeTarget->colorOnly) operation = "bloom";
-		else if (activeHandle == pickPass.targets[slot]) operation = "picking";
+		if (activeHandle == shadowPass.targets[slot])
+			operation = "shadow";
+		else if (activeHandle == inkPass.targets[slot])
+			operation = "ink";
+		else if (activeHandle == motionPass.targets[slot])
+			operation = "motion";
+		else if (activeHandle == occlusionPass.targets[slot])
+			operation = "occlusionDepth";
+		else if (activeHandle == ambientPass.targets[slot])
+			operation = "ambientOcclusion";
+		else if (activeHandle == depthRangePass.targets[slot] || activeHandle == coarseDepthPass.targets[slot])
+			operation = "depthRange";
+		else if (activeHandle == reflectionPass.targets[slot])
+			operation = "reflection";
+		else if (activeTarget->colorOnly)
+			operation = "bloom";
+		else if (activeHandle == pickPass.targets[slot])
+			operation = "picking";
 #if LIGHTSTEAM_HAS_POLYX
-		else if (activeHandle == eyePass.targets[slot]) operation = "eyeCapture";
-		else if (activeHandle == probePass.targets[slot]) operation = "probe";
+		else if (activeHandle == eyePass.targets[slot])
+			operation = "eyeCapture";
+		else if (activeHandle == probePass.targets[slot])
+			operation = "probe";
 #endif
-		else if (activeHandle == layerPass.targets[slot] || activeHandle == cleanPass.targets[slot]) operation = "layer";
+		else if (activeHandle == layerPass.targets[slot] || activeHandle == cleanPass.targets[slot])
+			operation = "layer";
 		else if (activeHandle == effectPass.targets[slot] || activeHandle == nextEffectPass.targets[slot] ||
-			activeHandle == finalPass.targets[slot]) operation = "effect";
+			activeHandle == finalPass.targets[slot])
+			operation = "effect";
 		TraceAttachments(operation, activeHandle, *activeTarget);
 		flights[slot].graphicsTimes.Mark(commands, operation, activeHandle);
 		activeTarget = nullptr;
@@ -3236,29 +3451,30 @@ namespace Graphics
 
 	static Handle PrepareTarget(TargetPass& pass, int width, int height, bool shadow, int requested, bool colorOnly)
 	{
-		auto& handle = pass.targets[slot];
-		auto& alternate = pass.alternate[slot];
+		unsigned int& handle = pass.targets[slot];
+		unsigned int& alternate = pass.alternate[slot];
 		auto matches = [&](Handle candidate)
 		{
-			const auto* image = Find<Texture>(candidate);
-			return image && (&pass != &occlusionPass || image->depthOnly == shadow) &&
-				image->extent.width == width && image->extent.height == height &&
-				image->requestedSamples == requested;
+			const Graphics::Texture* image = Find<Texture>(candidate);
+			return image && (&pass != &occlusionPass || image->depthOnly == shadow) && image->extent.width == width &&
+				image->extent.height == height && image->requestedSamples == requested;
 		};
 		pass.used[slot] = true;
 		if (!matches(handle))
 		{
 			pass.switched[slot] = true;
-			if (matches(alternate)) std::swap(handle, alternate);
+			if (matches(alternate))
+				std::swap(handle, alternate);
 		}
 		if (!matches(handle))
 		{
 			VkImageFormatProperties supported{};
 			const VkExtent2D extent{uint32_t(width), uint32_t(height)};
 			const bool hdr = !shadow && Fits(extent, imageLimits->hdr);
-			const bool readable = shadow || (!colorOnly && ImageSupport(gpu, depthFormat,
-				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) &&
-				Fits({uint32_t(width), uint32_t(height)}, supported));
+			const bool readable = shadow ||
+				(!colorOnly &&
+					ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) &&
+					Fits({uint32_t(width), uint32_t(height)}, supported));
 			std::unique_ptr<Texture> next;
 			if (colorOnly)
 			{
@@ -3266,8 +3482,8 @@ namespace Graphics
 				next->extent = extent;
 				next->hdr = hdr;
 				next->colorOnly = true;
-				next->color.Create(extent, hdr ? hdrFormat : colorFormat,
-					VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, !hdr);
+				next->color.Create(
+					extent, hdr ? hdrFormat : colorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, !hdr);
 			}
 			else if (&pass == &pickPass)
 				next = std::make_unique<Texture>(width, height, true, true);
@@ -3278,10 +3494,10 @@ namespace Graphics
 				next->canReadDepth = true;
 				// Shadows only need depth, even when nested in a multisampled layer.
 				next->depthOnly = true;
-				next->depth.Create(next->extent, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-					VK_IMAGE_USAGE_SAMPLED_BIT);
+				next->depth.Create(next->extent, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
 			}
-			else next = std::make_unique<Texture>(width, height, true, true, false, hdr, readable);
+			else
+				next = std::make_unique<Texture>(width, height, true, true, false, hdr, readable);
 			// Available memory excludes earlier flights. Budget only the missing
 			// attachments and keep the same effective sample count across frames.
 			size_t unallocated = framesInFlight;
@@ -3290,9 +3506,11 @@ namespace Graphics
 			{
 				for (size_t i = 0; i < framesInFlight; ++i)
 				{
-					if (i == slot) continue;
-					auto peer = matches(pass.targets[i]) ? pass.targets[i] : pass.alternate[i];
-					if (!matches(peer)) continue;
+					if (i == slot)
+						continue;
+					unsigned int peer = matches(pass.targets[i]) ? pass.targets[i] : pass.alternate[i];
+					if (!matches(peer))
+						continue;
 					--unallocated;
 					limit = std::min(limit, int(Find<Texture>(peer)->samples));
 				}
@@ -3303,22 +3521,24 @@ namespace Graphics
 				// Replace larger peers on their next safe reuse after a budget drop.
 				for (size_t i = 0; i < framesInFlight; ++i)
 				{
-					for (auto peer : {pass.targets[i], pass.alternate[i]})
+					for (unsigned int peer : {pass.targets[i], pass.alternate[i]})
 					{
-						if (matches(peer)) Find<Texture>(peer)->requestedSamples = 0;
+						if (matches(peer))
+							Find<Texture>(peer)->requestedSamples = 0;
 					}
 				}
 			}
 			next->sampler = nearestClamp;
-			const auto replacement = Store(std::move(next));
+			const Handle replacement = Store(std::move(next));
 			// A second extent prevents allocation churn when a portrait and the main view
 			// alternate every frame. Avoid retaining oversized targets after downsizing.
 			Destroy(alternate);
 			alternate = 0;
-			auto* old = Find<Texture>(handle);
+			Graphics::Texture* old = Find<Texture>(handle);
 			if (old && uint64_t(old->extent.width) * old->extent.height <= 4096 * 1024)
 				alternate = handle;
-			else Destroy(handle);
+			else
+				Destroy(handle);
 			handle = replacement;
 		}
 		return handle;
@@ -3331,24 +3551,26 @@ namespace Graphics
 		RequireOwner();
 		if (!Recording() || (!activeTarget && &pass != &pickPass) || pass.parent)
 			throw std::logic_error("Invalid private camera pass");
-		const auto handle = PrepareTarget(pass, width, height, shadow, requested, &pass == &ambientPass || &pass == &depthRangePass || &pass == &coarseDepthPass);
+		const Handle handle = PrepareTarget(
+			pass, width, height, shadow, requested, &pass == &ambientPass || &pass == &depthRangePass || &pass == &coarseDepthPass);
 		pass.parent = activeTarget ? activeHandle : 0;
 		pass.area = activeArea;
 		EndTarget();
-		OpenTarget(handle, false, false);
+		OpenTarget(handle, false, &pass == &inkPass && handle == layerInk);
 	}
 
 	static void ResumeTarget(Handle target, const VkRect2D& rect)
 	{
 		EndTarget();
 		OpenTarget(target, false, true);
-		Viewport(rect.offset.x, int(activeTarget->extent.height - rect.extent.height) - rect.offset.y,
-			int(rect.extent.width), int(rect.extent.height), nullptr, false);
+		Viewport(rect.offset.x, int(activeTarget->extent.height - rect.extent.height) - rect.offset.y, int(rect.extent.width),
+			int(rect.extent.height), nullptr, false);
 	}
 
 	static void ClosePrivate(TargetPass& pass)
 	{
-		if (!pass.parent || pass.targets[slot] != activeHandle) throw std::logic_error("Unmatched private camera pass");
+		if (!pass.parent || pass.targets[slot] != activeHandle)
+			throw std::logic_error("Unmatched private camera pass");
 		ResumeTarget(std::exchange(pass.parent, 0), pass.area);
 	}
 
@@ -3364,8 +3586,7 @@ namespace Graphics
 
 	void BeginPick(int x, int y, int width, int height, int columns, int rows)
 	{
-		if (x < 0 || y < 0 || x >= width || y >= height || columns <= 0 || rows <= 0 ||
-			columns > width - x || rows > height - y ||
+		if (x < 0 || y < 0 || x >= width || y >= height || columns <= 0 || rows <= 0 || columns > width - x || rows > height - y ||
 			!Fits({uint32_t(width), uint32_t(height)}, imageLimits->framebuffer))
 			throw std::invalid_argument("Visual pick falls outside the camera raster");
 		BeginPrivate(pickPass, columns, rows, true);
@@ -3383,10 +3604,10 @@ namespace Graphics
 		RequireOwner();
 		if (!activeTarget || pickPass.targets[slot] != activeHandle)
 			throw std::logic_error("No active visual pick");
-		auto& image = activeTarget->color;
-		const auto extent = activeTarget->extent;
+		Image& image = activeTarget->color;
+		const VkExtent2D extent = activeTarget->extent;
 		EndTarget();
-		auto readback = std::make_unique<PixelReadback>();
+		std::unique_ptr<Graphics::PixelReadback> readback = std::make_unique<PixelReadback>();
 		readback->submitted = current.serial;
 		readback->count = size_t(extent.width) * extent.height;
 		readback->pixel.Create(readback->count * sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Read);
@@ -3395,21 +3616,23 @@ namespace Graphics
 		copy.imageExtent = {extent.width, extent.height, 1};
 		copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 		CopyToHost(commands, image.image, copy, readback->pixel);
-		if (pickPass.parent) ClosePrivate(pickPass);
+		if (pickPass.parent)
+			ClosePrivate(pickPass);
 		return Store(std::move(readback));
 	}
 
 	bool PickResult(Handle pending, std::span<const uint32_t>& pixels)
 	{
 		RequireOwner();
-		auto* readback = Find<PixelReadback>(pending);
+		Graphics::PixelReadback* readback = Find<PixelReadback>(pending);
 		if (!readback)
 		{
 			pixels = {};
 			return true;
 		}
-		if (completedSerial < readback->submitted) return false;
-		auto& buffer = readback->pixel;
+		if (completedSerial < readback->submitted)
+			return false;
+		Graphics::Buffer& buffer = readback->pixel;
 		Check(vmaInvalidateAllocation(allocator, buffer.memory, 0, readback->count * sizeof(uint32_t)), "vmaInvalidateAllocation(pick)");
 		pixels = {static_cast<const uint32_t*>(buffer.mapped), readback->count};
 		return true;
@@ -3441,13 +3664,15 @@ namespace Graphics
 	bool BeginShadow(int size, bool preserve)
 	{
 		VkImageFormatProperties supported{};
-		if (!Fits({uint32_t(size), uint32_t(size)}, imageLimits->framebuffer)) return false;
+		if (!Fits({uint32_t(size), uint32_t(size)}, imageLimits->framebuffer))
+			return false;
 		if (!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
-			!Fits({uint32_t(size), uint32_t(size)}, supported)) return false;
+			!Fits({uint32_t(size), uint32_t(size)}, supported))
+			return false;
 		if (preserve)
 		{
-			auto target = shadowPass.targets[slot];
-			auto* image = Find<Texture>(target);
+			unsigned int target = shadowPass.targets[slot];
+			Graphics::Texture* image = Find<Texture>(target);
 			if (!image || image->extent.width != size || image->extent.height != size)
 				throw std::logic_error("Stale shadow atlas");
 			shadowPass.used[slot] = true;
@@ -3456,15 +3681,17 @@ namespace Graphics
 			EndTarget();
 			OpenTarget(target, false, true);
 		}
-		else BeginPrivate(shadowPass, size, size, true);
+		else
+			BeginPrivate(shadowPass, size, size, true);
 		shadowRevision[slot] = ++nextRevision;
 		return true;
 	}
 
 	static void EndDepthPass(TargetPass& pass)
 	{
-		if (!pass.parent) return;
-		auto target = activeTarget;
+		if (!pass.parent)
+			return;
+		Graphics::Texture* target = activeTarget;
 		EndTarget();
 		target->depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		ClosePrivate(pass);
@@ -3481,7 +3708,8 @@ namespace Graphics
 		const VkExtent2D extent{uint32_t(width), uint32_t(height)};
 		if (!Fits(extent, imageLimits->framebuffer) ||
 			!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
-			!Fits(extent, supported)) return 0;
+			!Fits(extent, supported))
+			return 0;
 		BeginPrivate(occlusionPass, width, height, !captureSurface);
 		return activeHandle;
 	}
@@ -3491,11 +3719,11 @@ namespace Graphics
 		EndDepthPass(occlusionPass);
 	}
 
-	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
-		const ObjectData* object, const InstanceData* instances, VkDescriptorSet raySet);
+	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material, const ObjectData* object,
+		const InstanceData* instances, VkDescriptorSet raySet);
 
 #if LIGHTSTEAM_HAS_RAYS
-	#include "Pipelines/RayTracing/GraphicsRays.inl"
+#include "Pipelines/RayTracing/GraphicsRays.inl"
 #else
 	bool RayQueriesSupported()
 	{
@@ -3512,17 +3740,21 @@ namespace Graphics
 	Handle FilterOcclusion(Handle depth, const ViewData& view)
 	{
 		RequireOwner();
-		const auto* source = Find<Texture>(depth);
-		if (!source || (view.occlusion[0] <= 0 && view.detail[1] <= 0) || view.occlusion[2] > 8) return depth;
+		const Graphics::Texture* source = Find<Texture>(depth);
+		if (!source || (view.occlusion[0] <= 0 && view.detail[1] <= 0) || view.occlusion[2] > 8)
+			return depth;
 		// Lower sample counts use a quarter of the receivers. Keep full-resolution
 		// evaluation for high quality, tiny targets and devices without floating point layers.
-		if (source->extent.width < 2 || source->extent.height < 2) return depth;
+		if (source->extent.width < 2 || source->extent.height < 2)
+			return depth;
 		const VkExtent2D size{(source->extent.width + 1) / 2, (source->extent.height + 1) / 2};
-		if (!Fits(size, imageLimits->hdr)) return depth;
-		auto* shader = ShaderManager::Find(Shader::occlusion);
-		if (!shader) throw std::runtime_error("Missing built-in occlusion shader");
-		const auto program = shader->Handle();
-		const auto triangle = ScreenTriangle();
+		if (!Fits(size, imageLimits->hdr))
+			return depth;
+		Shader* shader = ShaderManager::Find(Shader::occlusion);
+		if (!shader)
+			throw std::runtime_error("Missing built-in occlusion shader");
+		const Graphics::Handle program = shader->Handle();
+		const Handle triangle = ScreenTriangle();
 		BeginPrivate(ambientPass, int(size.width), int(size.height), false);
 		try
 		{
@@ -3543,24 +3775,26 @@ namespace Graphics
 
 	Handle BuildDepthRange(Handle depth, const ViewData& view)
 	{
-		const auto* source = Find<Texture>(depth);
-		if (!source) return 0;
+		const Graphics::Texture* source = Find<Texture>(depth);
+		if (!source)
+			return 0;
 		// Stack the first four levels vertically. Each pass samples the previous
 		// target and preserves its finer levels, with no attachment feedback.
 		const uint32_t first = (source->extent.height + 3) / 4;
-		const VkExtent2D size{(source->extent.width + 3) / 4, first + (first + 3) / 4 +
-			(first + 15) / 16 + (first + 63) / 64};
-		if (!Fits(size, imageLimits->hdr)) return 0;
-		auto* shader = ShaderManager::Find(Shader::depthRange);
-		if (!shader) return 0;
-		const auto program = shader->Handle();
-		const auto triangle = ScreenTriangle();
+		const VkExtent2D size{(source->extent.width + 3) / 4, first + (first + 3) / 4 + (first + 15) / 16 + (first + 63) / 64};
+		if (!Fits(size, imageLimits->hdr))
+			return 0;
+		Shader* shader = ShaderManager::Find(Shader::depthRange);
+		if (!shader)
+			return 0;
+		const Graphics::Handle program = shader->Handle();
+		const Handle triangle = ScreenTriangle();
 		Handle previous = 0;
-		auto reduction = view;
+		Graphics::ViewData reduction = view;
 		uint32_t start = 0;
 		for (uint32_t level = 0; level < 4; ++level)
 		{
-			auto& pass = level % 2 ? coarseDepthPass : depthRangePass;
+			Graphics::TargetPass& pass = level % 2 ? coarseDepthPass : depthRangePass;
 			BeginPrivate(pass, int((source->extent.width + 3) / 4), int(size.height), false);
 			try
 			{
@@ -3589,27 +3823,28 @@ namespace Graphics
 
 	static Handle PrepareSnapshot(std::array<Snapshot, 2>& images, VkExtent2D size, VkFormat format)
 	{
-		for (auto& entry : images)
+		for (Graphics::Snapshot& entry : images)
 		{
-			auto* old = Find<Texture>(entry.image);
-			if (old && old->extent.width == size.width && old->extent.height == size.height &&
-				old->hdr == (format == hdrFormat))
+			Graphics::Texture* old = Find<Texture>(entry.image);
+			if (old && old->extent.width == size.width && old->extent.height == size.height && old->hdr == (format == hdrFormat))
 			{
 				entry.used = true;
 				std::swap(images.front(), entry);
 				return images.front().image;
 			}
 		}
-		constexpr auto usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+		constexpr int usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 		VkImageFormatProperties supported{};
-		if (!ImageSupport(gpu, format, usage, supported) || !Fits(size, supported)) return 0;
-		auto image = std::make_unique<Texture>();
+		if (!ImageSupport(gpu, format, usage, supported) || !Fits(size, supported))
+			return 0;
+		std::unique_ptr<Graphics::Texture> image = std::make_unique<Texture>();
 		image->extent = size;
 		image->hdr = format == hdrFormat;
-		auto& part = format == depthFormat ? image->depth : image->color;
+		Image& part = format == depthFormat ? image->depth : image->color;
 		part.Create(size, format, usage);
-		auto next = Store(std::move(image));
-		if (images.front().used || !images.back().used) std::swap(images.front(), images.back());
+		unsigned int next = Store(std::move(image));
+		if (images.front().used || !images.back().used)
+			std::swap(images.front(), images.back());
 		Destroy(images.front().image);
 		images.front() = {next, true};
 		return next;
@@ -3619,10 +3854,11 @@ namespace Graphics
 	{
 		RequireOwner();
 		SceneInputs result;
-		auto* source = activeTarget;
-		if (!Recording() || !source || !viewBound || source->depthOnly) return result;
-		auto& cache = inputCache[slot];
-		const auto area = activeArea;
+		Graphics::Texture* source = activeTarget;
+		if (!Recording() || !source || !viewBound || source->depthOnly)
+			return result;
+		Graphics::InputCache& cache = inputCache[slot];
+		const VkRect2D area = activeArea;
 		if (color && source->copyColor)
 		{
 			result.color = PrepareSnapshot(cache.color, area.extent, source->hdr ? hdrFormat : shadedFormat);
@@ -3631,7 +3867,8 @@ namespace Graphics
 		{
 			result.depth = PrepareSnapshot(cache.depth, area.extent, depthFormat);
 		}
-		if (!result.color && !result.depth) return result;
+		if (!result.color && !result.depth)
+			return result;
 
 		// Ending dynamic rendering resolves MSAA. Copy only this camera's viewport and
 		// resume with LOAD, leaving the multisample attachments intact for transparency.
@@ -3648,29 +3885,36 @@ namespace Graphics
 			vkCmdCopyImage(commands, from.image, from.layout, to.image, to.layout, 1, &region);
 			to.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		};
-		if (result.color) copy(source->color, Find<Texture>(result.color)->color);
-		if (result.depth) copy(source->depth, Find<Texture>(result.depth)->depth);
-		if (result.color) TraceAttachments("opaqueColor", result.color, *Find<Texture>(result.color));
-		if (result.depth) TraceAttachments("opaqueDepth", result.depth, *Find<Texture>(result.depth));
+		if (result.color)
+			copy(source->color, Find<Texture>(result.color)->color);
+		if (result.depth)
+			copy(source->depth, Find<Texture>(result.depth)->depth);
+		if (result.color)
+			TraceAttachments("opaqueColor", result.color, *Find<Texture>(result.color));
+		if (result.depth)
+			TraceAttachments("opaqueDepth", result.depth, *Find<Texture>(result.depth));
 		flights[slot].graphicsTimes.Mark(commands, "opaqueCopy", parent);
 		OpenTarget(parent, false, true);
-		Viewport(area.offset.x, int(source->extent.height - area.extent.height) - area.offset.y,
-			int(area.extent.width), int(area.extent.height), nullptr, false);
+		Viewport(area.offset.x, int(source->extent.height - area.extent.height) - area.offset.y, int(area.extent.width),
+			int(area.extent.height), nullptr, false);
 		return result;
 	}
 
 #if LIGHTSTEAM_HAS_POLYX
-	#include "Pipelines/Polyx/GraphicsProbe.inl"
+#include "Pipelines/Polyx/GraphicsProbe.inl"
 #endif
 
 	Handle BeginMotion(int outputWidth, int outputHeight)
 	{
-		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth) return 0;
+		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth)
+			return 0;
 		const VkExtent2D extent{uint32_t(outputWidth), uint32_t(outputHeight)};
 		VkImageFormatProperties depth{};
-		if (!Fits(extent, imageLimits->hdr) || !ImageSupport(gpu, depthFormat,
-			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, depth) || !Fits(extent, depth)) return 0;
-		const auto size = activeTarget->extent;
+		if (!Fits(extent, imageLimits->hdr) ||
+			!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, depth) ||
+			!Fits(extent, depth))
+			return 0;
+		const VkExtent2D size = activeTarget->extent;
 		BeginPrivate(motionPass, int(size.width), int(size.height), false);
 		const float invalid[4]{};
 		Viewport(0, 0, int(size.width), int(size.height), invalid, true);
@@ -3679,23 +3923,25 @@ namespace Graphics
 
 	static void SavePoses(std::span<MotionStream*> streams)
 	{
-		if (streams.empty()) return;
+		if (streams.empty())
+			return;
 		// The stream for an earlier flight can be mapped or reused before this view finishes.
 		// Preserve the final deformed vertices on the GPU, after this frame consumed the old poses.
 		VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 		ready.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
 		ready.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-		vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-			0, 1, &ready, 0, nullptr, 0, nullptr);
-		for (auto* stream : streams)
+		vkCmdPipelineBarrier(
+			commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &ready, 0, nullptr, 0, nullptr);
+		for (Graphics::MotionStream* stream : streams)
 		{
-			auto* mesh = Find<Mesh>(stream->current);
-			if (!mesh || !mesh->vertices || mesh->streamSlot == framesInFlight) continue;
+			Graphics::Mesh* mesh = Find<Mesh>(stream->current);
+			if (!mesh || !mesh->vertices || mesh->streamSlot == framesInFlight)
+				continue;
 			const VkDeviceSize bytes = VkDeviceSize(mesh->vertices) * sizeof(VertexData);
-			auto* history = Find<Mesh>(stream->previous);
+			Graphics::Mesh* history = Find<Mesh>(stream->previous);
 			if (!history || history->capacity < bytes)
 			{
-				auto next = std::make_unique<Mesh>();
+				std::unique_ptr<Graphics::Mesh> next = std::make_unique<Mesh>();
 				next->capacity = bytes;
 				next->data.Create(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
 				Destroy(stream->previous);
@@ -3708,14 +3954,15 @@ namespace Graphics
 		}
 		ready.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 		ready.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-		vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-			0, 1, &ready, 0, nullptr, 0, nullptr);
+		vkCmdPipelineBarrier(
+			commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &ready, 0, nullptr, 0, nullptr);
 	}
 
 	void EndMotion(std::span<MotionStream*> streams)
 	{
-		if (!motionPass.parent) return;
-		auto* target = activeTarget;
+		if (!motionPass.parent)
+			return;
+		Graphics::Texture* target = activeTarget;
 		EndTarget();
 		target->depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		try
@@ -3732,9 +3979,12 @@ namespace Graphics
 
 	bool BeginInk()
 	{
-		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth) return false;
-		const auto extent = activeTarget->extent;
+		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth)
+			return false;
+		const VkExtent2D extent = activeTarget->extent;
 		BeginPrivate(inkPass, int(extent.width), int(extent.height), false);
+		if (layerInk)
+			return true;
 		const float empty[] = {0, 0, 0, 0};
 		Viewport(0, 0, int(extent.width), int(extent.height), empty, true);
 		return true;
@@ -3771,23 +4021,27 @@ namespace Graphics
 
 	void AbortLayer()
 	{
-		if (layerPass.parent) ClosePrivate(layerPass);
-		if (cleanPass.parent) ClosePrivate(cleanPass);
+		if (layerPass.parent)
+			ClosePrivate(layerPass);
+		if (cleanPass.parent)
+			ClosePrivate(cleanPass);
 	}
 
 	static Handle MeterExposure(Texture& source, ExposureHistory& history, float preExposure)
 	{
-		constexpr auto format = VK_FORMAT_R32_SFLOAT;
-		constexpr auto usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+		constexpr VkFormat format = VK_FORMAT_R32_SFLOAT;
+		constexpr int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 		bool previous = history.active;
 		history.active = false;
-		if (!computeQueue || !source.hdr) return 0;
-		auto* meter = Find<Texture>(history.texture);
+		if (!computeQueue || !source.hdr)
+			return 0;
+		Graphics::Texture* meter = Find<Texture>(history.texture);
 		if (!meter)
 		{
 			VkImageFormatProperties support{};
-			if (!ImageSupport(gpu, format, usage, support)) return 0;
-			auto texture = std::make_unique<Texture>();
+			if (!ImageSupport(gpu, format, usage, support))
+				return 0;
+			std::unique_ptr<Graphics::Texture> texture = std::make_unique<Texture>();
 			texture->extent = {1, 1};
 			texture->color.Create(texture->extent, format, usage);
 			texture->sampler = nearestClamp;
@@ -3797,12 +4051,12 @@ namespace Graphics
 		}
 		if (!meteringPipeline)
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			pipeline->Create(autoExposureSpirv, sizeof(autoExposureSpirv), "Meter", VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, true);
 			meteringPipeline = std::move(pipeline);
 		}
-		auto& pipeline = *meteringPipeline;
-		auto set = Write(nullptr, 0).batch->Allocate(pipeline.set);
+		Graphics::StoragePipeline& pipeline = *meteringPipeline;
+		VkDescriptorSet set = Write(nullptr, 0).batch->Allocate(pipeline.set);
 		VkDescriptorImageInfo image{nullptr, meter->color.view, VK_IMAGE_LAYOUT_GENERAL};
 		VkDescriptorImageInfo scene{nullptr, source.color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 		VkWriteDescriptorSet writes[] = {
@@ -3832,9 +4086,10 @@ namespace Graphics
 
 	static Handle Bloom(Handle source, VkExtent2D size, float threshold)
 	{
-		auto* shader = ShaderManager::Find(Shader::bloom);
-		if (!shader) throw std::runtime_error("Missing built-in bloom shader");
-		const auto program = shader->Handle();
+		Shader* shader = ShaderManager::Find(Shader::bloom);
+		if (!shader)
+			throw std::runtime_error("Missing built-in bloom shader");
+		const Graphics::Handle program = shader->Handle();
 		// Allocate before suspending the destination. Only the half-size image
 		// and smaller levels are needed, since the upsampling blend runs in place.
 		size_t levels = 0;
@@ -3850,31 +4105,34 @@ namespace Graphics
 		textures[0].filteredClamp = true;
 		auto filter = [&](size_t level, bool upsample)
 		{
-			const auto target = bloomPasses[level].targets[slot];
-			const auto extent = Find<Texture>(source)->extent;
+			const unsigned int target = bloomPasses[level].targets[slot];
+			const VkExtent2D extent = Find<Texture>(source)->extent;
 			float params[4] = {1.f / extent.width, 1.f / extent.height, threshold, .65f};
 			memcpy(bytes.data(), params, sizeof(params));
 			textures[0].texture = source;
-			const auto material = BindMaterial(program, bytes, textures);
+			const Graphics::MaterialBinding material = BindMaterial(program, bytes, textures);
 			OpenTarget(target, false, upsample);
 			DrawOptions options;
 			options.depthTest = false;
 			options.state.cull = CullMode::Off;
 			// A convex blend keeps brightness stable across different pyramid depths.
-			if (upsample) options.state.blend = BlendMode::Alpha;
+			if (upsample)
+				options.state.blend = BlendMode::Alpha;
 			Draw(fullscreenTriangle, program, options, material);
 			EndTarget();
 			source = target;
 			threshold = -1;
 		};
 
-		const auto parent = activeHandle;
-		const auto area = activeArea;
+		const Handle parent = activeHandle;
+		const VkRect2D area = activeArea;
 		EndTarget();
 		try
 		{
-			for (size_t i = 0; i < levels; ++i) filter(i, false);
-			for (size_t i = levels - 1; i > 0; --i) filter(i - 1, true);
+			for (size_t i = 0; i < levels; ++i)
+				filter(i, false);
+			for (size_t i = levels - 1; i > 0; --i)
+				filter(i - 1, true);
 		}
 		catch (...)
 		{
@@ -3888,28 +4146,34 @@ namespace Graphics
 	static Handle TemporalResolve(CameraFinish& finish, Handle color, Handle depth, VkExtent2D raster, int width, int height)
 	{
 		GpuTimer timer("temporal");
-		auto* shader = ShaderManager::Find(Shader::temporal);
-		if (!shader) throw std::runtime_error("Missing temporal reconstruction shader");
-		auto* last = Find<Texture>(finish.previous);
+		Shader* shader = ShaderManager::Find(Shader::temporal);
+		if (!shader)
+			throw std::runtime_error("Missing temporal reconstruction shader");
+		Graphics::Texture* last = Find<Texture>(finish.previous);
 		bool valid = finish.historyValid && last && last->extent.width == width && last->extent.height == height;
-		const float params[] = {float(raster.width), float(raster.height), finish.jitterX, finish.jitterY,
-			float(width), float(height), float(valid), float(finish.orthographic),
-			finish.preExposure / finish.previousScale, finish.preExposure, 0, 0};
+		const float params[] = {float(raster.width), float(raster.height), finish.jitterX, finish.jitterY, float(width), float(height),
+			float(valid), float(finish.orthographic), finish.preExposure / finish.previousScale, finish.preExposure, 0, 0};
 		std::vector<uint8_t> bytes(sizeof params + sizeof finish.skyReprojection);
 		memcpy(bytes.data(), params, sizeof params);
 		memcpy(bytes.data() + sizeof params, finish.skyReprojection, sizeof finish.skyReprojection);
 		std::vector<TextureBinding> textures;
-		for (const auto& field : shader->Program().textures)
+		for (const Graphics::TextureField& field : shader->Program().textures)
 		{
-			if (field.name == "previousImage") textures.push_back({valid ? finish.previous : color, false, false, {}, true});
-			else if (field.name == "previousDepth") textures.push_back({valid ? finish.previous : depth, true, true});
-			else if (field.name == "sceneDepth") textures.push_back({depth, true, true});
-			else if (field.name == "vectorDepth") textures.push_back({finish.vectors, true, true});
-			else if (field.name == "vectors") textures.push_back({finish.vectors, true});
-			else textures.push_back({color, false, false, {}, true});
+			if (field.name == "previousImage")
+				textures.push_back({valid ? finish.previous : color, false, false, {}, true});
+			else if (field.name == "previousDepth")
+				textures.push_back({valid ? finish.previous : depth, true, true});
+			else if (field.name == "sceneDepth")
+				textures.push_back({depth, true, true});
+			else if (field.name == "vectorDepth")
+				textures.push_back({finish.vectors, true, true});
+			else if (field.name == "vectors")
+				textures.push_back({finish.vectors, true});
+			else
+				textures.push_back({color, false, false, {}, true});
 		}
-		const auto program = shader->Handle();
-		auto material = BindMaterial(program, bytes, textures);
+		const Graphics::Handle program = shader->Handle();
+		Graphics::MaterialBinding material = BindMaterial(program, bytes, textures);
 		TargetPass target;
 		target.targets[slot] = finish.output;
 		BeginPrivate(target, width, height, false);
@@ -3932,19 +4196,22 @@ namespace Graphics
 	}
 
 	// Alternates two color targets. All passes see the same depth. Returns the last picture.
-	static Handle DrawEffects(Handle color, Handle depth, VkExtent2D extent,
-		std::span<const std::shared_ptr<Material>> effects, const ViewData* view)
+	static Handle DrawEffects(
+		Handle color, Handle depth, VkExtent2D extent, std::span<const std::shared_ptr<Material>> effects, const ViewData* view)
 	{
 		for (const std::shared_ptr<Material>& effect : effects)
 		{
 			const MaterialDraw draw = effect->PrepareEffect(color, depth);
-			if (!draw.program) continue;
+			if (!draw.program)
+				continue;
 			TargetPass& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
 			BeginPrivate(pass, int(extent.width), int(extent.height), false);
 			try
 			{
-				if (view) SetView(*view);
-				else SetView({});
+				if (view)
+					SetView(*view);
+				else
+					SetView({});
 				DrawOptions options;
 				options.depthTest = false;
 				options.writeAlpha = true;
@@ -3962,22 +4229,23 @@ namespace Graphics
 		return color;
 	}
 
-	void EndLayer(int x, int y, int width, int height, const float* crop,
-		bool opaque, bool fxaa, const PostSettings& post, std::span<const std::shared_ptr<Material>> effects,
-		const ViewData* view, ExposureHistory* metering, CameraFinish* finish, const FinalEffects& finalEffects)
+	void EndLayer(int x, int y, int width, int height, const float* crop, bool opaque, bool fxaa, const PostSettings& post,
+		std::span<const std::shared_ptr<Material>> effects, const ViewData* view, ExposureHistory* metering, CameraFinish* finish,
+		const FinalEffects& finalEffects)
 	{
 		TargetPass& open = cleanPass.parent ? cleanPass : layerPass;
 		const Handle source = open.targets[slot];
-		auto& layer = *activeTarget;
-		auto extent = layer.extent;
+		Graphics::Texture& layer = *activeTarget;
+		VkExtent2D extent = layer.extent;
 		const bool depth = layer.canReadDepth;
 		EndTarget();
-		if (depth) layer.depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		if (depth)
+			layer.depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const float preExposure = finish ? finish->preExposure : 1;
-		const auto meter = metering ? MeterExposure(layer, *metering, preExposure) : 0;
+		const Handle meter = metering ? MeterExposure(layer, *metering, preExposure) : 0;
 		ClosePrivate(open);
-		auto color = source;
-		auto depthSource = source;
+		unsigned int color = source;
+		unsigned int depthSource = source;
 		// Store geometry history before screen-locked custom effects. Those effects
 		// read the resolved camera's matching color and depth at presentation size.
 		if (finish && finish->temporal && finish->vectors && depth)
@@ -3987,78 +4255,84 @@ namespace Graphics
 			extent = {uint32_t(width), uint32_t(height)};
 		}
 		color = DrawEffects(color, depth ? depthSource : 0, extent, effects, view);
-		const auto bloom = post.bloom > 0 ? Bloom(color, extent, post.bloomThreshold * preExposure) : 0;
+		const Handle bloom = post.bloom > 0 ? Bloom(color, extent, post.bloomThreshold * preExposure) : 0;
 		const float exposure = post.exposure - std::log2(preExposure);
 		CameraFinish fallback;
-		if (!finish) finish = &fallback;
+		if (!finish)
+			finish = &fallback;
 		finish->focusActive = depth && post.depthOfField > 0;
-		const auto* table = Find<Texture>(finish->lut.texture);
+		const Graphics::Texture* table = Find<Texture>(finish->lut.texture);
 		finish->lutActive = table && table->extent.height >= 2 && table->extent.height <= 128 &&
 			table->extent.width == table->extent.height * table->extent.height && post.lutStrength > 0;
-		const bool filtered = fxaa || post.smoothScale || finish->focusActive || finish->vectors ||
-			post.lensDistortion != 0 || post.chromaticAberration > 0;
-		auto* shader = ShaderManager::Find(Shader::resolve);
-		if (!shader) throw std::runtime_error("Missing built-in resolve shader");
-		const auto& ink = post.inkColor;
-		const auto tint = ShaderValues::ToLinear(float4(ink[0], ink[1], ink[2], 1));
+		const bool filtered =
+			fxaa || post.smoothScale || finish->focusActive || finish->vectors || post.lensDistortion != 0 || post.chromaticAberration > 0;
+		Shader* shader = ShaderManager::Find(Shader::resolve);
+		if (!shader)
+			throw std::runtime_error("Missing built-in resolve shader");
+		const std::array<float, 3>& ink = post.inkColor;
+		const float4 tint = ShaderValues::ToLinear(float4(ink[0], ink[1], ink[2], 1));
 		const bool displayFxaa = finish->displayFxaa && fxaa && (exposure != 0 || post.Enabled());
+		// The depth-only fallback cannot distinguish object layers.
+		const bool outline = depth && post.outlineMask != 0 && (post.outlineMask == -1 || layerInk);
 		const float whole[] = {0, 0, 1, 1};
 		const float* area = finish->reopen ? whole : crop;
-		float params[32 + 16 * 4 + 28] = {area[0], area[1], area[2], area[3], exposure, float(post.toneMap), float(post.colorLevels), float(fxaa && !displayFxaa),
-			1.f / extent.width, 1.f / extent.height, float(extent.width), float(extent.height),
-			post.bloom, post.bloomThreshold, post.saturation, post.contrast,
-			post.vignette, depth ? post.outline : 0.f, meter ? 1.f : 0.f,
-			layerInk ? (post.crease > 0 ? std::cos(post.crease * .01745329252f) : -1.f) : -2.f,
-			tint.x, tint.y, tint.z, float(post.outlineWidth), float(post.palette.size()), post.dither,
-			post.ditherOffset[0], post.ditherOffset[1],
-			post.temperature, post.tint, (!opaque || writeCoverage) ? 1.f : 0.f, post.smoothScale ? 1.f : 0.f};
+		float params[32 + 16 * 4 + 28] = {area[0], area[1], area[2], area[3], exposure, float(post.toneMap), float(post.colorLevels),
+			float(fxaa && !displayFxaa), 1.f / extent.width, 1.f / extent.height, float(extent.width), float(extent.height), post.bloom,
+			post.bloomThreshold, post.saturation, post.contrast, post.vignette, outline ? post.outline : 0.f, meter ? 1.f : 0.f,
+			layerInk ? (post.crease > 0 ? std::cos(post.crease * .01745329252f) : -1.f) : -2.f, tint.x, tint.y, tint.z,
+			float(post.outlineWidth), float(post.palette.size()), post.dither, post.ditherOffset[0], post.ditherOffset[1], post.temperature,
+			post.tint, (!opaque || writeCoverage) ? 1.f : 0.f, post.smoothScale ? 1.f : 0.f};
 		for (size_t i = 0; i < post.palette.size() && i < 16; ++i)
 		{
-			const auto& color = post.palette[i];
-			const auto linear = ShaderValues::ToLinear(float4(color[0], color[1], color[2], 1));
+			const std::array<float, 3>& color = post.palette[i];
+			const float4 linear = ShaderValues::ToLinear(float4(color[0], color[1], color[2], 1));
 			memcpy(params + 32 + i * 4, linear.ptr(), sizeof(float) * 4);
 		}
-		const float camera[] = {
-			post.lift[0], post.lift[1], post.lift[2], post.localExposure,
-			1.f / post.gamma[0], 1.f / post.gamma[1], 1.f / post.gamma[2], finish->lutActive ? float(table->extent.height) : 0.f,
-			post.gain[0], post.gain[1], post.gain[2], post.lutStrength,
-			finish->nearClip, finish->farClip, float(finish->orthographic), post.focusDistance,
-			depth ? post.depthOfField : 0.f, finish->vectors ? post.motionBlur : 0.f, post.lensDistortion, post.chromaticAberration,
-			post.grain, float(FrameCount() % 256), finish->jitterX, finish->jitterY,
-			crop[0], crop[1], crop[2], crop[3]};
+		const float camera[] = {post.lift[0], post.lift[1], post.lift[2], post.localExposure, 1.f / post.gamma[0], 1.f / post.gamma[1],
+			1.f / post.gamma[2], finish->lutActive ? float(table->extent.height) : 0.f, post.gain[0], post.gain[1], post.gain[2],
+			post.lutStrength, finish->nearClip, finish->farClip, float(finish->orthographic), post.focusDistance,
+			depth ? post.depthOfField : 0.f, finish->vectors ? post.motionBlur : 0.f, post.lensDistortion, post.chromaticAberration, post.grain,
+			float(FrameCount() % 256), finish->jitterX, finish->jitterY, crop[0], crop[1], crop[2], crop[3]};
 		memcpy(params + 32 + 16 * 4, camera, sizeof camera);
 		std::vector<uint8_t> bytes(sizeof(params));
 		memcpy(bytes.data(), params, sizeof(params));
-		const auto program = shader->Handle();
+		const Graphics::Handle program = shader->Handle();
 		std::vector<TextureBinding> textures;
 		size_t sourceIndex = 0, depthIndex = 0;
-		for (auto& field : shader->Program().textures)
+		for (const Graphics::TextureField& field : shader->Program().textures)
 		{
 			if (field.name == "sceneDepth")
 			{
 				depthIndex = textures.size();
 				textures.push_back({depth ? depthSource : 0, true, depth});
 			}
-			else if (field.name == "motionField") textures.push_back({finish->vectors, true});
-			else if (field.name == "motionDepth") textures.push_back({finish->vectors, true, finish->vectors != 0});
-			else if (field.name == "gradingTable") textures.push_back({finish->lutActive ? finish->lut.texture : 0, true, false, {}, true});
-			else if (field.name == "inkMask") textures.push_back({layerInk, true});
-			else if (field.name == "inkDepth") textures.push_back({layerInk, true, layerInk != 0});
-			else if (field.name == "metering") textures.push_back({meter, true});
-			else if (field.name == "bloomImage") textures.push_back({bloom, false, false, {}, true});
+			else if (field.name == "motionField")
+				textures.push_back({finish->vectors, true});
+			else if (field.name == "motionDepth")
+				textures.push_back({finish->vectors, true, finish->vectors != 0});
+			else if (field.name == "gradingTable")
+				textures.push_back({finish->lutActive ? finish->lut.texture : 0, true, false, {}, true});
+			else if (field.name == "inkMask")
+				textures.push_back({layerInk, true});
+			else if (field.name == "inkDepth")
+				textures.push_back({layerInk, true, layerInk != 0});
+			else if (field.name == "metering")
+				textures.push_back({meter, true});
+			else if (field.name == "bloomImage")
+				textures.push_back({bloom, false, false, {}, true});
 			else
 			{
 				sourceIndex = textures.size();
 				textures.push_back({color, false, false, {}, filtered});
 			}
 		}
-		auto material = BindMaterial(program, bytes, textures);
+		Graphics::MaterialBinding material = BindMaterial(program, bytes, textures);
 		if (displayFxaa)
 		{
 			// FXAA measures contrast in the displayed image. Reuse an existing full-screen
 			// scratch target only when there is a preceding HDR or lens operation.
 			GpuTimer timer("grade");
-			auto& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
+			Graphics::TargetPass& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
 			BeginPrivate(pass, int(extent.width), int(extent.height), false);
 			try
 			{
@@ -4101,8 +4375,10 @@ namespace Graphics
 				ClosePrivate(finalPass);
 				throw;
 			}
-			if (finishedDepth) EndDepthPass(finalPass);
-			else ClosePrivate(finalPass);
+			if (finishedDepth)
+				EndDepthPass(finalPass);
+			else
+				ClosePrivate(finalPass);
 			const Handle picture = DrawEffects(finished, finishedDepth ? finished : 0, size, finalEffects.materials, finalEffects.view);
 			// Then only copy the result and its depth to where the picture belongs.
 			std::ranges::fill(params, 0.f);
@@ -4120,42 +4396,47 @@ namespace Graphics
 			const float empty[4]{};
 			Viewport(0, 0, int(layer.extent.width), int(layer.extent.height), empty, true);
 		}
-		else Viewport(x, y, width, height, nullptr, !depth);
+		else
+			Viewport(x, y, width, height, nullptr, !depth);
 		options.state.blend = opaque || finish->reopen ? BlendMode::Opaque : BlendMode::Premultiplied;
 		Draw(fullscreenTriangle, program, options, material);
 	}
 
 	static VkDescriptorBufferInfo ClusterLights(Batch& batch, const ViewData& view, const std::vector<uint32_t>& data, bool direct)
 	{
-		if (data.empty() || !view.grid[0]) return {};
+		if (data.empty() || !view.grid[0])
+			return {};
 		const uint32_t columns = uint32_t(view.grid[0]), rows = uint32_t(view.grid[1]);
-		const auto& limits = properties.limits;
+		const VkPhysicalDeviceLimits& limits = properties.limits;
 		if (!columns || !rows || columns > 16384 || rows > 16384 || data.size() % 20)
 			throw std::invalid_argument("Invalid light grid");
 		const VkDeviceSize cells = VkDeviceSize(columns) * rows * 16;
 		const uint32_t lightCount = uint32_t(data.size() / 20);
 		const VkDeviceSize prefix = cells * 8 + lightCount * 84ull;
 		const VkDeviceSize budget = std::min<VkDeviceSize>(limits.maxStorageBufferRange, 32 * 1024 * 1024);
-		if (prefix > budget) throw std::runtime_error("Light grid exceeds storage budget for this view");
+		if (prefix > budget)
+			throw std::runtime_error("Light grid exceeds storage budget for this view");
 		uint32_t capacity = uint32_t(std::min<VkDeviceSize>(lightCount, (budget - prefix) / (4 * cells)));
-		if (direct) capacity = 0;
+		if (direct)
+			capacity = 0;
 		const VkDeviceSize bytes = prefix + capacity * 4 * cells;
 		if (trace::enabled)
-			fprintf(stderr, "RENDER1 lights=%u cells=%llu capacity=%u direct=%d bytes=%llu\n",
-				lightCount, (unsigned long long)cells, capacity, direct, (unsigned long long)bytes);
+			fprintf(stderr, "RENDER1 lights=%u cells=%llu capacity=%u direct=%d bytes=%llu\n", lightCount, (unsigned long long)cells, capacity,
+				direct, (unsigned long long)bytes);
 		if (!direct && !clusterPipeline)
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			pipeline->Create(lightClustersSpirv, sizeof(lightClustersSpirv), "Cluster");
 			clusterPipeline = std::move(pipeline);
 		}
-		auto& buffers = clusterBuffers[slot];
-		if (clusterIndex == buffers.size()) buffers.emplace_back();
+		std::vector<Graphics::ClusterBuffer>& buffers = clusterBuffers[slot];
+		if (clusterIndex == buffers.size())
+			buffers.emplace_back();
 		// ResetDraws runs only after the flight fence. Each camera keeps a separate immutable binding.
-		auto& allocation = buffers[clusterIndex++];
+		Graphics::ClusterBuffer& allocation = buffers[clusterIndex++];
 		if (allocation.capacity < bytes)
 		{
-			auto fresh = std::make_unique<Buffer>();
+			std::unique_ptr<Graphics::Buffer> fresh = std::make_unique<Buffer>();
 			fresh->Create(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
 			allocation.data = std::move(fresh);
 			allocation.capacity = bytes;
@@ -4165,8 +4446,8 @@ namespace Graphics
 		if (!direct)
 		{
 			set = batch.Allocate(clusterPipeline->set);
-			VkWriteDescriptorSet update{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1,
-				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffer, nullptr};
+			VkWriteDescriptorSet update{
+				VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &buffer, nullptr};
 			vkUpdateDescriptorSets(device, 1, &update, 0, nullptr);
 		}
 		Upload([&](VkCommandBuffer cmd)
@@ -4193,22 +4474,22 @@ namespace Graphics
 				}
 				vkCmdUpdateBuffer(cmd, buffer.buffer, 0, sizeof(headers), headers);
 				std::vector<uint32_t> list(lightCount);
-				for (uint32_t i = 0; i < lightCount; ++i) list[i] = 128 + i * 80 + 16;
+				for (uint32_t i = 0; i < lightCount; ++i)
+					list[i] = 128 + i * 80 + 16;
 				for (size_t i = 0; i < list.size(); i += 16384)
 				{
-					auto n = std::min<size_t>(16384, list.size() - i);
+					uint64_t n = std::min<size_t>(16384, list.size() - i);
 					vkCmdUpdateBuffer(cmd, buffer.buffer, all + i * 4, n * 4, list.data() + i);
 				}
 				barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 				vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-					VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-					0, 0, nullptr, 1, &barrier, 0, nullptr);
+					VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
 				return;
 			}
 			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-				0, 0, nullptr, 1, &barrier, 0, nullptr);
-			auto layout = clusterPipeline->layout;
+			vkCmdPipelineBarrier(
+				cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
+			VkPipelineLayout layout = clusterPipeline->layout;
 			uint32_t constants[]{columns, rows, lightCount, capacity};
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterPipeline->pipeline);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
@@ -4217,84 +4498,94 @@ namespace Graphics
 			barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
 			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-				VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-				0, 0, nullptr, 1, &barrier, 0, nullptr);
+				VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
 		});
 		return buffer;
 	}
 
-	void SetView(const ViewData& source, const std::vector<uint32_t>& clusters, TextureBinding environment,
-		const ReflectionMaps& reflections, SceneInputs inputs, bool reuseClusters)
+	void SetView(const ViewData& source, const std::vector<uint32_t>& clusters, TextureBinding environment, const ReflectionMaps& reflections,
+		SceneInputs inputs, bool reuseClusters)
 	{
 		RequireOwner();
-		if (!Recording() || !activeTarget) return;
+		if (!Recording() || !activeTarget)
+			return;
 		trace::Timer timer{trace::counts.descriptorsNs};
-		auto view = source;
+		Graphics::ViewData view = source;
 		view.raster[0] = float(activeArea.offset.x);
 		view.raster[1] = float(activeArea.offset.y);
 		view.raster[2] = float(activeArea.extent.width);
 		view.raster[3] = float(activeArea.extent.height);
-		if (clusters.empty()) view.grid[0] = 0;
-		const auto cellBytes = uint64_t(view.grid[0]) * uint64_t(view.grid[1]) * 16 * 8;
-		const auto gridBudget = std::min<uint64_t>(properties.limits.maxStorageBufferRange, 32 * 1024 * 1024);
-		const bool direct = view.grid[0] && (!computeQueue ||
-			cellBytes + clusters.size() / 20 * 84 > gridBudget);
+		if (clusters.empty())
+			view.grid[0] = 0;
+		const uint64_t cellBytes = uint64_t(view.grid[0]) * uint64_t(view.grid[1]) * 16 * 8;
+		const uint64_t gridBudget = std::min<uint64_t>(properties.limits.maxStorageBufferRange, 32 * 1024 * 1024);
+		const bool direct = view.grid[0] && (!computeQueue || cellBytes + clusters.size() / 20 * 84 > gridBudget);
 		const bool resumed = reuseClusters || inputs.color || inputs.depth;
-		if (resumed ? opaqueDirect : direct) view.grid[0] = view.grid[1] = 1;
+		if (resumed ? opaqueDirect : direct)
+			view.grid[0] = view.grid[1] = 1;
 		auto sampleView = [](TextureBinding binding) -> VkImageView
 		{
-			if (!binding.texture) return nullptr;
-			auto* texture = Find<Texture>(binding.texture);
-			if (!texture) return nullptr;
+			if (!binding.texture)
+				return nullptr;
+			Graphics::Texture* texture = Find<Texture>(binding.texture);
+			if (!texture)
+				return nullptr;
 			return binding.linear || texture->hdr ? texture->color.view : texture->color.shaded;
 		};
-		const auto sky = sampleView(environment);
-		if (!sky) view.environment[2] = view.environment[3] = 0;
+		const VkImageView sky = sampleView(environment);
+		if (!sky)
+			view.environment[2] = view.environment[3] = 0;
 		VkImageView local[2]{};
 		for (int i = 0; i < 2; ++i)
 		{
 			local[i] = sampleView(reflections[i]);
-			if (!local[i]) view.probeCenter[i][3] = 0;
+			if (!local[i])
+				view.probeCenter[i][3] = 0;
 		}
-		auto* color = Find<Texture>(inputs.color);
-		auto* depth = Find<Texture>(inputs.depth);
-		auto* coverage = Find<Texture>(inputs.occlusion);
+		Graphics::Texture* color = Find<Texture>(inputs.color);
+		Graphics::Texture* depth = Find<Texture>(inputs.depth);
+		Graphics::Texture* coverage = Find<Texture>(inputs.occlusion);
 		if (!coverage)
 		{
 			view.occlusion[0] = 0;
 			view.detail[1] = 0;
 		}
-		auto* ranges = Find<Texture>(inputs.hierarchy);
-		if (!ranges) view.detail[3] = 0;
-		if (!inputs.rays) std::fill_n(view.raySettings, 4, 0.f);
+		Graphics::Texture* ranges = Find<Texture>(inputs.hierarchy);
+		if (!ranges)
+			view.detail[3] = 0;
+		if (!inputs.rays)
+			std::fill_n(view.raySettings, 4, 0.f);
 		if (activeHandle == occlusionPass.targets[slot] && activeTarget && !activeTarget->depthOnly)
 			view.raySettings[3] = -1;
 		view.sceneInputs[0] = color ? 1.f : 0.f;
 		view.sceneInputs[1] = depth ? 1.f : 0.f;
 		view.sceneInputs[2] = coverage && coverage->colorOnly ? 1.f : 0.f;
 		VkImageView visibility = nullptr;
-		if (coverage) visibility = coverage->colorOnly ? coverage->color.view : coverage->depth.view;
-		auto slice = Write(&view, sizeof(view));
+		if (coverage)
+			visibility = coverage->colorOnly ? coverage->color.view : coverage->depth.view;
+		Graphics::Slice slice = Write(&view, sizeof(view));
 		if (!resumed)
 		{
 			opaqueGrid = ClusterLights(*slice.batch, view, clusters, direct);
 			opaqueDirect = direct;
 		}
-		const auto& storage = opaqueGrid;
-		auto shadow = view.shadow[0] > 0 ? Find<Texture>(shadowPass.targets[slot]) : nullptr;
-		auto set = slice.batch->CameraSet(storage.buffer, storage.range, shadow ? shadow->depth.view : nullptr, sky, local,
-			color ? color->color.view : nullptr, depth ? depth->depth.view : nullptr, visibility, ranges ? ranges->color.view : nullptr, RayBuffer(inputs.rays));
+		const VkDescriptorBufferInfo& storage = opaqueGrid;
+		Graphics::Texture* shadow = view.shadow[0] > 0 ? Find<Texture>(shadowPass.targets[slot]) : nullptr;
+		VkDescriptorSet set = slice.batch->CameraSet(storage.buffer, storage.range, shadow ? shadow->depth.view : nullptr, sky, local,
+			color ? color->color.view : nullptr, depth ? depth->depth.view : nullptr, visibility, ranges ? ranges->color.view : nullptr,
+			RayBuffer(inputs.rays));
 		vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, Layouts().view, 0, 1, &set, 1, &slice.offset);
-		extendedLighting = inputs.rays || view.lightCount[3] || view.giGrid[3] > 0 ||
-			view.worldSky[0] > 0 || view.worldSky[1] > 0 ||
+		extendedLighting = inputs.rays || view.lightCount[3] || view.giGrid[3] > 0 || view.worldSky[0] > 0 || view.worldSky[1] > 0 ||
 			view.worldFog[0] > 0 || view.worldFog[2] > 0 || view.localFog[0].centerDensity[3] > 0;
 		for (float detail : view.detail)
 		{
-			if (detail > 0) extendedLighting = true;
+			if (detail > 0)
+				extendedLighting = true;
 		}
-		for (const auto& plane : view.probePlane)
+		for (const float (&plane)[4] : view.probePlane)
 		{
-			if (plane[0] || plane[1] || plane[2] || plane[3]) extendedLighting = true;
+			if (plane[0] || plane[1] || plane[2] || plane[3])
+				extendedLighting = true;
 		}
 		viewBound = true;
 	}
@@ -4302,15 +4593,18 @@ namespace Graphics
 	MaterialBinding BindMaterial(Handle program, const std::vector<uint8_t>& data, const std::vector<TextureBinding>& textures)
 	{
 		RequireOwner();
-		auto p = Find<Pipeline>(program);
-		if (!Recording() || !p) return {};
+		Graphics::Pipeline* p = Find<Pipeline>(program);
+		if (!Recording() || !p)
+			return {};
 		trace::Timer timer{trace::counts.descriptorsNs};
-		if (data.size() != p->bytes || data.size() > Batch::capacity) throw std::runtime_error("Material layout mismatch");
+		if (data.size() != p->bytes || data.size() > Batch::capacity)
+			throw std::runtime_error("Material layout mismatch");
 		MaterialBinding binding;
 		binding.frame = current.serial;
 		binding.program = program;
-		if (!p->HasMaterial()) return binding;
-		auto slice = Write(data.data(), p->bytes);
+		if (!p->HasMaterial())
+			return binding;
+		Graphics::Slice slice = Write(data.data(), p->bytes);
 		binding.offset = slice.offset;
 		binding.set = reinterpret_cast<uint64_t>(MaterialSet(*slice.batch, *p, textures));
 		return binding;
@@ -4321,62 +4615,75 @@ namespace Graphics
 		return Recording() && binding.program && binding.frame == current.serial;
 	}
 
-	void Draw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
-		const ObjectData* object, const InstanceData* instances)
+	void Draw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material, const ObjectData* object,
+		const InstanceData* instances)
 	{
 		RecordDraw(mesh, program, options, material, object, instances, VK_NULL_HANDLE);
 	}
 
-	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
-		const ObjectData* object, const InstanceData* instances, [[maybe_unused]] VkDescriptorSet raySet)
+	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material, const ObjectData* object,
+		const InstanceData* instances, [[maybe_unused]] VkDescriptorSet raySet)
 	{
 		RequireOwner();
-		if (!Recording()) return;
-		auto m = Find<Mesh>(mesh);
+		if (!Recording())
+			return;
+		Graphics::Mesh* m = Find<Mesh>(mesh);
 		if (m && m->data.mapped && m->streamSlot != current.slot)
 		{
 			throw std::logic_error("Cannot borrow another flight's streaming mesh");
 		}
-		auto p = Find<Pipeline>(program);
-		if (!activeTarget || !m || !p) return;
+		Graphics::Pipeline* p = Find<Pipeline>(program);
+		if (!activeTarget || !m || !p)
+			return;
 #if LIGHTSTEAM_HAS_RAYS
-		if (p->raySurface != (raySet != VK_NULL_HANDLE)) throw std::logic_error("Invalid ray stream binding");
+		if (p->raySurface != (raySet != VK_NULL_HANDLE))
+			throw std::logic_error("Invalid ray stream binding");
 #endif
-		if (!IsBound(material) || material.program != program) throw std::logic_error("Material belongs to another frame or program");
-		if (p->usesView && !viewBound) throw std::logic_error("Set the view before drawing");
+		if (!IsBound(material) || material.program != program)
+			throw std::logic_error("Material belongs to another frame or program");
+		if (p->usesView && !viewBound)
+			throw std::logic_error("Set the view before drawing");
 		if (p->instanced != (instances != nullptr) || !options.instances || (instances && options.instances > maxInstances))
 			throw std::logic_error("Invalid instance data for program");
-		if (p->usesObject && !p->instanced && !object) throw std::logic_error("Program requires an object transform");
+		if (p->usesObject && !p->instanced && !object)
+			throw std::logic_error("Program requires an object transform");
 		activeTarget->blank = false;
 		++counts.calls;
 		const uint64_t triangles = uint64_t((m->indices ? m->indices : m->vertices) / 3) * options.instances;
-		if (!options.lines) counts.triangles += triangles;
-		auto state = options;
-		if (writeCoverage || layerPass.parent) state.writeAlpha = true;
+		if (!options.lines)
+			counts.triangles += triangles;
+		Graphics::DrawOptions state = options;
+		if (writeCoverage || layerPass.parent)
+			state.writeAlpha = true;
 #if LIGHTSTEAM_HAS_POLYX
-		if (probePass.parent) state.writeAlpha = true;
+		if (probePass.parent)
+			state.writeAlpha = true;
 #endif
-		auto pipeline = p->Get(state, activeTarget->hdr, activeHandle == shadowPass.targets[slot],
-			mesh == fullscreenTriangle, activeTarget->samples, activeTarget->depthOnly, activeTarget->colorOnly,
-			viewBound && extendedLighting);
+		VkPipeline pipeline = p->Get(state, activeTarget->hdr, activeHandle == shadowPass.targets[slot], mesh == fullscreenTriangle,
+			activeTarget->samples, activeTarget->depthOnly, activeTarget->colorOnly, viewBound && extendedLighting);
 		if (trace::enabled)
 		{
-			auto& c = trace::counts;
+			RenderTrace::Counters& c = trace::counts;
 			++c.draws;
-			if (!options.lines) c.triangles += unsigned(triangles);
-			if (boundMesh != m->data.buffer) ++c.meshBinds;
-			if (boundPipeline != pipeline) ++c.pipelineBinds;
+			if (!options.lines)
+				c.triangles += unsigned(triangles);
+			if (boundMesh != m->data.buffer)
+				++c.meshBinds;
+			if (boundPipeline != pipeline)
+				++c.pipelineBinds;
 		}
 		if (boundPipeline != pipeline)
 		{
 			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			boundPipeline = pipeline;
 			// Binding an object set with a different layout can invalidate the material set.
-			if (boundMaterial.program != program) boundMaterial = {};
+			if (boundMaterial.program != program)
+				boundMaterial = {};
 		}
-		if (p->HasMaterial() && (boundMaterial.program != program || boundMaterial.set != material.set || boundMaterial.offset != material.offset))
+		if (p->HasMaterial() &&
+			(boundMaterial.program != program || boundMaterial.set != material.set || boundMaterial.offset != material.offset))
 		{
-			auto set = reinterpret_cast<VkDescriptorSet>(material.set);
+			VkDescriptorSet set = reinterpret_cast<VkDescriptorSet>(material.set);
 			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 1, 1, &set, p->bytes ? 1 : 0, &material.offset);
 			boundMaterial = material;
 		}
@@ -4384,10 +4691,10 @@ namespace Graphics
 		{
 			trace::Timer timer{trace::counts.descriptorsNs};
 			constexpr uint32_t fullRange = sizeof(InstanceData) * maxInstances;
-			auto slice = instances ? Write(instances, options.instances * uint32_t(sizeof(InstanceData)), fullRange) :
-				Write(object, sizeof(*object));
-			auto set = instances ? slice.batch->Block(slice.batch->instances, fullRange, options.lightmap) :
-				slice.batch->Block(slice.batch->object, sizeof(*object), options.lightmap);
+			Graphics::Slice slice =
+				instances ? Write(instances, options.instances * uint32_t(sizeof(InstanceData)), fullRange) : Write(object, sizeof(*object));
+			VkDescriptorSet set = instances ? slice.batch->Block(slice.batch->instances, fullRange, options.lightmap)
+											: slice.batch->Block(slice.batch->object, sizeof(*object), options.lightmap);
 			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 2, 1, &set, 1, &slice.offset);
 		}
 		if (boundMesh != m->data.buffer)
@@ -4395,12 +4702,13 @@ namespace Graphics
 			boundMesh = m->data.buffer;
 			VkDeviceSize offset = 0;
 			vkCmdBindVertexBuffers(commands, 0, 1, &boundMesh, &offset);
-			if (m->indices) vkCmdBindIndexBuffer(commands, boundMesh, m->indexOffset, VK_INDEX_TYPE_UINT32);
+			if (m->indices)
+				vkCmdBindIndexBuffer(commands, boundMesh, m->indexOffset, VK_INDEX_TYPE_UINT32);
 		}
 		if (p->inputs[6] != unused)
 		{
-			const auto* history = Find<Mesh>(options.previousGeometry);
-			auto buffer = history && history->vertices == m->vertices ? history->data.buffer : boundMesh;
+			const Graphics::Mesh* history = Find<Mesh>(options.previousGeometry);
+			VkBuffer buffer = history && history->vertices == m->vertices ? history->data.buffer : boundMesh;
 			VkDeviceSize offset = 0;
 			vkCmdBindVertexBuffers(commands, 1, 1, &buffer, &offset);
 		}
@@ -4416,7 +4724,8 @@ namespace Graphics
 		{
 			vkCmdDrawIndexed(commands, m->indices, options.instances, 0, 0, 0);
 		}
-		else vkCmdDraw(commands, m->vertices, options.instances, 0, 0);
+		else
+			vkCmdDraw(commands, m->vertices, options.instances, 0, 0);
 	}
 
 	static void CreateUiPool()
@@ -4424,8 +4733,7 @@ namespace Graphics
 		uiTextureLimit = 4096;
 		uiTextureCount = 0;
 		// Leave room for backend-managed font textures even at the engine registration limit.
-		VkDescriptorPoolSize sizes[] = {
-			{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, uiTextureLimit + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE},
+		VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, uiTextureLimit + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE},
 			{VK_DESCRIPTOR_TYPE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE}};
 		VkDescriptorPoolCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 		ci.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
@@ -4439,20 +4747,25 @@ namespace Graphics
 
 	static void ReleaseUI()
 	{
-		if (ImGui::GetIO().BackendRendererUserData) ImGui_ImplVulkan_Shutdown();
-		if (panelPass) vkDestroyRenderPass(device, panelPass, nullptr);
+		if (ImGui::GetIO().BackendRendererUserData)
+			ImGui_ImplVulkan_Shutdown();
+		if (panelPass)
+			vkDestroyRenderPass(device, panelPass, nullptr);
 		panelPass = nullptr;
 		vkDestroyDescriptorPool(device, uiPool, nullptr);
 		uiPool = nullptr;
-		if (window) ImGui_ImplSDL3_Shutdown();
+		if (window)
+			ImGui_ImplSDL3_Shutdown();
 	}
 
 	void InitUI()
 	{
 		if (window)
 		{
-			if (!swap.Swapchain && !Rebuild()) throw std::runtime_error("No drawable window");
-			if (!ImGui_ImplSDL3_InitForVulkan(window)) throw std::runtime_error(SDL_GetError());
+			if (!swap.Swapchain && !Rebuild())
+				throw std::runtime_error("No drawable window");
+			if (!ImGui_ImplSDL3_InitForVulkan(window))
+				throw std::runtime_error(SDL_GetError());
 		}
 		ImGui_ImplVulkan_InitInfo info{};
 		info.ApiVersion = VK_API_VERSION_1_3;
@@ -4466,15 +4779,18 @@ namespace Graphics
 		info.ImageCount = window ? swap.ImageCount : framesInFlight;
 		info.CheckVkResultFn = [](VkResult r)
 		{
-			if (r < 0) Check(r, "ImGui Vulkan backend");
+			if (r < 0)
+				Check(r, "ImGui Vulkan backend");
 		};
 		try
 		{
 			CreateUiPool();
 			info.DescriptorPool = uiPool;
 			info.PipelineInfoMain.RenderPass = window ? swap.RenderPass : PanelPass(colorFormat);
-			if (!ImGui_ImplVulkan_Init(&info)) throw std::runtime_error("Vulkan UI initialization failed");
-			if (window) Presentation::InstallViewportCallbacks();
+			if (!ImGui_ImplVulkan_Init(&info))
+				throw std::runtime_error("Vulkan UI initialization failed");
+			if (window)
+				Presentation::InstallViewportCallbacks();
 		}
 		catch (...)
 		{
@@ -4487,7 +4803,8 @@ namespace Graphics
 
 	void ShutdownUI()
 	{
-		if (!uiReady) return;
+		if (!uiReady)
+			return;
 		vkDeviceWaitIdle(device);
 		uiReady = false;
 		ReleaseUI();
@@ -4499,7 +4816,7 @@ namespace Graphics
 		const bool idle = device && vkDeviceWaitIdle(device) == VK_SUCCESS;
 		if (idle)
 		{
-			for (auto& f : flights)
+			for (Graphics::Flight& f : flights)
 			{
 				if (f.pending)
 				{
@@ -4512,17 +4829,17 @@ namespace Graphics
 		transferTimes.Release();
 		gpuTimes.clear();
 		requestTimings = false;
-		for (auto& f : flights)
+		for (Graphics::Flight& f : flights)
 		{
 			f.graphicsTimes.Release();
 			f.uploadTimes.Release();
 		}
 		Presentation::Destroy(swap);
-		for (auto& f : flights)
+		for (Graphics::Flight& f : flights)
 		{
 			Presentation::ReleaseSlot(f.frame, f.acquire);
 		}
-		for (auto& f : flights)
+		for (Graphics::Flight& f : flights)
 		{
 			f = {};
 		}
@@ -4572,43 +4889,56 @@ namespace Graphics
 		rayPipeline.reset();
 		rayQueries = false;
 #endif
-		for (auto& buffers : clusterBuffers) buffers.clear();
-		if (uploadPool) vkDestroyCommandPool(device, uploadPool, nullptr);
+		for (std::vector<Graphics::ClusterBuffer>& buffers : clusterBuffers)
+			buffers.clear();
+		if (uploadPool)
+			vkDestroyCommandPool(device, uploadPool, nullptr);
 		uploadPool = nullptr;
-		for (auto& list : frameBatches)
+		for (std::vector<std::unique_ptr<Graphics::Batch>>& list : frameBatches)
 		{
 			list.clear();
 		}
 		sharedLayouts.reset();
-		for (auto& wrapU : materialSamplers)
+		for (VkSampler(&wrapU)[3][9] : materialSamplers)
 		{
-			for (auto& wrapV : wrapU)
+			for (VkSampler(&wrapV)[9] : wrapU)
 			{
-				for (auto& sampler : wrapV)
+				for (VkSampler& sampler : wrapV)
 				{
-					if (sampler) vkDestroySampler(device, sampler, nullptr);
+					if (sampler)
+						vkDestroySampler(device, sampler, nullptr);
 					sampler = nullptr;
 				}
 			}
 		}
-		if (nearestSampler) vkDestroySampler(device, nearestSampler, nullptr);
-		if (linearSampler) vkDestroySampler(device, linearSampler, nullptr);
-		if (panoramaSampler) vkDestroySampler(device, panoramaSampler, nullptr);
-		if (nearestClamp) vkDestroySampler(device, nearestClamp, nullptr);
-		if (linearClamp) vkDestroySampler(device, linearClamp, nullptr);
+		if (nearestSampler)
+			vkDestroySampler(device, nearestSampler, nullptr);
+		if (linearSampler)
+			vkDestroySampler(device, linearSampler, nullptr);
+		if (panoramaSampler)
+			vkDestroySampler(device, panoramaSampler, nullptr);
+		if (nearestClamp)
+			vkDestroySampler(device, nearestClamp, nullptr);
+		if (linearClamp)
+			vkDestroySampler(device, linearClamp, nullptr);
 		nearestSampler = linearSampler = nearestClamp = linearClamp = panoramaSampler = nullptr;
 		white = 0;
 		MemorySnapshot("released");
-		if (allocator) vmaDestroyAllocator(allocator);
+		if (allocator)
+			vmaDestroyAllocator(allocator);
 		pipelineCache.Close(device, idle && errors.load() == 0);
-		if (device) vkDestroyDevice(device, nullptr);
-		if (swap.Surface) SDL_Vulkan_DestroySurface(instance, swap.Surface, nullptr);
+		if (device)
+			vkDestroyDevice(device, nullptr);
+		if (swap.Surface)
+			SDL_Vulkan_DestroySurface(instance, swap.Surface, nullptr);
 		if (messenger)
 		{
-			auto release = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
+			PFN_vkDestroyDebugUtilsMessengerEXT release =
+				reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
 			release(instance, messenger, nullptr);
 		}
-		if (instance) vkDestroyInstance(instance, nullptr);
+		if (instance)
+			vkDestroyInstance(instance, nullptr);
 		swap.Surface = nullptr;
 		window = nullptr;
 		allocator = nullptr;
@@ -4625,20 +4955,31 @@ namespace Graphics
 bool Presentation::ResizeSecondary(Window& w, int width, int height)
 {
 	using namespace Graphics;
-	if (width <= 0 || height <= 0) return false;
+	if (width <= 0 || height <= 0)
+		return false;
 	VkBool32 supported{};
 	Check(vkGetPhysicalDeviceSurfaceSupportKHR(gpu, family, w.Surface, &supported), "vkGetPhysicalDeviceSurfaceSupportKHR(secondary)");
-	if (!supported) throw std::runtime_error("Detached surface cannot present on the graphics queue");
+	if (!supported)
+		throw std::runtime_error("Detached surface cannot present on the graphics queue");
 	SurfaceChoice choice;
-	if (auto reason = InspectSurface(gpu, *imageLimits, {uint32_t(width), uint32_t(height)}, false, choice, w.Surface))
+	if (const char* reason = InspectSurface(gpu, *imageLimits, {uint32_t(width), uint32_t(height)}, false, choice, w.Surface))
 	{
 		throw std::runtime_error(reason);
 	}
-	if (!choice.extent.width || !choice.extent.height) return false;
+	if (!choice.extent.width || !choice.extent.height)
+		return false;
 	if (choice.format.format != swap.SurfaceFormat.format)
 	{
 		throw std::runtime_error("Detached surface format is incompatible with the UI pipeline");
 	}
 	BuildSurface(w, choice, true);
 	return true;
+}
+
+namespace Graphics
+{
+	bool Frame::Recording() const
+	{
+		return status == FrameStatus::Ready;
+	}
 }

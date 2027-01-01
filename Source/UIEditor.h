@@ -33,14 +33,14 @@ namespace UIEditor
 		};
 		void DrawCanvases(ModuleUI& ui, GameObject* root, Camera& camera, int w, int h);
 		bool Visible(const UI::Canvas& canvas, GameObject* root) const;
-		void DrawHighlights(const ModuleUI& ui, const SceneProperties& scene, const SceneSettings& settings,
-			GameObject* root, const View& view, const UI::Element* selected) const;
+		void DrawHighlights(const ModuleUI& ui, const SceneProperties& scene, const SceneSettings& settings, GameObject* root, const View& view,
+			const UI::Element* selected) const;
 		void MoveView(const UI::Element* focused, const ImVec2& size, int w, int h, float fit);
 		void Focus(const UI::Element* focused, const ImVec2& size, int w, int h, float fit);
 		void BeginDrag(int handle, const UI::Element& item);
 		int DrawHandles(const UI::Element& item, const UI::Rect& area, const View& view) const;
-		float Align(const ModuleUI& ui, const UI::Element& item, const UI::Rect& moved, const UI::Rect& area, const View& view,
-					bool horizontal) const;
+		float Align(
+			const ModuleUI& ui, const UI::Element& item, const UI::Rect& moved, const UI::Rect& area, const View& view, bool horizontal) const;
 		void Drag(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view);
 		void EditSelected(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view, bool locked, bool click);
 		GameObject* Hit(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view) const;

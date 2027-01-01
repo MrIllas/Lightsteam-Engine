@@ -101,17 +101,20 @@ namespace Gizmos
 			CancelCapture();
 			view.active = 0;
 		}
-		else if (view.active) capture = {view.active, view.game, ImGui::GetFrameCount(), view.panel};
+		else if (view.active)
+			capture = {view.active, view.game, ImGui::GetFrameCount(), view.panel};
 		ImGui::PopClipRect();
 		view.camera = nullptr;
-		if (!view.panel) Detail::ReleaseAssets(view.game, false);
+		if (!view.panel)
+			Detail::ReleaseAssets(view.game, false);
 		view.panel = false;
 		Reset();
 	}
 
 	void ClearGame()
 	{
-		if (capture.game) CancelCapture();
+		if (capture.game)
+			CancelCapture();
 		Detail::ClearGeometry(true);
 		Detail::ReleaseAssets(true);
 	}
@@ -132,10 +135,14 @@ namespace Gizmos
 
 		static void DrawLines(const Json::binary_t& bytes)
 		{
-			if (bytes.empty() || bytes.size() % (6 * sizeof(float))) throw std::runtime_error("Invalid gizmo line batch");
+			if (bytes.empty() || bytes.size() % (6 * sizeof(float)))
+				throw std::runtime_error("Invalid gizmo line batch");
 			std::vector<float> points(bytes.size() / sizeof(float));
 			std::memcpy(points.data(), bytes.data(), bytes.size());
-			if (!std::all_of(points.begin(), points.end(), [](float v) { return std::isfinite(v); }))
+			if (!std::all_of(points.begin(), points.end(), [](float v)
+			{
+				return std::isfinite(v);
+			}))
 			{
 				throw std::runtime_error("Invalid gizmo line data");
 			}
@@ -147,23 +154,34 @@ namespace Gizmos
 
 		Json Command(const Json& c)
 		{
-			auto& op = c.at(0);
-			auto number = [&](int i) { return c.at(i).get<float>(); };
+			const nlohmann::ordered_json& op = c.at(0);
+			auto number = [&](int i)
+			{
+				return c.at(i).get<float>();
+			};
 			auto vec = [&](int i)
 			{
-				auto& v = c.at(i);
+				const nlohmann::ordered_json& v = c.at(i);
 				return float3(v.at(0), v.at(1), v.at(2));
 			};
 			auto quat = [&](int i)
 			{
-				auto& v = c.at(i);
+				const nlohmann::ordered_json& v = c.at(i);
 				Quat q(v.at(0), v.at(1), v.at(2), v.at(3));
 				return q.LengthSq() > 1e-12f ? q.Normalized() : Quat::identity;
 			};
-			auto text = [&](int i) { return c.at(i).get_ref<const std::string&>().c_str(); };
-			auto result = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
-			if (op == "reset") Reset();
-			else if (op == "Color") color = float4(number(1), number(2), number(3), number(4));
+			auto text = [&](int i)
+			{
+				return c.at(i).get_ref<const std::string&>().c_str();
+			};
+			auto result = [](float3 v)
+			{
+				return Json::array({v.x, v.y, v.z});
+			};
+			if (op == "reset")
+				Reset();
+			else if (op == "Color")
+				color = float4(number(1), number(2), number(3), number(4));
 			else if (op == "Matrix")
 			{
 				float4x4 next;
@@ -171,39 +189,64 @@ namespace Gizmos
 				{
 					next.v[i / 4][i % 4] = c.at(1).at(i);
 				}
-				if (next.ContainsProjection()) throw std::runtime_error("Gizmos.Matrix requires an affine matrix");
+				if (next.ContainsProjection())
+					throw std::runtime_error("Gizmos.Matrix requires an affine matrix");
 				matrix = next;
 			}
-			else if (op == "DepthTest") depthTest = c.at(1);
-			else if (op == "LineWidth") lineWidth = number(1);
-			else if (op == "DrawLine") DrawLine(vec(1), vec(2));
-			else if (op == "DrawLines") DrawLines(c.at(1).get_binary());
-			else if (op == "DrawRay") DrawRay(vec(1), vec(2));
-			else if (op == "DrawCube") DrawCube(vec(1), vec(2));
-			else if (op == "DrawWireCube") DrawWireCube(vec(1), vec(2));
-			else if (op == "DrawSphere") DrawSphere(vec(1), number(2));
-			else if (op == "DrawWireSphere") DrawWireSphere(vec(1), number(2));
-			else if (op == "DrawFrustum") DrawFrustum(vec(1), quat(2), number(3), number(4), number(5), number(6));
-			else if (op == "DrawArc") DrawArc(vec(1), vec(2), vec(3), number(4), number(5));
-			else if (op == "DrawBezier") DrawBezier(vec(1), vec(2), vec(3), vec(4));
-			else if (op == "DrawMesh") DrawMesh(ResourceProperties::Instance()->Find<ResourceMesh>(text(1)), vec(2), quat(3), vec(4));
-			else if (op == "DrawIcon") DrawIcon(vec(1), ResourceProperties::Instance()->Find<ResourceTexture>(text(2)), number(3));
-			else if (op == "DrawText") DrawText({number(1), number(2)}, text(3));
-			else if (op == "DrawLabel") DrawLabel(vec(1), text(2));
-			else if (op == "PositionHandle") return result(PositionHandle(vec(1), quat(2), text(3)));
+			else if (op == "DepthTest")
+				depthTest = c.at(1);
+			else if (op == "LineWidth")
+				lineWidth = number(1);
+			else if (op == "DrawLine")
+				DrawLine(vec(1), vec(2));
+			else if (op == "DrawLines")
+				DrawLines(c.at(1).get_binary());
+			else if (op == "DrawRay")
+				DrawRay(vec(1), vec(2));
+			else if (op == "DrawCube")
+				DrawCube(vec(1), vec(2));
+			else if (op == "DrawWireCube")
+				DrawWireCube(vec(1), vec(2));
+			else if (op == "DrawSphere")
+				DrawSphere(vec(1), number(2));
+			else if (op == "DrawWireSphere")
+				DrawWireSphere(vec(1), number(2));
+			else if (op == "DrawFrustum")
+				DrawFrustum(vec(1), quat(2), number(3), number(4), number(5), number(6));
+			else if (op == "DrawArc")
+				DrawArc(vec(1), vec(2), vec(3), number(4), number(5));
+			else if (op == "DrawBezier")
+				DrawBezier(vec(1), vec(2), vec(3), vec(4));
+			else if (op == "DrawMesh")
+				DrawMesh(ResourceProperties::Instance()->Find<ResourceMesh>(text(1)), vec(2), quat(3), vec(4));
+			else if (op == "DrawIcon")
+				DrawIcon(vec(1), ResourceProperties::Instance()->Find<ResourceTexture>(text(2)), number(3));
+			else if (op == "DrawText")
+				DrawText({number(1), number(2)}, text(3));
+			else if (op == "DrawLabel")
+				DrawLabel(vec(1), text(2));
+			else if (op == "PositionHandle")
+				return result(PositionHandle(vec(1), quat(2), text(3)));
 			else if (op == "RotationHandle")
 			{
-				auto initial = quat(1);
-				auto q = RotationHandle(initial, vec(2), text(3));
-				if (q.Equals(initial, 1e-7f)) return c.at(1);
+				Quat initial = quat(1);
+				Quat q = RotationHandle(initial, vec(2), text(3));
+				if (q.Equals(initial, 1e-7f))
+					return c.at(1);
 				return Json::array({q.x, q.y, q.z, q.w});
 			}
-			else if (op == "ScaleHandle") return result(ScaleHandle(vec(1), vec(2), quat(3), text(4)));
-			else if (op == "RadiusHandle") return RadiusHandle(vec(1), number(2), text(3));
-			else if (op == "Slider") return result(Slider(vec(1), vec(2), text(3)));
-			else if (op == "Button") return Button(vec(1), number(2), text(3));
-			else if (op == "FreeMoveHandle") return result(FreeMoveHandle(vec(1), text(2)));
-			else throw std::runtime_error("Unknown gizmo command");
+			else if (op == "ScaleHandle")
+				return result(ScaleHandle(vec(1), vec(2), quat(3), text(4)));
+			else if (op == "RadiusHandle")
+				return RadiusHandle(vec(1), number(2), text(3));
+			else if (op == "Slider")
+				return result(Slider(vec(1), vec(2), text(3)));
+			else if (op == "Button")
+				return Button(vec(1), number(2), text(3));
+			else if (op == "FreeMoveHandle")
+				return result(FreeMoveHandle(vec(1), text(2)));
+			else
+				throw std::runtime_error("Unknown gizmo command");
 			return nullptr;
 		}
 	}

@@ -20,28 +20,28 @@
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClCompile Include="ComponentColliders.cpp">
-      <Filter>Source\Core\GameObjects</Filter>
+      <Filter>Source\Components</Filter>
     </ClCompile>
     <ClInclude Include="ComponentColliders.h">
-      <Filter>Header\Core\GameObjects</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClCompile Include="ComponentRigidbody.cpp">
-      <Filter>Source\Core\GameObjects</Filter>
+      <Filter>Source\Components</Filter>
     </ClCompile>
     <ClInclude Include="ComponentRigidbody.h">
-      <Filter>Header\Core\GameObjects</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClCompile Include="ComponentJoints.cpp">
-      <Filter>Source\Core\GameObjects</Filter>
+      <Filter>Source\Components</Filter>
     </ClCompile>
     <ClInclude Include="ComponentJoints.h">
-      <Filter>Header\Core\GameObjects</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClCompile Include="ComponentCharacterController.cpp">
-      <Filter>Source\Core\GameObjects</Filter>
+      <Filter>Source\Components</Filter>
     </ClCompile>
     <ClInclude Include="ComponentCharacterController.h">
-      <Filter>Header\Core\GameObjects</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClCompile Include="MeshQueries.cpp">
       <Filter>Source\Core\Physics</Filter>
@@ -100,10 +100,10 @@
     <ClInclude Include="PhysicsBody.h">
       <Filter>Header\Core\Physics</Filter>
     </ClInclude>
-    <ClCompile Include="JoltUtilities.cpp">
+    <ClCompile Include="Tools\JoltUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
-    <ClInclude Include="JoltUtilities.h">
+    <ClInclude Include="Tools\JoltUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClCompile Include="RenderTarget.cpp">
@@ -112,13 +112,10 @@
     <ClCompile Include="RenderTrace.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="Timer.cpp">
-      <Filter>Source\Tools</Filter>
-    </ClCompile>
     <ClCompile Include="LSUUID.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
-    <ClCompile Include="JsonUtils.cpp">
+    <ClCompile Include="Tools\NlohmannUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="ProjectFolder.cpp">
@@ -127,14 +124,14 @@
     <ClCompile Include="NumberField.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
-    <ClCompile Include="ImGuiUtilities.cpp">
+    <ClCompile Include="Tools\ImGuiUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="EditorLogo.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="NativeWindow\WindowPlacement.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Core\Modules\NativeWindow</Filter>
     </ClCompile>
     <ClCompile Include="EmberPaths.cpp">
       <Filter>Source\Tools</Filter>
@@ -161,7 +158,7 @@
     <ClCompile Include="SceneFormat.cpp">
       <Filter>Source\Data\Projects</Filter>
     </ClCompile>
-    <ClCompile Include="ImGuiVulkanUtilities.cpp">
+    <ClCompile Include="Tools\ImGuiVulkanUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="Presentation.cpp">
@@ -195,7 +192,7 @@
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
     <ClCompile Include="ComponentReflectionProbe.cpp">
-      <Filter>Source\Core\GameObjects</Filter>
+      <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="SceneLighting.cpp">
       <Filter>Source\Core\GameObjects</Filter>
@@ -210,28 +207,28 @@
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
     <ClCompile Include="VisualPick.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="LightClusters.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="PipelineCache.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="ShadowAtlas.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="DynamicIrradiance.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Pipelines\RayTracing\RayLighting.cpp">
       <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
     </ClCompile>
     <ClCompile Include="LiveReflections.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="ForwardPass.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp">
       <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
@@ -261,7 +258,7 @@
       <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
     </ClCompile>
     <ClCompile Include="RenderPipeline.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Pipelines\Shared\Forward3D.cpp">
       <Filter>Source\Core\Render\Pipelines\Shared</Filter>
@@ -455,9 +452,6 @@
     <ClCompile Include="External\PugiXml\src\pugixml.cpp">
       <Filter>External\PugiXml</Filter>
     </ClCompile>
-    <ClCompile Include="FrameBuffer.cpp">
-      <Filter>Source\Core\Render\Graphics</Filter>
-    </ClCompile>
     <ClCompile Include="Loggs.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
@@ -498,7 +492,7 @@
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
     <ClCompile Include="AnimationEdit.cpp">
-      <Filter>Source\Data</Filter>
+      <Filter>Source\Core\Animation</Filter>
     </ClCompile>
     <ClCompile Include="ResourceAnimation.cpp">
       <Filter>Source\Data\Resources</Filter>
@@ -524,8 +518,12 @@
     <ClCompile Include="Shader.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
-    <ClCompile Include="RenderingPackage.cpp" />
-    <ClInclude Include="RenderingPackage.h" />
+    <ClCompile Include="RenderingPackage.cpp">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </ClCompile>
+    <ClInclude Include="RenderingPackage.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
     <ClCompile Include="ShaderManager.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
@@ -601,10 +599,10 @@
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="ForwardPass.h">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="RenderPipeline.h">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Pipelines\Shared\Forward3D.h">
       <Filter>Header\Core\Render\Pipelines\Shared</Filter>
@@ -655,7 +653,7 @@
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClInclude Include="ComponentReflectionProbe.h">
-      <Filter>Header\Core\GameObjects</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClInclude Include="SceneLighting.h">
       <Filter>Header\Core\GameObjects</Filter>
@@ -673,7 +671,7 @@
       <Filter>Header\Components</Filter>
     </ClInclude>
     <ClInclude Include="BakedLighting.h">
-      <Filter>Source\Components</Filter>
+      <Filter>Header\Components</Filter>
     </ClInclude>
     <ClInclude Include="ComponentMeshRenderer.h">
       <Filter>Header\Components</Filter>
@@ -876,7 +874,7 @@
     <ClInclude Include="GameTime.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="JsonUtils.h">
+    <ClInclude Include="Tools\NlohmannUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="ProjectFolder.h">
@@ -1113,16 +1111,10 @@
     <ClInclude Include="External\PugiXml\src\pugixml.hpp">
       <Filter>External\PugiXml</Filter>
     </ClInclude>
-    <ClInclude Include="FrameBuffer.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
-    </ClInclude>
     <ClInclude Include="NumberField.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="ImGuiUtilities.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
-    <ClInclude Include="List.h">
+    <ClInclude Include="Tools\ImGuiUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="MemLeaks.h">
@@ -1158,9 +1150,6 @@
     <ClInclude Include="NativeWindow\NativeWindowProperties.h">
       <Filter>Header\Core\Modules\NativeWindow</Filter>
     </ClInclude>
-    <ClInclude Include="Point.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
     <ClInclude Include="Renderer.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
@@ -1174,7 +1163,7 @@
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
     <ClInclude Include="AnimationEdit.h">
-      <Filter>Header\Data</Filter>
+      <Filter>Header\Core\Animation</Filter>
     </ClInclude>
     <ClInclude Include="ResourceAnimation.h">
       <Filter>Header\Data\Resources</Filter>
@@ -1202,9 +1191,6 @@
     </ClInclude>
     <ClInclude Include="TextureImporter.h">
       <Filter>Header\Data\Importers</Filter>
-    </ClInclude>
-    <ClInclude Include="Timer.hpp">
-      <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="ScriptRuntime.h">
       <Filter>Header\Core\Scripting</Filter>
@@ -1451,6 +1437,116 @@
     </ClInclude>
     <ClInclude Include="Tools\MiniaudioUtilities.h">
       <Filter>Header\Tools</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Header\Core\Animation">
+      <UniqueIdentifier>{CCA5E509-967A-51FF-BAFD-2B664517097A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\UI">
+      <UniqueIdentifier>{39EA9D95-0A59-5076-B837-D803CD5260A0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Animation">
+      <UniqueIdentifier>{771787EA-DEF5-5C11-9945-CB6FCD2B7C00}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\UI">
+      <UniqueIdentifier>{EF61438D-D0EB-586A-AC7B-E48CBD8848E8}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="EditorLogo.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="NativeWindow\WindowPlacement.h">
+      <Filter>Header\Core\Modules\NativeWindow</Filter>
+    </ClInclude>
+    <ClInclude Include="ScriptAPI.h">
+      <Filter>Header\Core\Scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="SkinningGPU.h">
+      <Filter>Header\Core\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="SkinningSpirv.h">
+      <Filter>Header\Core\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPaths.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ComponentUI.h">
+      <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClCompile Include="ComponentUI.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClInclude Include="ModuleUI.h">
+      <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClCompile Include="ModuleUI.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClInclude Include="Tools\ClayUtilities.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClCompile Include="Tools\ClayUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClInclude Include="UIStyle.h">
+      <Filter>Header\Core\UI</Filter>
+    </ClInclude>
+    <ClCompile Include="UIStyle.cpp">
+      <Filter>Source\Core\UI</Filter>
+    </ClCompile>
+    <ClInclude Include="UIRenderer.h">
+      <Filter>Header\Core\UI</Filter>
+    </ClInclude>
+    <ClCompile Include="UIRenderer.cpp">
+      <Filter>Source\Core\UI</Filter>
+    </ClCompile>
+    <ClInclude Include="Animation.h">
+      <Filter>Header\Core\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="AnimationPose.h">
+      <Filter>Header\Core\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="AnimationValidation.h">
+      <Filter>Header\Core\Animation</Filter>
+    </ClInclude>
+    <ClInclude Include="ComponentAnimator.h">
+      <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClCompile Include="Animation.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimatorGraph.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimationAssets.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimationValidation.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimationPhysics.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClInclude Include="ComponentDirector.h">
+      <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="ComponentParticleEmitter.h">
+      <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClCompile Include="ComponentDirector.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="ComponentParticleEmitter.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="ComponentAnimator.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Skinning.cpp">
+      <Filter>Source\Core\Animation</Filter>
+    </ClCompile>
+    <ClInclude Include="PassMaterials.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

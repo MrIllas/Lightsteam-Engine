@@ -23,10 +23,10 @@ class ModuleAI;
 
 namespace Ember
 {
-	inline constexpr auto cancelled = "Request cancelled.";
+	inline constexpr const char* cancelled = "Request cancelled.";
 	// Called on the editor thread with sanitized diagnostics only.
-	void ReportFailure(const char* action, const std::string& reason, const char* provider = nullptr,
-		std::string_view model = {}, LOG_TYPE level = LOG_TYPE::ERRO);
+	void ReportFailure(const char* action, const std::string& reason, const char* provider = nullptr, std::string_view model = {},
+		LOG_TYPE level = LOG_TYPE::ERRO);
 
 	struct RequestActivity
 	{
@@ -44,14 +44,14 @@ namespace Ember
 	class Operation
 	{
 	public:
-		void Cancel() { stop.request_stop(); }
-		Request TakeRequest() { return std::move(original); } // Editor thread, after done().
-		bool Done() const { return complete.load(); }
+		void Cancel();
+		Request TakeRequest(); // Editor thread, after done().
+		bool Done() const;
 		std::string TakeText();
 		RequestActivity GetActivity() const;
 		ActivityTimes Times() const;
 		const Result& GetResult() const; // Read after done().
-		bool Charged() const { return remote; } // Sent to a paid provider, so it can cost money.
+		bool Charged() const; // Sent to a paid provider, so it can cost money.
 
 	private:
 		friend class ::ModuleAI;
@@ -84,35 +84,35 @@ public:
 	Ember::WorkerCapacity workerCapacity;
 	std::shared_ptr<void> TryWorkerSlot();
 	Ember::Profile WorkerProfile(std::string_view role) const;
-	bool IsEnabled() const { return settings.enabled; }
-	Ember::Permissions GetPermissions() const { return settings.permissions; }
+	bool IsEnabled() const;
+	Ember::Permissions GetPermissions() const;
 	std::string SetPermissions(Ember::Permissions value);
-	const Ember::Approvals& GetApprovals() const { return settings.approvals; }
+	const Ember::Approvals& GetApprovals() const;
 	std::string SetApprovals(Ember::Approvals value);
-	Ember::Verbosity GetVerbosity() const { return settings.verbosity; }
+	Ember::Verbosity GetVerbosity() const;
 	std::string SetVerbosity(Ember::Verbosity value);
-	bool AutomaticCompilation() const { return settings.automaticCompilation; }
+	bool AutomaticCompilation() const;
 	std::string SetAutomaticCompilation(bool value);
-	bool AutoTesting() const { return settings.autoTesting; }
+	bool AutoTesting() const;
 	std::string SetAutoTesting(bool value);
-	int CorrectionLimit() const { return settings.correctionLimit; }
+	int CorrectionLimit() const;
 	std::string SetCorrectionLimit(int value);
-	int WebLimit() const { return settings.webLimit; }
+	int WebLimit() const;
 	std::string SetWebLimit(int value);
-	int RequestLimit() const { return settings.requestLimit; } // 0 is unlimited
-	bool RequestsLeft(int used) const { return !settings.requestLimit || used < settings.requestLimit; }
+	int RequestLimit() const; // 0 is unlimited
+	bool RequestsLeft(int used) const;
 	std::string SetRequestLimit(int value);
-	const Ember::ImageOptions& GetImages() const { return settings.images; }
+	const Ember::ImageOptions& GetImages() const;
 	std::string SetImages(Ember::ImageOptions options);
-	const std::vector<Ember::Profile>& Profiles() const { return settings.profiles; }
+	const std::vector<Ember::Profile>& Profiles() const;
 	const Ember::Profile* Active() const;
-	const std::string& Warning() const { return status; }
+	const std::string& Warning() const;
 	// The tuning of the active model, or the defaults.
 	const Ember::Harness& GetHarness() const;
 	const Ember::Harness* FindHarness(const Ember::Profile& profile) const;
 	// Applies to every profile with the same provider and model. Null removes the tuning.
 	std::string SetHarness(const Ember::Profile& profile, const Ember::Harness* harness);
-	const std::filesystem::path& Preferences() const { return directory; }
+	const std::filesystem::path& Preferences() const;
 	std::string Enable(bool value);
 	std::string Select(const std::string& id);
 	std::string Save(Ember::Profile& draft, const std::string& newKey, bool clearKey, bool activate = false);
@@ -121,10 +121,10 @@ public:
 	std::string Remove(const std::string& id);
 	// Records the usage of later requests in this file.
 	void OpenUsage(const std::filesystem::path& file);
-	const Ember::UsageLog& GetUsage() const { return usage; }
+	const Ember::UsageLog& GetUsage() const;
 	void AddUsage(const Ember::ModelUsage& amounts); // Spent by another process for this project.
-	const std::string& UsageError() const { return usageError; }
-	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const { return catalog.Find(provider); }
+	const std::string& UsageError() const;
+	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const;
 
 	void CancelChatGPT(const std::string& account);
 	Ember::Job SignInClaude(const Ember::Profile& draft);
@@ -181,11 +181,9 @@ private:
 	std::map<std::string, Ember::Harness> harnesses;
 	void LoadHarnesses();
 	const Ember::Profile* Find(const std::string& id) const;
-	std::string Commit(Settings next, const Ember::Profile* changed = nullptr,
-		const std::string& newKey = {}, bool clearKey = false);
+	std::string Commit(Settings next, const Ember::Profile* changed = nullptr, const std::string& newKey = {}, bool clearKey = false);
 	void RecordUsage(const Worker& worker);
 	void Finish(const Worker& worker);
 	bool Available(Pool pool) const;
-	Ember::Job Start(Task task, const Ember::Profile* profile, const std::string& newKey,
-		bool clearKey, std::optional<Ember::Request> request);
+	Ember::Job Start(Task task, const Ember::Profile* profile, const std::string& newKey, bool clearKey, std::optional<Ember::Request> request);
 };

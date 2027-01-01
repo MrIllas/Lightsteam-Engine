@@ -11,11 +11,14 @@ bool EditorDrawer::Begin(const Window& tool)
 {
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
 		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse;
-	if (tool.keepFocus) flags |= ImGuiWindowFlags_NoFocusOnAppearing;
-	if (!tool.enabled) flags |= ImGuiWindowFlags_NoInputs;
+	if (tool.keepFocus)
+		flags |= ImGuiWindowFlags_NoFocusOnAppearing;
+	if (!tool.enabled)
+		flags |= ImGuiWindowFlags_NoInputs;
 	ImGui::SetNextWindowDockID(0);
 	const bool visible = ImGui::Begin(tool.name.c_str(), nullptr, flags);
-	if (visible && tool.keepFocus) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+	if (visible && tool.keepFocus)
+		ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 	return visible;
 }
 

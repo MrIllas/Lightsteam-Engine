@@ -48,14 +48,14 @@ public:
 	void Hide();
 	void EndFrame();
 	void Start() override;
-	bool HasOptions() const override { return true; }
+	bool HasOptions() const override;
 	void DrawOptions() override;
 	void LoadSettings(const pugi::xml_node& settings) override;
 	void SaveSettings(pugi::xml_node settings) const override;
 	void Poll();
 	void Shutdown();
 	bool Drop(const char* path, float x, float y);
-	bool Importing() const { return !transfer.files.empty() && !transfer.toVault; }
+	bool Importing() const;
 	void ImportInto(const std::string& folder);
 	Json Execute(const Ember::Step& step);
 	void Inspect(Ember::Request& request, const Ember::Profile& profile, const std::string& file, const std::string& version);

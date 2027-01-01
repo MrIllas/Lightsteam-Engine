@@ -26,12 +26,14 @@ namespace
 			ImGui::TextUnformatted(label);
 			ImGui::SameLine(start + offset);
 		}
-		else ImGui::TextWrapped("%s", label);
+		else
+			ImGui::TextWrapped("%s", label);
 	}
 
 	void Status(const std::string& message, ImVec4 color)
 	{
-		if (message.empty()) return;
+		if (message.empty())
+			return;
 		ImGui::PushStyleColor(ImGuiCol_Text, color);
 		ImGui::TextWrapped("%s", message.c_str());
 		ImGui::PopStyleColor();
@@ -39,7 +41,7 @@ namespace
 
 	void Beside(const char* button)
 	{
-		const auto& style = ImGui::GetStyle();
+		const ImGuiStyle& style = ImGui::GetStyle();
 		const float end = ImGui::GetItemRectMax().x + style.ItemSpacing.x + ImGui::CalcTextSize(button).x + style.FramePadding.x * 2;
 		if (end <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
 		{
@@ -51,7 +53,8 @@ namespace
 EmberSettings::~EmberSettings()
 {
 	ClearInput();
-	if (test) test->Cancel();
+	if (test)
+		test->Cancel();
 }
 
 void EmberSettings::ClearInput()
@@ -63,8 +66,10 @@ void EmberSettings::ClearInput()
 
 void EmberSettings::ResetConnection()
 {
-	if (test) test->Cancel();
-	if (login && !login->worker.Ready() && !signingOut) login->worker.Cancel();
+	if (test)
+		test->Cancel();
+	if (login && !login->worker.Ready() && !signingOut)
+		login->worker.Cancel();
 	test.reset();
 	claudeLogin = false;
 	planUsage.reset();
@@ -102,20 +107,23 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	if (ImGui::Checkbox("Enable Ember", &enabled))
 	{
 		error = ai.Enable(enabled);
-		if (!ai.IsEnabled()) ResetConnection();
+		if (!ai.IsEnabled())
+			ResetConnection();
 	}
 	bool automatic = ai.AutomaticCompilation();
 	if (ImGui::Checkbox("Automatically compile Ember script changes", &automatic))
 	{
 		error = ai.SetAutomaticCompilation(automatic);
 	}
-	ImGui::SetItemTooltip("Check saved C# changes in an isolated process. A Custom policy that restricts C# checks disables automatic checks on save.");
+	ImGui::SetItemTooltip(
+		"Check saved C# changes in an isolated process. A Custom policy that restricts C# checks disables automatic checks on save.");
 	bool autoTesting = ai.AutoTesting();
 	if (ImGui::Checkbox("Auto-testing", &autoTesting))
 	{
 		error = ai.SetAutoTesting(autoTesting);
 	}
-	ImGui::SetItemTooltip("Allow Ember to test gameplay in background Play for new tasks. Turn off to test gameplay yourself. Compilation and visual checks stay available.");
+	ImGui::SetItemTooltip(
+		"Allow Ember to test gameplay in background Play for new tasks. Turn off to test gameplay yourself. Compilation and visual checks stay available.");
 	Label("Conversation view");
 	int view = int(ai.GetVerbosity());
 	if (ImGui::Combo("##verbosity", &view, "Conversation\0Compact\0Detailed\0"))
@@ -142,18 +150,20 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	{
 		error = ai.SetCorrectionLimit(corrections);
 	}
-	ImGui::SetItemTooltip("Attempts per invalid reply. After these, Ember can request one fresh editor plan. Each uses one request. Default 3. Set 0 to disable both.");
+	ImGui::SetItemTooltip(
+		"Attempts per invalid reply. After these, Ember can request one fresh editor plan. Each uses one request. Default 3. Set 0 to disable both.");
 	const Profile* active = ai.Active();
 	Label("Active profile");
 	ImGui::BeginDisabled(ai.Profiles().empty());
 	if (ImGui::BeginCombo("##active", active ? active->name.c_str() : "Select a saved profile"))
 	{
-		for (const auto& profile : ai.Profiles())
+		for (const Ember::Profile& profile : ai.Profiles())
 		{
 			if (ImGui::Selectable(profile.name.c_str(), active == &profile))
 			{
 				error = ai.Select(profile.id);
-				if (error.empty() && !dirty) Load(ai.Active());
+				if (error.empty() && !dirty)
+					Load(ai.Active());
 				break;
 			}
 		}
@@ -168,9 +178,10 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		Label("Edit profile");
 		if (ImGui::BeginCombo("##edit", draft.id.empty() ? "New profile" : draft.name.c_str()))
 		{
-			for (const auto& profile : ai.Profiles())
+			for (const Ember::Profile& profile : ai.Profiles())
 			{
-				if (ImGui::Selectable(profile.name.c_str(), draft.id == profile.id)) Load(&profile);
+				if (ImGui::Selectable(profile.name.c_str(), draft.id == profile.id))
+					Load(&profile);
 			}
 			ImGui::EndCombo();
 		}
@@ -181,33 +192,38 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		}
 		Beside("Remove");
 		ImGui::BeginDisabled(draft.id.empty());
-		if (ImGui::Button("Remove")) ImGui::OpenPopup("Remove profile?");
+		if (ImGui::Button("Remove"))
+			ImGui::OpenPopup("Remove profile?");
 		ImGui::EndDisabled();
 		ImGui::EndDisabled();
 		if (ImGui::BeginPopupModal("Remove profile?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::Text("Remove %s and any saved API key?", draft.name.c_str());
-			if (draft.provider == Provider::ChatGPT) ImGui::TextUnformatted("Shared ChatGPT accounts stay signed in.");
-			if (draft.provider == Provider::ClaudeCode) ImGui::TextUnformatted("This leaves the Claude Code login unchanged.");
+			if (draft.provider == Provider::ChatGPT)
+				ImGui::TextUnformatted("Shared ChatGPT accounts stay signed in.");
+			if (draft.provider == Provider::ClaudeCode)
+				ImGui::TextUnformatted("This leaves the Claude Code login unchanged.");
 			if (ImGui::Button("Remove"))
 			{
 				error = ai.Remove(draft.id);
-				if (error.empty()) Load(ai.Active());
+				if (error.empty())
+					Load(ai.Active());
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
-			if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+			if (ImGui::Button("Cancel"))
+				ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
 		}
 	}
 	Label("Profile name");
 	dirty |= ImGui::InputTextWithHint("##name", "Name this profile", &draft.name);
 	Label("Provider");
-	const auto current = KeyProvider(draft.provider);
+	const Ember::Provider current = KeyProvider(draft.provider);
 	if (ImGui::BeginCombo("##provider", ProviderName(current)))
 	{
-		for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
-				 Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth})
+		for (Ember::Provider item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode, Provider::Ollama,
+				 Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth})
 		{
 			if (ImGui::Selectable(ProviderName(item), item == current) && current != item)
 			{
@@ -249,12 +265,13 @@ void EmberSettings::DrawKey()
 
 	Label("API key");
 	const bool saved = draft.hasKey && !clearKey;
-	const char* hint = saved ? "Saved. Type to replace" : draft.provider == Provider::Unsloth ? "Studio key unless keyless access is enabled"
-		: Local(draft.provider)																  ? "Optional"
-																							  : "Enter API key";
+	const char* hint = saved				  ? "Saved. Type to replace"
+		: draft.provider == Provider::Unsloth ? "Studio key unless keyless access is enabled"
+		: Local(draft.provider)				  ? "Optional"
+											  : "Enter API key";
 	ImGui::PushID(keyRevision);
-	if (ImGui::InputTextWithHint("##key", hint, key, sizeof(key),
-			ImGuiInputTextFlags_Password | ImGuiInputTextFlags_NoUndoRedo | ImGuiInputTextFlags_CharsNoBlank))
+	if (ImGui::InputTextWithHint(
+			"##key", hint, key, sizeof(key), ImGuiInputTextFlags_Password | ImGuiInputTextFlags_NoUndoRedo | ImGuiInputTextFlags_CharsNoBlank))
 	{
 		ResetConnection();
 		dirty = true;
@@ -267,7 +284,8 @@ void EmberSettings::DrawKey()
 		clearKey = dirty = true;
 		ResetConnection();
 	}
-	if (clearKey && !key[0]) Status("Saving will remove the previous key.", EditorTheme::Warning);
+	if (clearKey && !key[0])
+		Status("Saving will remove the previous key.", EditorTheme::Warning);
 }
 
 void EmberSettings::RefreshAccounts()
@@ -286,48 +304,57 @@ void EmberSettings::RefreshAccounts()
 
 bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 {
-	if (!accountsLoaded) RefreshAccounts();
+	if (!accountsLoaded)
+		RefreshAccounts();
 	ImGui::TextWrapped("Eligible requests use your ChatGPT plan or allowed credits. Ember never switches to API billing automatically.");
-	if (ImGui::TextLink("Manage usage")) SDL_OpenURL(GetProviderDetails(Provider::ChatGPT).manageUrl);
+	if (ImGui::TextLink("Manage usage"))
+		SDL_OpenURL(GetProviderDetails(Provider::ChatGPT).manageUrl);
 
-	auto selected = [&]() { return std::ranges::find(accounts, draft.chatGPTAccount, &ChatGPT::Account::id); };
+	auto selected = [&]()
+	{
+		return std::ranges::find(accounts, draft.chatGPTAccount, &ChatGPT::Account::id);
+	};
 	auto choose = [&](const std::string& id)
 	{
-		if (id == draft.chatGPTAccount) return;
+		if (id == draft.chatGPTAccount)
+			return;
 		ResetConnection();
 		draft.chatGPTAccount = id;
 		ResetModelSelection();
 		accountMessage.clear();
 		dirty = true;
 	};
-	constexpr auto add = "Add a ChatGPT account";
+	constexpr const char* add = "Add a ChatGPT account";
 	if (!accounts.empty())
 	{
-		auto it = selected();
+		std::vector<Ember::ChatGPT::Account>::iterator it = selected();
 		Label("ChatGPT account");
 		ImGui::BeginDisabled(bool(login));
 		if (ImGui::BeginCombo("##chatgptAccount", it == accounts.end() ? add : it->label.c_str()))
 		{
-			for (const auto& account : accounts)
+			for (const Ember::ChatGPT::Account& account : accounts)
 			{
 				if (ImGui::Selectable(account.label.c_str(), draft.chatGPTAccount == account.id))
 				{
 					choose(account.id);
-					if (account.enabled && ai.IsEnabled() && !test) test = ai.Test(draft);
+					if (account.enabled && ai.IsEnabled() && !test)
+						test = ai.Test(draft);
 				}
 			}
-			if (ImGui::Selectable(add, draft.chatGPTAccount.empty())) choose({});
+			if (ImGui::Selectable(add, draft.chatGPTAccount.empty()))
+				choose({});
 			ImGui::EndCombo();
 		}
 		ImGui::EndDisabled();
 	}
-	const auto account = selected();
+	const std::vector<Ember::ChatGPT::Account>::iterator account = selected();
 	const bool signedIn = account != accounts.end() && account->signedIn;
 	const bool ready = signedIn && account->enabled;
 	if (login)
 	{
 		ImGui::TextDisabled("%s", signingOut ? "Signing out..." : "Finish signing in in your browser.");
-		if (!signingOut && ImGui::Button("Cancel sign-in")) login->worker.Cancel();
+		if (!signingOut && ImGui::Button("Cancel sign-in"))
+			login->worker.Cancel();
 		return false;
 	}
 	auto start = [&](bool logout)
@@ -335,7 +362,8 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 		ResetConnection();
 		signingOut = logout;
 		accountMessage.clear();
-		if (logout) ai.CancelChatGPT(draft.chatGPTAccount);
+		if (logout)
+			ai.CancelChatGPT(draft.chatGPTAccount);
 		try
 		{
 			login = std::make_unique<ChatGPT::Login>(draft.chatGPTAccount, logout);
@@ -345,24 +373,30 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 			accountMessage = "Could not start the ChatGPT sign-in worker.";
 		}
 	};
-	if (ready) ImGui::TextDisabled("Signed in with ChatGPT");
-	else if (signedIn) Status("Allow ChatGPT plan usage to continue.", EditorTheme::Warning);
+	if (ready)
+		ImGui::TextDisabled("Signed in with ChatGPT");
+	else if (signedIn)
+		Status("Allow ChatGPT plan usage to continue.", EditorTheme::Warning);
 	ImGui::BeginDisabled(!ai.IsEnabled());
-	if (ImGui::Button(ready ? "Sign in again" : "Continue with ChatGPT")) start(false);
+	if (ImGui::Button(ready ? "Sign in again" : "Continue with ChatGPT"))
+		start(false);
 	if (account == accounts.end() && !draft.chatGPTAccount.empty() && !login)
 	{
 		Status("This account is unavailable on this computer.", EditorTheme::Warning);
-		if (ImGui::Button("Use another account")) choose({});
+		if (ImGui::Button("Use another account"))
+			choose({});
 	}
 	ImGui::EndDisabled();
 	if (signedIn)
 	{
 		Beside("Sign out");
-		if (ImGui::Button("Sign out")) start(true);
+		if (ImGui::Button("Sign out"))
+			start(true);
 		ImGui::SetItemTooltip("Signs out all Lightsteam profiles using this account on this computer.");
 	}
 	Status(accountMessage, EditorTheme::Warning);
-	if (clearKey) Status("Saving will remove the previous key.", EditorTheme::Warning);
+	if (clearKey)
+		Status("Saving will remove the previous key.", EditorTheme::Warning);
 	return ready && !login;
 }
 
@@ -380,8 +414,10 @@ void EmberSettings::FinishLogin(ModuleAI& ai)
 					draft.chatGPTAccount = login->account;
 					dirty = true;
 				}
-				if (login->welcome) ImGui::OpenPopup("Using your ChatGPT plan");
-				if (!signingOut && login->message.empty() && ai.IsEnabled()) test = ai.Test(draft);
+				if (login->welcome)
+					ImGui::OpenPopup("Using your ChatGPT plan");
+				if (!signingOut && login->message.empty() && ai.IsEnabled())
+					test = ai.Test(draft);
 			}
 			accountMessage = login->message;
 		}
@@ -392,15 +428,17 @@ void EmberSettings::FinishLogin(ModuleAI& ai)
 	{
 		ImGui::TextUnformatted("Eligible requests use your ChatGPT plan or allowed credits.");
 		ImGui::TextUnformatted("Manage your usage and app limits in ChatGPT settings.");
-		if (ImGui::Button("Got it")) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Got it"))
+			ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
 }
 
 void EmberSettings::DrawAuthentication()
 {
-	const auto vendor = KeyProvider(draft.provider);
-	if (vendor != Provider::OpenAI && vendor != Provider::Anthropic) return;
+	const Ember::Provider vendor = KeyProvider(draft.provider);
+	if (vendor != Provider::OpenAI && vendor != Provider::Anthropic)
+		return;
 
 	Label("Authentication");
 	int method = UsesPlan(draft.provider) ? 1 : 0;
@@ -411,14 +449,16 @@ void EmberSettings::DrawAuthentication()
 		ResetConnection();
 		ClearInput();
 		draft.provider = vendor;
-		if (method) draft.provider = anthropic ? Provider::ClaudeCode : Provider::ChatGPT;
+		if (method)
+			draft.provider = anthropic ? Provider::ClaudeCode : Provider::ChatGPT;
 		draft.chatGPTAccount = draft.provider == Provider::ChatGPT ? savedProfile.chatGPTAccount : "";
 		ResetModelSelection();
 		accountMessage.clear();
 		accountsLoaded = false;
 		if (method)
 		{
-			if (anthropic) draft.model = "default";
+			if (anthropic)
+				draft.model = "default";
 			draft.stream = true;
 			draft.temperature = -1;
 			draft.maxTokens = 0;
@@ -444,7 +484,8 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 	DrawAuthentication();
 	if (draft.provider == Provider::ChatGPT)
 	{
-		if (!DrawChatGPT(ai)) return;
+		if (!DrawChatGPT(ai))
+			return;
 	}
 	else if (draft.provider == Provider::ClaudeCode)
 	{
@@ -459,29 +500,40 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		ImGui::SetItemTooltip("Opens the official Claude Code login. This account is shared with your terminal.");
 		ImGui::EndDisabled();
 		Beside("Install Claude Code");
-		if (ImGui::TextLink("Install Claude Code")) SDL_OpenURL("https://code.claude.com/docs/en/setup");
+		if (ImGui::TextLink("Install Claude Code"))
+			SDL_OpenURL("https://code.claude.com/docs/en/setup");
 		Beside("Manage usage");
-		if (ImGui::TextLink("Manage usage")) SDL_OpenURL(GetProviderDetails(draft.provider).manageUrl);
+		if (ImGui::TextLink("Manage usage"))
+			SDL_OpenURL(GetProviderDetails(draft.provider).manageUrl);
 		ImGui::TextWrapped("Already signed in? Test connection to check the login. Model aliases depend on your plan.");
-		if (clearKey) Status("Saving will remove the previous key.", EditorTheme::Warning);
+		if (clearKey)
+			Status("Saving will remove the previous key.", EditorTheme::Warning);
 	}
-	else DrawKey();
+	else
+		DrawKey();
 
 	if (test && test->Done())
 	{
-		const auto& result = test->GetResult();
+		const Ember::Result& result = test->GetResult();
 		planUsage = result.planUsage;
 		failed = !result.error.empty();
-		auto catalog = failed ? nullptr : std::make_shared<Models>(result.models);
+		std::shared_ptr<std::map<std::string, Ember::ModelInfo>> catalog = failed ? nullptr : std::make_shared<Models>(result.models);
 		if (draft.provider == Provider::ChatGPT && catalog && !catalog->empty() && draft.model.empty())
 		{
-			draft.model = std::ranges::min_element(*catalog, {}, [](const auto& entry) { return entry.second.listOrder; })->first;
+			draft.model = std::ranges::min_element(*catalog, {}, [](const std::pair<const std::string, Ember::ModelInfo>& entry)
+			{
+				return entry.second.listOrder;
+			})->first;
 			dirty = true;
 		}
 		draft.RefreshEfforts(catalog);
-		if (!key[0] && !clearKey) ai.RememberModels(draft, catalog);
-		connection = failed ? result.error : "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) + (result.models.size() == 1 ? " model." : " models.");
-		if (!failed && draft.provider == Provider::ClaudeCode) connection = "Claude Code is signed in. Model access is checked when you send a request.";
+		if (!key[0] && !clearKey)
+			ai.RememberModels(draft, catalog);
+		connection = failed ? result.error
+							: "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) +
+				(result.models.size() == 1 ? " model." : " models.");
+		if (!failed && draft.provider == Provider::ClaudeCode)
+			connection = "Claude Code is signed in. Model access is checked when you send a request.";
 		switch (failed ? OpenCodeRoute::Unchecked : result.openCodeRoute)
 		{
 			case OpenCodeRoute::Unchecked:
@@ -505,7 +557,8 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 	if (test)
 	{
 		const char* note = claudeLogin ? "Continue in the Claude Code window." : "Checking connection...";
-		if (ImGui::Button(claudeLogin ? "Cancel sign-in" : "Cancel test")) ResetConnection();
+		if (ImGui::Button(claudeLogin ? "Cancel sign-in" : "Cancel test"))
+			ResetConnection();
 		Beside(note);
 		ImGui::TextDisabled("%s", note);
 	}
@@ -520,7 +573,8 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		}
 		ImGui::EndDisabled();
 		const char* note = ai.IsEnabled() ? "Refreshes models only" : "Enable Ember to test";
-		if (ai.IsEnabled() && draft.provider == Provider::ClaudeCode) note = "Checks login without generating text";
+		if (ai.IsEnabled() && draft.provider == Provider::ClaudeCode)
+			note = "Checks login without generating text";
 		if (ai.IsEnabled() && draft.provider == Provider::OpenCode)
 		{
 			note = "Checks Go coverage and refreshes models";
@@ -544,14 +598,17 @@ void EmberSettings::DrawModel()
 	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
 	const bool listed = draft.models && !draft.models->empty();
-	if (listed) ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - gap);
+	if (listed)
+		ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - gap);
 	if (ImGui::InputTextWithHint("##model", "Enter a model ID", &draft.model))
 	{
 		draft.RestoreEffort();
 		dirty = true;
 	}
-	if (!listed) return;
-	if (!draft.model.empty()) ImGui::SetItemTooltip("%s", draft.GetModelInfo().Description(draft.model).c_str());
+	if (!listed)
+		return;
+	if (!draft.model.empty())
+		ImGui::SetItemTooltip("%s", draft.GetModelInfo().Description(draft.model).c_str());
 
 	ImGui::SameLine(0, gap);
 	ImGui::SetNextWindowSizeConstraints({width, 0}, {width, ImGui::GetFrameHeightWithSpacing() * 9});
@@ -565,12 +622,15 @@ void EmberSettings::DrawModel()
 		ImGui::SetNextItemWidth(-1);
 		ImGui::InputTextWithHint("##filter", "Search models", &filter, ImGuiInputTextFlags_EscapeClearsAll);
 		bool any = false;
-		for (const auto* entry : draft.ListedModels())
+		for (const std::pair<const std::string, Ember::ModelInfo>* entry : draft.ListedModels())
 		{
-			const auto& [model, info] = *entry;
-			const auto& name = info.name.empty() ? model : info.name;
+			const std::pair<const std::string, Ember::ModelInfo>& modelPair = *entry;
+			const std::string& model = modelPair.first;
+			const Ember::ModelInfo& info = modelPair.second;
+			const std::string& name = info.name.empty() ? model : info.name;
 			if (!filter.empty() && !ImStristr(model.c_str(), nullptr, filter.c_str(), nullptr) &&
-				!ImStristr(name.c_str(), nullptr, filter.c_str(), nullptr)) continue;
+				!ImStristr(name.c_str(), nullptr, filter.c_str(), nullptr))
+				continue;
 			any = true;
 			ImGui::PushID(model.c_str());
 			if (ImGui::Selectable(name.c_str(), model == draft.model))
@@ -582,7 +642,8 @@ void EmberSettings::DrawModel()
 			ImGui::SetItemTooltip("%s", info.Description(model).c_str());
 			ImGui::PopID();
 		}
-		if (!any) ImGui::TextDisabled("No matching models");
+		if (!any)
+			ImGui::TextDisabled("No matching models");
 		ImGui::EndCombo();
 	}
 	if (draft.ModelName() != draft.model)
@@ -594,19 +655,23 @@ void EmberSettings::DrawModel()
 
 void EmberSettings::DrawAdvanced()
 {
-	const auto options = ReasoningOptions(draft);
-	if (!SupportsTemperature(draft)) draft.temperature = -1;
-	if (!ImGui::CollapsingHeader("Advanced")) return;
+	const std::vector<std::string> options = ReasoningOptions(draft);
+	if (!SupportsTemperature(draft))
+		draft.temperature = -1;
+	if (!ImGui::CollapsingHeader("Advanced"))
+		return;
 	if (!draft.model.empty())
 	{
 		bool manual = draft.inputOverrides.contains(draft.model);
 		if (ImGui::Checkbox("Override model input capabilities", &manual))
 		{
-			if (manual) draft.inputOverrides[draft.model] = draft.Inputs();
-			else draft.inputOverrides.erase(draft.model);
+			if (manual)
+				draft.inputOverrides[draft.model] = draft.Inputs();
+			else
+				draft.inputOverrides.erase(draft.model);
 			dirty = true;
 		}
-		auto inputs = draft.Inputs();
+		unsigned int inputs = draft.Inputs();
 		ImGui::BeginDisabled(!manual);
 		bool changed = ImGui::CheckboxFlags("Images", &inputs, unsigned(Vision));
 		ImGui::SameLine();
@@ -624,23 +689,29 @@ void EmberSettings::DrawAdvanced()
 			dirty = true;
 		}
 
-		const auto custom = draft.windowOverrides.find(draft.model);
+		const std::map<std::string, uint64_t>::iterator custom = draft.windowOverrides.find(draft.model);
 		int window = custom == draft.windowOverrides.end() ? 0 : int(custom->second);
 		Label("Context window (tokens)");
 		if (ImGui::InputInt("##window", &window, 0))
 		{
-			if (window > 0) draft.windowOverrides[draft.model] = window;
-			else draft.windowOverrides.erase(draft.model);
+			if (window > 0)
+				draft.windowOverrides[draft.model] = window;
+			else
+				draft.windowOverrides.erase(draft.model);
 			dirty = true;
 		}
-		const auto reported = draft.GetModelInfo().contextWindow;
-		ImGui::SetItemTooltip("%s", reported ? ("Use 0 for the size reported by the provider (" + std::to_string(reported) + ").").c_str() : "The provider did not report a size. Enter the model's limit to see context percentages.");
+		const uint64_t reported = draft.GetModelInfo().contextWindow;
+		ImGui::SetItemTooltip("%s",
+			reported ? ("Use 0 for the size reported by the provider (" + std::to_string(reported) + ").").c_str()
+					 : "The provider did not report a size. Enter the model's limit to see context percentages.");
 	}
 	if (!UsesPlan(draft.provider))
 	{
 		Label("Maximum output tokens");
 		dirty |= ImGui::InputInt("##tokens", &draft.maxTokens, 0);
-		ImGui::SetItemTooltip("%s", draft.provider == Provider::Anthropic ? "Use 0 for 4096 tokens. Anthropic requires an output limit." : "Use 0 for the default output limit.");
+		ImGui::SetItemTooltip("%s",
+			draft.provider == Provider::Anthropic ? "Use 0 for 4096 tokens. Anthropic requires an output limit."
+												  : "Use 0 for the default output limit.");
 	}
 	if (!options.empty())
 	{
@@ -657,7 +728,8 @@ void EmberSettings::DrawAdvanced()
 			};
 			select("");
 			select("default");
-			for (const auto& option : options) select(option);
+			for (const std::string& option : options)
+				select(option);
 			ImGui::EndCombo();
 		}
 	}
@@ -676,9 +748,12 @@ void EmberSettings::DrawAdvanced()
 			dirty |= ImGui::SliderNumber("##temperature", &draft.temperature, 0.f, limit, "", ImGuiSliderFlags_AlwaysClamp);
 		}
 	}
-	else draft.temperature = -1;
-	if (draft.provider != Provider::ChatGPT) dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
-	if (draft.provider == Provider::ClaudeCode) ImGui::SetItemTooltip("Plain text can stream. Editor actions are shown after validation.");
+	else
+		draft.temperature = -1;
+	if (draft.provider != Provider::ChatGPT)
+		dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
+	if (draft.provider == Provider::ClaudeCode)
+		ImGui::SetItemTooltip("Plain text can stream. Editor actions are shown after validation.");
 	Label("Timeout (seconds)");
 	dirty |= ImGui::InputInt("##timeout", &draft.timeout, 0);
 	ImGui::SetItemTooltip("0 disables the timeout. Enter 1 to 3600 seconds to limit each request. You can always use Stop.");
@@ -686,7 +761,7 @@ void EmberSettings::DrawAdvanced()
 
 void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 {
-	auto it = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
+	std::vector<Ember::Profile>::const_iterator it = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
 	ImGui::TextUnformatted("Provider profile");
 	ImGui::SetNextItemWidth(-1);
 	const char* preview = it == ai.Profiles().end() ? "Select a saved profile" : it->name.c_str();
@@ -698,15 +773,17 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 			opt.model.clear();
 			opt.comfy = false;
 		}
-		for (auto& p : ai.Profiles())
+		for (const Ember::Profile& p : ai.Profiles())
 		{
-			if (UsesPlan(p.provider)) continue;
+			if (UsesPlan(p.provider))
+				continue;
 			if (ImGui::Selectable(p.name.c_str(), p.id == opt.profile))
 			{
 				opt.profile = p.id;
 				opt.comfy = false;
 				opt.model.clear();
-				if (p.ImageGeneration() == ImageRoute::Images) opt.model = p.model;
+				if (p.ImageGeneration() == ImageRoute::Images)
+					opt.model = p.model;
 			}
 		}
 		ImGui::EndCombo();
@@ -714,18 +791,20 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 	it = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
 	if (opt.Automatic())
 	{
-		auto resolved = opt;
-		auto issue = ResolveImageOptions(resolved, ai.Active());
-		if (!issue.empty()) ImGui::TextWrapped("%s Choose an image provider above.", issue.c_str());
+		ImageOptions resolved = opt;
+		std::string issue = ResolveImageOptions(resolved, ai.Active());
+		if (!issue.empty())
+			ImGui::TextWrapped("%s Choose an image provider above.", issue.c_str());
 		else
 		{
-			const auto& active = *ai.Active();
+			const Ember::Profile& active = *ai.Active();
 			ImGui::TextWrapped("%s / %s", active.name.c_str(), resolved.model.c_str());
 			if (active.GetModelInfo().imageRoute == ImageRoute::Unknown)
 			{
 				ImGui::TextWrapped("Image support is unconfirmed. Ember will try one request. Charges may apply.");
 			}
-			else ImGui::TextDisabled("%s", ImageWorkflow(resolved));
+			else
+				ImGui::TextDisabled("%s", ImageWorkflow(resolved));
 		}
 	}
 	else if (it != ai.Profiles().end())
@@ -743,33 +822,39 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 	Label("Size and aspect");
 	if (ImGui::BeginCombo("##resolution", opt.size.c_str()))
 	{
-		for (auto size : {"1024x1024", "1536x1024", "1024x1536", "512x512", "1280x720", "720x1280"})
+		for (const char* size : {"1024x1024", "1536x1024", "1024x1536", "512x512", "1280x720", "720x1280"})
 		{
-			if (ImGui::Selectable(size, opt.size == size)) opt.size = size;
+			if (ImGui::Selectable(size, opt.size == size))
+				opt.size = size;
 		}
 		ImGui::EndCombo();
 	}
 	Label("Quality");
 	if (ImGui::BeginCombo("##quality", opt.quality.c_str()))
 	{
-		for (auto quality : {"auto", "low", "medium", "high"})
+		for (const char* quality : {"auto", "low", "medium", "high"})
 		{
-			if (ImGui::Selectable(quality, opt.quality == quality)) opt.quality = quality;
+			if (ImGui::Selectable(quality, opt.quality == quality))
+				opt.quality = quality;
 		}
 		ImGui::EndCombo();
 	}
 	Label("Image count");
 	ImGui::SliderInt("##count", &opt.count, 1, 4);
-	if (!opt.comfy) ImGui::Checkbox("Transparent background", &opt.transparent);
+	if (!opt.comfy)
+		ImGui::Checkbox("Transparent background", &opt.transparent);
 	ImGui::TextWrapped("Attach reference images to edit. The chosen provider must support the requested options.");
 }
 
 void EmberSettings::DrawImages(ModuleAI& ai)
 {
-	if (!images) images = ai.GetImages();
-	ImGui::TextWrapped("Automatic uses Ember's active model when supported. Choose a compatible Images API or ComfyUI profile to override it. Image requests follow your approval settings and may incur charges.");
+	if (!images)
+		images = ai.GetImages();
+	ImGui::TextWrapped(
+		"Automatic uses Ember's active model when supported. Choose a compatible Images API or ComfyUI profile to override it. Image requests follow your approval settings and may incur charges.");
 	ImageControls(ai, *images);
-	if (ImGui::Button("Save image settings")) imageError = ai.SetImages(*images);
+	if (ImGui::Button("Save image settings"))
+		imageError = ai.SetImages(*images);
 	Status(imageError, EditorTheme::Error);
 }
 
@@ -813,13 +898,14 @@ namespace
 		ImGui::PushID(rule.key);
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		auto entry = settings.overrides.find(rule.key);
+		std::map<std::string, Ember::ApprovalOverride>::iterator entry = settings.overrides.find(rule.key);
 		bool enabled = entry != settings.overrides.end() && entry->second.enabled;
 		bool changed = ImGui::Checkbox("##override", &enabled);
 		ImGui::SetItemTooltip("Override Global for %s", rule.label);
 		if (changed)
 		{
-			auto it = settings.overrides.try_emplace(rule.key, ApprovalOverride{settings.GetPolicy(rule.key), enabled}).first;
+			std::map<std::string, Ember::ApprovalOverride>::iterator it =
+				settings.overrides.try_emplace(rule.key, ApprovalOverride{settings.GetPolicy(rule.key), enabled}).first;
 			it->second.enabled = enabled;
 		}
 		ImGui::TableNextColumn();
@@ -828,7 +914,8 @@ namespace
 		const bool vaultDefault = !enabled && settings.global == Policy::Automatic && std::string_view(rule.key) == "vault_inspect";
 		if (vaultDefault)
 		{
-			ImGui::SetItemTooltip("Ember and its workers can inspect game assets when you ask to use the Vault for this task. Other content requires approval.");
+			ImGui::SetItemTooltip(
+				"Ember and its workers can inspect game assets when you ask to use the Vault for this task. Other content requires approval.");
 		}
 		ImGui::TableNextColumn();
 		ImGui::BeginDisabled(!enabled);
@@ -836,7 +923,8 @@ namespace
 		Policy policy = settings.GetPolicy(rule.key);
 		if (vaultDefault)
 		{
-			if (ImGui::BeginCombo("##policy", "Ask unless requested")) ImGui::EndCombo();
+			if (ImGui::BeginCombo("##policy", "Ask unless requested"))
+				ImGui::EndCombo();
 		}
 		else if (PolicyPicker("##policy", policy))
 		{
@@ -851,7 +939,7 @@ namespace
 
 void EmberSettings::DrawApprovals(ModuleAI& ai)
 {
-	auto settings = ai.GetApprovals();
+	Ember::Approvals settings = ai.GetApprovals();
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float em = ImGui::GetFontSize();
 	const float pickerWidth = ImGui::CalcTextSize("Ask once per task").x + ImGui::GetFrameHeight() * 1.6f;
@@ -888,16 +976,16 @@ void EmberSettings::DrawApprovals(ModuleAI& ai)
 		{
 			continue;
 		}
-		const auto* category = approvalCategories[i];
+		const char* category = approvalCategories[i];
 		const ApprovalRule* matches[IM_ARRAYSIZE(approvalRules)];
 		int count = 0;
-		for (const auto& rule : approvalRules)
+		for (const Ember::ApprovalRule& rule : approvalRules)
 		{
 			if (std::string_view(rule.category) != category)
 			{
 				continue;
 			}
-			auto entry = settings.overrides.find(rule.key);
+			std::map<std::string, Ember::ApprovalOverride>::iterator entry = settings.overrides.find(rule.key);
 			if (overriddenOnly && (entry == settings.overrides.end() || !entry->second.enabled))
 			{
 				continue;
@@ -947,7 +1035,8 @@ void EmberSettings::DrawApprovals(ModuleAI& ai)
 		ImGui::TextDisabled("No matching approvals");
 	}
 	ImGui::Spacing();
-	ImGui::TextWrapped("Applies to all projects. Automatic can discard unsaved work, run project code and send paid image requests. Window permissions still apply.");
+	ImGui::TextWrapped(
+		"Applies to all projects. Automatic can discard unsaved work, run project code and send paid image requests. Window permissions still apply.");
 	if (ImGui::Button("Reset approvals"))
 	{
 		ImGui::OpenPopup("Reset approvals?");
@@ -984,8 +1073,8 @@ void EmberSettings::DrawPermissions(ModuleAI& ai)
 	ImGui::TextWrapped("Choose which windows Ember can use, open, close or capture across all projects and providers. "
 					   "During tasks, Ember can send screenshots of permitted windows to the active model without another prompt.");
 	ImGui::TextDisabled("Only you can change permissions. API keys are never shared with the model.");
-	auto grants = ai.GetPermissions();
-	for (auto group : windowGroups)
+	Ember::Permissions grants = ai.GetPermissions();
+	for (Ember::WindowGroup group : windowGroups)
 	{
 		ImGui::PushID(group.title);
 		ImGui::Spacing();
@@ -1000,17 +1089,20 @@ void EmberSettings::DrawPermissions(ModuleAI& ai)
 		ImGui::SameLine();
 		if (ImGui::TreeNodeEx(group.title, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
 		{
-			for (auto panel : panels)
+			for (Ember::Panel panel : panels)
 			{
-				if (group.members & panel.bit) ImGui::CheckboxFlags(panel.title, &grants, panel.bit);
+				if (group.members & panel.bit)
+					ImGui::CheckboxFlags(panel.title, &grants, panel.bit);
 			}
 			ImGui::TreePop();
 		}
 		ImGui::PopID();
 	}
 	ImGui::Spacing();
-	if (ImGui::Button("Reset to defaults")) grants = Access::defaults;
-	if (grants != ai.GetPermissions()) permissionError = ai.SetPermissions(grants);
+	if (ImGui::Button("Reset to defaults"))
+		grants = Access::defaults;
+	if (grants != ai.GetPermissions())
+		permissionError = ai.SetPermissions(grants);
 	Status(permissionError, EditorTheme::Error);
 }
 
@@ -1018,18 +1110,21 @@ void EmberSettings::Draw(ModuleAI& ai)
 {
 	// Chat can change the active profile and model while Configuration is closed.
 	// Keep an unsaved edit (including a replacement key) bound to its original profile.
-	const auto* active = ai.Active();
+	const Ember::Profile* active = ai.Active();
 	const std::string activeId = active ? active->id : "";
-	if (!loaded || (!dirty && lastActive != activeId)) Load(active);
+	if (!loaded || (!dirty && lastActive != activeId))
+		Load(active);
 	if (!draft.id.empty())
 	{
-		const auto it = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
+		const std::vector<Ember::Profile>::const_iterator it = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
 		if (it != ai.Profiles().end())
 		{
 			if (SameConnection(draft, *it))
 			{
-				if (draft.model == savedProfile.model) draft.model = it->model;
-				if (draft.modelEfforts == savedProfile.modelEfforts) draft.modelEfforts = it->modelEfforts;
+				if (draft.model == savedProfile.model)
+					draft.model = it->model;
+				if (draft.modelEfforts == savedProfile.modelEfforts)
+					draft.modelEfforts = it->modelEfforts;
 				draft.rejectedEfforts = it->rejectedEfforts;
 				draft.discoveryFailed = it->discoveryFailed;
 				if (!key[0] && !clearKey && !test)
@@ -1038,7 +1133,8 @@ void EmberSettings::Draw(ModuleAI& ai)
 					draft.RestoreEffort();
 				}
 			}
-			if (draft.temperature == savedProfile.temperature) draft.temperature = it->temperature;
+			if (draft.temperature == savedProfile.temperature)
+				draft.temperature = it->temperature;
 			savedProfile = *it;
 		}
 	}
@@ -1053,8 +1149,9 @@ void EmberSettings::Draw(ModuleAI& ai)
 	if (ImGui::Button("Save profile"))
 	{
 		// The chat's context panel can change thresholds while this page holds a draft.
-		const auto saved = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
-		if (saved != ai.Profiles().end()) draft.compactAt = saved->compactAt;
+		const std::vector<Ember::Profile>::const_iterator saved = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
+		if (saved != ai.Profiles().end())
+			draft.compactAt = saved->compactAt;
 		error = ai.Save(draft, key, clearKey && !key[0]);
 		if (error.empty())
 		{
@@ -1066,12 +1163,16 @@ void EmberSettings::Draw(ModuleAI& ai)
 	Beside("Discard");
 	if (ImGui::Button("Discard"))
 	{
-		const auto& profiles = ai.Profiles();
-		auto it = std::find_if(profiles.begin(), profiles.end(), [this](const Profile& p) { return p.id == draft.id; });
+		const std::vector<Ember::Profile>& profiles = ai.Profiles();
+		std::vector<Ember::Profile>::const_iterator it = std::find_if(profiles.begin(), profiles.end(), [this](const Profile& p)
+		{
+			return p.id == draft.id;
+		});
 		Load(it != profiles.end() ? &*it : ai.Active());
 	}
 	ImGui::EndDisabled();
 	Status(error, EditorTheme::Error);
-	if (error.empty() && dirty) ImGui::TextDisabled("Unsaved profile changes");
+	if (error.empty() && dirty)
+		ImGui::TextDisabled("Unsaved profile changes");
 	lastActive = ai.Active() ? ai.Active()->id : "";
 }

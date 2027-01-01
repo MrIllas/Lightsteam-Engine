@@ -14,7 +14,7 @@ ModuleEvolveEmber::~ModuleEvolveEmber() = default;
 
 bool ModuleEvolveEmber::Start()
 {
-	auto* editor = app->editor;
+	ModuleEditor* editor = app->editor;
 	ModuleAI& ai = *editor->ai;
 	evolve = std::make_unique<Ember::EvolveEmber>(ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
 	window = std::make_unique<WindowEvolveEmber>(*app, *evolve);

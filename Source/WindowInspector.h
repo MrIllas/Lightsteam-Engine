@@ -33,7 +33,7 @@ public:
 
 	void Update() override;
 	void DrawWorkspace(const WindowScene* sceneView, PanelMaximizer* maximizer);
-	bool HasOptions() const override { return true; }
+	bool HasOptions() const override;
 	void DrawOptions() override;
 	void SetAdaptive(bool value);
 	void LoadSettings(const pugi::xml_node& settings);

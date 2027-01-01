@@ -28,7 +28,8 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	PHYSFS_Version versionPhys;
 	PHYSFS_getLinkedVersion(&versionPhys);
 
-	vSdl = "SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(version)) + "." + std::to_string(SDL_VERSIONNUM_MINOR(version)) + "." + std::to_string(SDL_VERSIONNUM_MICRO(version));
+	vSdl = "SDL " + std::to_string(SDL_VERSIONNUM_MAJOR(version)) + "." + std::to_string(SDL_VERSIONNUM_MINOR(version)) + "." +
+		std::to_string(SDL_VERSIONNUM_MICRO(version));
 	vImGui = "DearImGui " + std::string(ImGui::GetVersion());
 	vImGuiFileDialog = "ImGuiFileDialog " + std::string(IGFD_VERSION);
 	vImGuiColorTextEdit = "ImGuiColorTextEdit " + std::string("22dd074");
@@ -36,12 +37,14 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vJolt = "Jolt Physics 5.7.0";
 	vVulkan = "Vulkan " + Graphics::ApiVersion();
 	vNlohmann = "Nlohmann ";
-	vNlohmann += std::to_string(NLOHMANN_JSON_VERSION_MAJOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_MINOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_PATCH);
-	vAssimp = "Assimp " + std::to_string(aiGetVersionMajor()) + "." + std::to_string(aiGetVersionMinor()) + "." + std::to_string(aiGetVersionPatch());
+	vNlohmann += std::to_string(NLOHMANN_JSON_VERSION_MAJOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_MINOR) + "." +
+		std::to_string(NLOHMANN_JSON_VERSION_PATCH);
+	vAssimp =
+		"Assimp " + std::to_string(aiGetVersionMajor()) + "." + std::to_string(aiGetVersionMinor()) + "." + std::to_string(aiGetVersionPatch());
 	vPhysfs = "PhysFS " + std::to_string(versionPhys.major) + "." + std::to_string(versionPhys.minor) + "." + std::to_string(versionPhys.patch);
 
-	vPugiXml = "PugiXML " + std::to_string(PUGIXML_VERSION / 1000) + "." +
-		std::to_string(PUGIXML_VERSION / 10 % 100) + "." + std::to_string(PUGIXML_VERSION % 10);
+	vPugiXml = "PugiXML " + std::to_string(PUGIXML_VERSION / 1000) + "." + std::to_string(PUGIXML_VERSION / 10 % 100) + "." +
+		std::to_string(PUGIXML_VERSION % 10);
 }
 
 WindowAbout::~WindowAbout()
@@ -119,10 +122,13 @@ void WindowAbout::MyLicense()
 	ImGui::NewLine();
 	ImGui::TextWrapped("Copyright (c) 2026 Robert Recorda i Illas");
 	ImGui::NewLine();
-	ImGui::TextWrapped("Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files(the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions : ");
+	ImGui::TextWrapped(
+		"Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files(the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions : ");
 	ImGui::NewLine();
-	ImGui::TextWrapped("The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.");
+	ImGui::TextWrapped(
+		"The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.");
 	ImGui::NewLine();
-	ImGui::TextWrapped("THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.");
+	ImGui::TextWrapped(
+		"THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.");
 }
 #pragma endregion About Text

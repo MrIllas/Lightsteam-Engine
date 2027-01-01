@@ -4,16 +4,18 @@
 
 void WindowProjectSettings::DrawRayQuality(RayQuality& rays)
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
 	if (!Graphics::RayQueriesSupported())
 	{
 		ImGui::TextWrapped("Ray queries are unavailable on this device. Forward+ lighting remains active.");
 	}
-	if (!ImGui::CollapsingHeader("Hardware ray tracing", ImGuiTreeNodeFlags_DefaultOpen)) return;
+	if (!ImGui::CollapsingHeader("Hardware ray tracing", ImGuiTreeNodeFlags_DefaultOpen))
+		return;
 	dirty |= ImGui::Checkbox("Ray-traced shadows", &rays.rayShadows);
 	dirty |= ImGui::Checkbox("Ray-traced reflections", &rays.rayReflections);
 	dirty |= ImGui::Checkbox("Ray-traced diffuse bounce", &rays.rayGI);
-	if (!rays.rayShadows && !rays.rayReflections && !rays.rayGI) return;
+	if (!rays.rayShadows && !rays.rayReflections && !rays.rayGI)
+		return;
 	dirty |= ImGui::Checkbox("Half resolution", &rays.rayHalfResolution);
 	dirty |= ImGui::SliderInt("Samples per pixel", &rays.raySamples, 1, 8, "%d", clamp);
 	dirty |= ImGui::DragFloat("Ray distance", &rays.rayDistance, .2f, .1f, 10000, "%.1f m", clamp);

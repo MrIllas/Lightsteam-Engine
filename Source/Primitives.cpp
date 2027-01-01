@@ -23,8 +23,9 @@
 
 std::string Primitives::DefaultMaterial()
 {
-	const auto meta = std::string(folder) + "/" + material + ".meta";
-	if (!std::filesystem::exists(meta)) return {};
+	const std::string meta = std::string(folder) + "/" + material + ".meta";
+	if (!std::filesystem::exists(meta))
+		return {};
 	return nlohmann::json::parse(GameFiles::Read(meta)).at("UUID");
 }
 
@@ -34,28 +35,32 @@ namespace
 
 	std::string EmberAsset(ProjectFolder& folder, const char* name)
 	{
-		auto* file = folder.GetFile((emberPackage / name).generic_string());
-		if (!file || file->resUuid.empty()) throw std::runtime_error(std::string("Missing Ember asset ") + name);
+		ProjectItem* file = folder.GetFile((emberPackage / name).generic_string());
+		if (!file || file->resUuid.empty())
+			throw std::runtime_error(std::string("Missing Ember asset ") + name);
 		return file->resUuid;
 	}
 
 	ProjectFolder& InstallEmber(ModuleResources& resources)
 	{
 		namespace fs = std::filesystem;
-		const auto source = GameFiles::Binaries() / "Resources/Ember";
+		const std::filesystem::path source = GameFiles::Binaries() / "Resources/Ember";
 		fs::create_directories(emberPackage);
-		for (auto file : {"Ember.fbx", "Ember_Diffuse.png", "EmberController.cs", "Ember.animator"})
+		for (const char* file : {"Ember.fbx", "Ember_Diffuse.png", "EmberController.cs", "Ember.animator"})
 		{
-			if (!fs::exists(emberPackage / file)) fs::copy_file(source / file, emberPackage / file);
+			if (!fs::exists(emberPackage / file))
+				fs::copy_file(source / file, emberPackage / file);
 		}
-		auto* packages = FileSystemProperties::Instance()->packagesFolder;
+		ProjectFolder* packages = FileSystemProperties::Instance()->packagesFolder;
 		ProjectManager::FolderSystemUpdate(packages, true);
 		ProjectFolder* folder = nullptr;
-		for (auto* child : packages->children)
+		for (ProjectFolder* child : packages->children)
 		{
-			if (child->path == emberPackage.generic_string()) folder = child;
+			if (child->path == emberPackage.generic_string())
+				folder = child;
 		}
-		if (!folder) throw std::runtime_error("Missing Ember package");
+		if (!folder)
+			throw std::runtime_error("Missing Ember package");
 		resources.RefreshPackage(folder);
 		if (!fs::exists(emberPackage / "Ember.material"))
 		{
@@ -70,20 +75,23 @@ namespace
 
 	std::unique_ptr<GameObject> CreateEmber(ProjectFolder& folder)
 	{
-		auto* model = ResourceProperties::Instance()->Find<ResourceModel>(EmberAsset(folder, "Ember.fbx").c_str());
-		if (!model) throw std::runtime_error("Missing Ember model");
-		auto object = std::unique_ptr<GameObject>(MeshImporter::ImportFromProject(model));
-		if (!object) throw std::runtime_error("Cannot instantiate Ember");
-		auto* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
-		if (!animator) throw std::runtime_error("Ember has no animation rig");
+		ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(EmberAsset(folder, "Ember.fbx").c_str());
+		if (!model)
+			throw std::runtime_error("Missing Ember model");
+		std::unique_ptr<GameObject> object = std::unique_ptr<GameObject>(MeshImporter::ImportFromProject(model));
+		if (!object)
+			throw std::runtime_error("Cannot instantiate Ember");
+		ComponentAnimator* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
+		if (!animator)
+			throw std::runtime_error("Ember has no animation rig");
 		animator->settings.update(Animation::Json::parse(GameFiles::Read(emberPackage / "Ember.animator")));
 		animator->settings["controller"] = EmberAsset(folder, "Ember.animator");
 		animator->Reset();
-		for (auto* renderer : object->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER))
+		for (ComponentMeshRenderer* renderer : object->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER))
 		{
 			renderer->AssignMaterial(EmberAsset(folder, "Ember.material"));
 		}
-		auto* controller = static_cast<ComponentCharacterController*>(object->CreateComponent(CHARACTER_CONTROLLER));
+		ComponentCharacterController* controller = static_cast<ComponentCharacterController*>(object->CreateComponent(CHARACTER_CONTROLLER));
 		controller->settings.height = 1.f;
 		controller->settings.radius = .32f;
 		controller->settings.center = {0, .5f, 0};
@@ -93,22 +101,25 @@ namespace
 
 	void AttachEmberController(GameObject& object)
 	{
-		auto& project = Authoring::GetProject();
-		auto refreshed = project.Refresh();
-		if (!refreshed.ok) throw std::runtime_error(refreshed.Message());
-		auto& document = project.Buffers().at(Authoring::emberController);
-		auto* scripts = static_cast<ComponentScript*>(object.CreateComponent(SCRIPT));
+		Authoring::Project& project = Authoring::GetProject();
+		Authoring::Result refreshed = project.Refresh();
+		if (!refreshed.ok)
+			throw std::runtime_error(refreshed.Message());
+		const Authoring::Document& document = project.Buffers().at(Authoring::emberController);
+		ComponentScript* scripts = static_cast<ComponentScript*>(object.CreateComponent(SCRIPT));
 		scripts->entries.push_back({LS_UUID::Generate(), document.id, "Lightsteam.Characters.EmberController"});
-		if (!project.Types().contains(scripts->entries.back().className)) project.Compile();
+		if (!project.Types().contains(scripts->entries.back().className))
+			project.Compile();
 	}
 }
 
 GameObject* Primitives::PlaceEmber(ModuleResources& resources, GameObject* parent)
 {
-	if (!parent || !GameTime::IsStopped()) return nullptr;
+	if (!parent || !GameTime::IsStopped())
+		return nullptr;
 	try
 	{
-		auto object = CreateEmber(InstallEmber(resources));
+		std::unique_ptr<GameObject> object = CreateEmber(InstallEmber(resources));
 		AttachEmberController(*object);
 		parent->AddChildren(object.get());
 		SceneProperties::Instance()->Select(object.get(), false);
@@ -123,18 +134,19 @@ GameObject* Primitives::PlaceEmber(ModuleResources& resources, GameObject* paren
 
 GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 {
-	auto* packages = FileSystemProperties::Instance()->packagesFolder;
-	auto* pool = ResourceProperties::Instance();
+	ProjectFolder* packages = FileSystemProperties::Instance()->packagesFolder;
+	ResourceProperties* pool = ResourceProperties::Instance();
 	ResourceModel* model = nullptr;
 	ResourceMaterial* surface = nullptr;
-	for (auto* package : packages->children)
+	for (ProjectFolder* package : packages->children)
 	{
-		if (package->path != folder) continue;
-		if (auto* item = package->GetFile(package->path + "/" + shape.file))
+		if (package->path != folder)
+			continue;
+		if (ProjectItem* item = package->GetFile(package->path + "/" + shape.file))
 		{
 			model = pool->Find<ResourceModel>(item->resUuid.c_str());
 		}
-		if (auto* item = package->GetFile(package->path + "/" + material))
+		if (ProjectItem* item = package->GetFile(package->path + "/" + material))
 		{
 			surface = pool->Find<ResourceMaterial>(item->resUuid.c_str());
 		}
@@ -147,12 +159,13 @@ GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 			throw std::runtime_error("Missing primitive mesh or default material in Packages/Primitives.");
 		}
 
-		auto object = std::make_unique<GameObject>(shape.name);
-		auto* renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
+		std::unique_ptr<GameObject> object = std::make_unique<GameObject>(shape.name);
+		ComponentMeshRenderer* renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 		renderer->AssignMesh(model->meshes.front()->GetUUID());
 		ComponentColliders::AddPrimitive(object.get(), shape.name);
 		renderer->AssignMaterial(surface->GetUUID());
-		if (!renderer->GetSharedMaterial()) throw std::runtime_error("Cannot load the default material.");
+		if (!renderer->GetSharedMaterial())
+			throw std::runtime_error("Cannot load the default material.");
 
 		parent->AddChildren(object.get());
 		SceneProperties::Instance()->UnselectGO();

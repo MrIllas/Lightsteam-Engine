@@ -9,10 +9,9 @@
 #include "Pipelines/Polyx/PolyxSettings.h"
 #include "Pipelines/RayTracing/RayQuality.h"
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, dynamicResolution, minRenderScale,
-	frameBudget, temporalUpscaling, shadowResolution, shadowDistance,
-	antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples,
-	gtao, contactShadows, softShadows, screenReflections, cacheShadows)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, dynamicResolution, minRenderScale, frameBudget, temporalUpscaling,
+	shadowResolution, shadowDistance, antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples, gtao, contactShadows, softShadows,
+	screenReflections, cacheShadows)
 
 struct GraphicsProfile
 {
@@ -77,8 +76,7 @@ struct GameConfig
 	static bool ValidProductName(const std::string& product);
 	void Validate() const;
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, graphics, uiBackend, uiTheme, uiScale,
-												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
-												ignoredCollisions, audio, gameId)
+		reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity, ignoredCollisions, audio, gameId)
 };
 
 namespace GameFiles

@@ -35,6 +35,6 @@ namespace Ember
 		void* player = nullptr;
 		void Play(const fs::path& source, bool showWindow = true);
 		void Stop();
-		~MediaPlayer() { Stop(); }
+		~MediaPlayer();
 	};
 }

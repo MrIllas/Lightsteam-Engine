@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 // A thin bar along the bottom of the editor. It opens the Library on the left and shows background tasks on the right.
 class EditorStatusBar
@@ -19,7 +19,7 @@ public:
 	void Raise() const;
 	// Closes the task list after a click outside it, like a menu. Call it after Draw. Returns true when it did.
 	bool DismissTasks();
-	void CloseTasks() { tasksOpen = false; }
+	void CloseTasks();
 
 private:
 	bool DrawLibrary(bool open, float& width);

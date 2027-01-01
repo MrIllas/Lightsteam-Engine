@@ -16,8 +16,8 @@ public:
 	static const Ember::Worker* Recipient(const std::string& draft, const Ember::Team* team);
 	static std::string MessageBody(const std::string& draft);
 	Action Draw(ModuleAI& ai, Ember::Conversation& chat, float height, bool canSend, bool focus, Ember::ChatSession* chatSession = nullptr);
-	bool Writing() const { return mentions.Active(); }
-	bool Suggesting() const { return mentions.Suggesting(); }
+	bool Writing() const;
+	bool Suggesting() const;
 	std::string error;
 	EmberContextPanel context;
 	std::function<void(float size)> attachButton;

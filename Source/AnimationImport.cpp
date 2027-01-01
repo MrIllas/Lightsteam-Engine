@@ -82,49 +82,53 @@ namespace Animation
 	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1, bool logWarnings)
 	{
 		const size_t count = mesh.vertices.size();
-		if (skin && skin->influences.size() != count) throw std::runtime_error("Mismatched skin weights");
+		if (skin && skin->influences.size() != count)
+			throw std::runtime_error("Mismatched skin weights");
 		std::vector<int> orientation(count);
 		std::vector<uint32_t> opposite(count, UINT32_MAX);
 		std::vector<float3> tangents(count, float3::zero);
 		unsigned degenerate = 0;
 		auto uv = [&](uint32_t index)
 		{
-			const auto& vertex = mesh.vertices.at(index);
+			const Vertex& vertex = mesh.vertices.at(index);
 			return useUV1 ? vertex.uv1 : vertex.texCoords;
 		};
 		for (size_t face = 0; face + 2 < mesh.indices.size(); face += 3)
 		{
-			const auto a = mesh.indices[face];
-			const auto b = mesh.indices[face + 1];
-			const auto c = mesh.indices[face + 2];
-			const auto u = uv(b) - uv(a);
-			const auto v = uv(c) - uv(a);
+			const unsigned int a = mesh.indices[face];
+			const unsigned int b = mesh.indices[face + 1];
+			const unsigned int c = mesh.indices[face + 2];
+			const float2 u = uv(b) - uv(a);
+			const float2 v = uv(c) - uv(a);
 			const float determinant = u.x * v.y - u.y * v.x;
 			if (fabsf(determinant) < 1e-12f)
 			{
 				++degenerate;
 				continue;
 			}
-			const auto edgeU = mesh.vertices[b].position - mesh.vertices[a].position;
-			const auto edgeV = mesh.vertices[c].position - mesh.vertices[a].position;
-			const auto tangent = (edgeU * v.y - edgeV * u.y) / determinant;
-			const auto bitangent = (edgeV * u.x - edgeU * v.x) / determinant;
+			const float3 edgeU = mesh.vertices[b].position - mesh.vertices[a].position;
+			const float3 edgeV = mesh.vertices[c].position - mesh.vertices[a].position;
+			const float3 tangent = (edgeU * v.y - edgeV * u.y) / determinant;
+			const float3 bitangent = (edgeV * u.x - edgeU * v.x) / determinant;
 			for (size_t corner = face; corner < face + 3; ++corner)
 			{
-				auto& index = mesh.indices[corner];
-				const auto& normal = mesh.vertices[index].normal;
+				unsigned int& index = mesh.indices[corner];
+				const float3& normal = mesh.vertices[index].normal;
 				int sign = normal.Cross(tangent).Dot(bitangent) < 0 ? -1 : 1;
-				if (flippedV) sign = -sign;
+				if (flippedV)
+					sign = -sign;
 				// Split a shared vertex where the texture basis changes handedness.
 				if (orientation[index] && orientation[index] != sign)
 				{
-					auto& copy = opposite[index];
+					unsigned int& copy = opposite[index];
 					if (copy == UINT32_MAX)
 					{
-						if (mesh.vertices.size() >= UINT32_MAX) throw std::runtime_error("Too many tangent seams");
+						if (mesh.vertices.size() >= UINT32_MAX)
+							throw std::runtime_error("Too many tangent seams");
 						copy = uint32_t(mesh.vertices.size());
 						mesh.vertices.push_back(mesh.vertices[index]);
-						if (skin) skin->influences.push_back(skin->influences[index]);
+						if (skin)
+							skin->influences.push_back(skin->influences[index]);
 						tangents.push_back(float3::zero);
 						orientation.push_back(sign);
 					}
@@ -136,24 +140,28 @@ namespace Animation
 		}
 		if (skin && mesh.vertices.size() > count)
 		{
-			for (auto& [name, deltas] : skin->shapes)
+			for (std::pair<const std::string, std::vector<Animation::Delta>>& nameEntry : skin->shapes)
 			{
-				const auto original = deltas.size();
+				std::vector<Animation::Delta>& deltas = nameEntry.second;
+				const size_t original = deltas.size();
 				for (size_t i = 0; i < original; ++i)
 				{
-					auto delta = deltas[i];
+					Animation::Delta delta = deltas[i];
 					delta.vertex = opposite.at(delta.vertex);
-					if (delta.vertex != UINT32_MAX) deltas.push_back(delta);
+					if (delta.vertex != UINT32_MAX)
+						deltas.push_back(delta);
 				}
 			}
 		}
-		if (logWarnings && degenerate) LOG(LOG_TYPE::ATTENTION, "Degenerate UVs on %u triangles. Using fallback tangents.", degenerate);
+		if (logWarnings && degenerate)
+			LOG(LOG_TYPE::ATTENTION, "Degenerate UVs on %u triangles. Using fallback tangents.", degenerate);
 		for (size_t i = 0; i < mesh.vertices.size(); ++i)
 		{
-			auto& vertex = mesh.vertices[i];
-			auto normal = vertex.normal;
-			if (normal.LengthSq() > 1e-12f) normal.Normalize();
-			auto tangent = tangents[i] - normal * normal.Dot(tangents[i]);
+			Vertex& vertex = mesh.vertices[i];
+			float3 normal = vertex.normal;
+			if (normal.LengthSq() > 1e-12f)
+				normal.Normalize();
+			float3 tangent = tangents[i] - normal * normal.Dot(tangents[i]);
 			if (tangent.LengthSq() < 1e-12f)
 			{
 				tangent = fabsf(normal.x) < .9f ? float3::unitX : float3::unitY;
@@ -185,13 +193,15 @@ namespace Animation
 		{
 			rig.skins.at(node.mMeshes[i]).node = id;
 		}
-		for (unsigned i = 0; i < node.mNumChildren; ++i) AddNode(rig, *node.mChildren[i], id);
+		for (unsigned i = 0; i < node.mNumChildren; ++i)
+			AddNode(rig, *node.mChildren[i], id);
 	}
 
 	static std::string ShapeName(const aiMesh& mesh, unsigned index)
 	{
-		const auto& name = mesh.mAnimMeshes[index]->mName;
-		if (name.length) return name.C_Str();
+		const aiString& name = mesh.mAnimMeshes[index]->mName;
+		if (name.length)
+			return name.C_Str();
 		return std::string(mesh.mName.C_Str()) + "." + std::to_string(index);
 	}
 
@@ -200,33 +210,38 @@ namespace Animation
 		skin.influences.resize(mesh.mNumVertices);
 		for (unsigned i = 0; i < mesh.mNumBones; ++i)
 		{
-			const auto& source = *mesh.mBones[i];
+			const aiBone& source = *mesh.mBones[i];
 			Joint joint;
 			joint.bone = rig.Index(source.mName.C_Str());
-			if (joint.bone < 0) throw std::runtime_error("Mesh references a missing bone");
+			if (joint.bone < 0)
+				throw std::runtime_error("Mesh references a missing bone");
 			for (int row = 0; row < 4; ++row)
 			{
-				for (int col = 0; col < 4; ++col) joint.inverseBind[row][col] = source.mOffsetMatrix[row][col];
+				for (int col = 0; col < 4; ++col)
+					joint.inverseBind[row][col] = source.mOffsetMatrix[row][col];
 			}
 			skin.joints.push_back(joint);
 			for (unsigned j = 0; j < source.mNumWeights; ++j)
 			{
-				const auto& weight = source.mWeights[j];
+				const aiVertexWeight& weight = source.mWeights[j];
 				skin.influences.at(weight.mVertexId).Add(i, weight.mWeight);
 			}
 		}
-		for (auto& inf : skin.influences) inf.Normalize();
+		for (Animation::Influence& inf : skin.influences)
+			inf.Normalize();
 		for (unsigned i = 0; i < mesh.mNumAnimMeshes; ++i)
 		{
-			auto& shape = *mesh.mAnimMeshes[i];
-			if (shape.mNumVertices != mesh.mNumVertices) throw std::runtime_error("Mismatched morph topology");
-			auto& deltas = skin.shapes[ShapeName(mesh, i)];
+			aiAnimMesh& shape = *mesh.mAnimMeshes[i];
+			if (shape.mNumVertices != mesh.mNumVertices)
+				throw std::runtime_error("Mismatched morph topology");
+			std::vector<Animation::Delta>& deltas = skin.shapes[ShapeName(mesh, i)];
 			for (unsigned v = 0; v < mesh.mNumVertices; ++v)
 			{
-				auto p = shape.mVertices ? Convert(shape.mVertices[v] - mesh.mVertices[v]) : float3::zero;
-				auto n = shape.mNormals && mesh.mNormals ? Convert(shape.mNormals[v] - mesh.mNormals[v]) : float3::zero;
-				auto t = shape.mTangents && mesh.mTangents ? Convert(shape.mTangents[v] - mesh.mTangents[v]) : float3::zero;
-				if (p.LengthSq() || n.LengthSq() || t.LengthSq()) deltas.push_back({v, p, n, t});
+				float3 p = shape.mVertices ? Convert(shape.mVertices[v] - mesh.mVertices[v]) : float3::zero;
+				float3 n = shape.mNormals && mesh.mNormals ? Convert(shape.mNormals[v] - mesh.mNormals[v]) : float3::zero;
+				float3 t = shape.mTangents && mesh.mTangents ? Convert(shape.mTangents[v] - mesh.mTangents[v]) : float3::zero;
+				if (p.LengthSq() || n.LengthSq() || t.LengthSq())
+					deltas.push_back({v, p, n, t});
 			}
 		}
 	}
@@ -236,15 +251,17 @@ namespace Animation
 	{
 		for (unsigned i = 0; i < count; ++i)
 		{
-			auto value = Convert(source[i].mValue);
+			T value = Convert(source[i].mValue);
 			float time = float(source[i].mTime * seconds);
-			if (!value.IsFinite() || !std::isfinite(time)) throw std::runtime_error("Non-finite motion");
-			if (destination.size() >= 2 && destination.back().value.Equals(value, 1e-7f)
-				&& destination[destination.size() - 2].value.Equals(value, 1e-7f))
+			if (!value.IsFinite() || !std::isfinite(time))
+				throw std::runtime_error("Non-finite motion");
+			if (destination.size() >= 2 && destination.back().value.Equals(value, 1e-7f) &&
+				destination[destination.size() - 2].value.Equals(value, 1e-7f))
 			{
 				destination.back().time = time;
 			}
-			else destination.push_back({time, value});
+			else
+				destination.push_back({time, value});
 		}
 	}
 
@@ -256,47 +273,56 @@ namespace Animation
 		std::set<std::string> jointNames;
 		for (unsigned i = 0; i < scene.mNumMeshes; ++i)
 		{
-			auto& mesh = *scene.mMeshes[i];
-			for (unsigned j = 0; j < mesh.mNumBones; ++j) jointNames.insert(mesh.mBones[j]->mName.C_Str());
+			aiMesh& mesh = *scene.mMeshes[i];
+			for (unsigned j = 0; j < mesh.mNumBones; ++j)
+				jointNames.insert(mesh.mBones[j]->mName.C_Str());
 		}
 		std::set<int> meshNodes;
-		for (auto& skin : rig.skins) meshNodes.insert(skin.node);
+		for (Animation::Skin& skin : rig.skins)
+			meshNodes.insert(skin.node);
 		for (int index : meshNodes)
 		{
-			auto& name = rig.bones.at(index).name;
-			if (!jointNames.contains(name)) continue;
+			std::string& name = rig.bones.at(index).name;
+			if (!jointNames.contains(name))
+				continue;
 			for (int i = 0; i < int(rig.bones.size()); ++i)
 			{
-				if (meshNodes.contains(i) || rig.bones[i].name != name) continue;
+				if (meshNodes.contains(i) || rig.bones[i].name != name)
+					continue;
 				name += ".Mesh";
 				break;
 			}
 		}
 		std::set<std::string> unique;
-		for (auto& bone : rig.bones)
+		for (Animation::Bone& bone : rig.bones)
 		{
-			auto base = bone.name;
-			for (int i = 2; !unique.insert(bone.name).second; ++i) bone.name = base + "." + std::to_string(i);
+			std::string base = bone.name;
+			for (int i = 2; !unique.insert(bone.name).second; ++i)
+				bone.name = base + "." + std::to_string(i);
 		}
-		for (unsigned i = 0; i < scene.mNumMeshes; ++i) ReadSkin(rig, *scene.mMeshes[i], rig.skins[i]);
+		for (unsigned i = 0; i < scene.mNumMeshes; ++i)
+			ReadSkin(rig, *scene.mMeshes[i], rig.skins[i]);
 		const double framesPerSecond = AssimpUtilities::FrameRate(scene, sourcePath);
 		for (unsigned i = 0; i < scene.mNumAnimations; ++i)
 		{
-			const auto& src = *scene.mAnimations[i];
+			const aiAnimation& src = *scene.mAnimations[i];
 			double seconds = 1.0 / (src.mTicksPerSecond > 0 ? src.mTicksPerSecond : 30);
 			Clip clip;
 			clip.framesPerSecond = framesPerSecond;
 			clip.name = src.mName.C_Str();
 			clip.name.erase(0, clip.name.rfind('|') + 1);
-			if (clip.name.empty()) clip.name = "Clip";
-			if (rig.Find(clip.name)) clip.name += "." + std::to_string(i);
+			if (clip.name.empty())
+				clip.name = "Clip";
+			if (rig.Find(clip.name))
+				clip.name += "." + std::to_string(i);
 			clip.length = float(src.mDuration * seconds);
 			for (unsigned c = 0; c < src.mNumChannels; ++c)
 			{
-				const auto& channel = *src.mChannels[c];
+				const aiNodeAnim& channel = *src.mChannels[c];
 				int bone = rig.Index(channel.mNodeName.C_Str());
-				if (bone < 0) continue;
-				auto& track = clip.tracks.emplace_back();
+				if (bone < 0)
+					continue;
+				Animation::Track& track = clip.tracks.emplace_back();
 				track.bone = bone;
 				ConvertKeys(track.positions, channel.mPositionKeys, channel.mNumPositionKeys, seconds);
 				ConvertKeys(track.rotations, channel.mRotationKeys, channel.mNumRotationKeys, seconds);
@@ -304,19 +330,21 @@ namespace Animation
 			}
 			for (unsigned c = 0; c < src.mNumMorphMeshChannels; ++c)
 			{
-				const auto& channel = *src.mMorphMeshChannels[c];
+				const aiMeshMorphAnim& channel = *src.mMorphMeshChannels[c];
 				for (unsigned m = 0; m < scene.mNumMeshes; ++m)
 				{
-					auto& mesh = *scene.mMeshes[m];
-					if (channel.mName != mesh.mName && rig.bones[rig.skins[m].node].name != channel.mName.C_Str()) continue;
+					aiMesh& mesh = *scene.mMeshes[m];
+					if (channel.mName != mesh.mName && rig.bones[rig.skins[m].node].name != channel.mName.C_Str())
+						continue;
 					std::map<std::string, std::vector<Key<float>>> shapes;
 					for (unsigned k = 0; k < channel.mNumKeys; ++k)
 					{
-						auto& key = channel.mKeys[k];
+						aiMeshMorphKey& key = channel.mKeys[k];
 						for (unsigned v = 0; v < key.mNumValuesAndWeights; ++v)
 						{
-							if (key.mValues[v] >= mesh.mNumAnimMeshes) throw std::runtime_error("Invalid morph key");
-							auto& keys = shapes[ShapeName(mesh, key.mValues[v])];
+							if (key.mValues[v] >= mesh.mNumAnimMeshes)
+								throw std::runtime_error("Invalid morph key");
+							std::vector<Animation::Key<float>>& keys = shapes[ShapeName(mesh, key.mValues[v])];
 							keys.push_back({float(key.mTime * seconds), float(key.mWeights[v])});
 						}
 					}
@@ -335,9 +363,11 @@ void Animation::ReimportClips(ResourceModel& model)
 {
 	const std::string& path = model.GetAssetsFile();
 	const FileSystemProperties* files = FileSystemProperties::Instance();
-	if (!files->IsAssetPath(path) || !files->CanUserRead(path)) throw std::runtime_error("Choose a model in your Library.");
+	if (!files->IsAssetPath(path) || !files->CanUserRead(path))
+		throw std::runtime_error("Choose a model in your Library.");
 	const std::filesystem::path cache = Projects::ImportedModel(std::filesystem::current_path(), model.GetProjectFile());
-	if (cache.empty()) throw std::runtime_error("Missing imported model.");
+	if (cache.empty())
+		throw std::runtime_error("Missing imported model.");
 	Json data = Json::parse(GameFiles::Read(cache));
 	Rig rig = Rig::Read(data.at("Animation"));
 	Rig fresh;
@@ -349,14 +379,16 @@ void Animation::ReimportClips(ResourceModel& model)
 		AssimpUtilities::Scene imported = AssimpUtilities::Import(path);
 		fresh = ImportRig(*imported, path);
 	}
-	if (fresh.clips.empty()) throw std::runtime_error("The source file has no animation clips.");
+	if (fresh.clips.empty())
+		throw std::runtime_error("The source file has no animation clips.");
 	for (Clip& clip : fresh.clips)
 	{
 		for (Track& track : clip.tracks)
 		{
 			const Bone& bone = fresh.bones.at(track.bone);
 			int index = rig.Index(bone.name);
-			if (index < 0) throw std::runtime_error("New bone " + bone.name + " requires a new model import.");
+			if (index < 0)
+				throw std::runtime_error("New bone " + bone.name + " requires a new model import.");
 			int parent = rig.bones.at(index).parent;
 			if ((parent < 0) != (bone.parent < 0) || (parent >= 0 && rig.bones[parent].name != fresh.bones[bone.parent].name))
 				throw std::runtime_error("Bone hierarchy changed. Import as a separate model.");

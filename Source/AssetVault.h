@@ -88,11 +88,12 @@ namespace AssetVault
 		void Recycle(const std::set<std::string>& entries);
 		void RecycleOrphan(const std::string& path);
 		fs::path Path(const std::string& relative) const;
-		const Index& Data() const { return *index; }
-		bool Busy() const { return pending.Valid() || rescan || metadataChanged || !queued.empty(); }
+		const Index& Data() const;
+		bool Busy() const;
 		IndexProgress Progress() const;
 		fs::path root;
 		std::string error;
+
 	private:
 		std::shared_ptr<Index> index = std::make_shared<Index>();
 		std::shared_ptr<Discoveries> discoveries;

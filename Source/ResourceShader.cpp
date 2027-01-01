@@ -10,7 +10,8 @@ ResourceShader::~ResourceShader()
 
 void ResourceShader::CleanInstance()
 {
-	if (!shader) return;
+	if (!shader)
+		return;
 	shader.reset();
 	NotifyChanged();
 }
@@ -34,3 +35,18 @@ void ResourceShader::LoadUnique(nlohmann::JsonData data)
 	this->binaryFormat = data.GetInt("Binary Format");
 }
 #pragma endregion
+
+Shader* ResourceShader::GetShader() const
+{
+	return shader.get();
+}
+
+const std::string& ResourceShader::Problem() const
+{
+	return problem;
+}
+
+void ResourceShader::SetProblem(const std::string& message)
+{
+	problem = message;
+}

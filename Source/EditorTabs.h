@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 #include <vector>
 
@@ -10,8 +10,8 @@ class PanelEditor;
 class EditorTabs
 {
 public:
-	void Add(PanelEditor& editor) { editors.push_back(&editor); }
-	const std::vector<PanelEditor*>& Editors() const { return editors; }
+	void Add(PanelEditor& editor);
+	const std::vector<PanelEditor*>& Editors() const;
 
 	// Reserves the room below the toolbar. Draw it before the windows that start under it.
 	// The first tab has the name of the view. Play hides the editors, which return on Stop.

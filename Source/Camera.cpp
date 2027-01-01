@@ -15,9 +15,10 @@ float3 CameraLens::WorldRight() const
 
 float3x4 CameraLens::ViewMatrix() const
 {
-	auto view = Frustum::ViewMatrix();
+	float3x4 view = Frustum::ViewMatrix();
 	// Reflect the whole row, including translation, to keep local +X on the right.
-	if (positiveZ) view.SetRow(0, -view.Row(0));
+	if (positiveZ)
+		view.SetRow(0, -view.Row(0));
 	return view;
 }
 
@@ -33,7 +34,7 @@ LineSegment CameraLens::UnProjectLineSegment(float x, float y) const
 
 void Camera::SyncTransform(ComponentTransform& transform)
 {
-	const auto rotation = transform.GetWorldRotation().Normalized();
+	const Quat rotation = transform.GetWorldRotation().Normalized();
 	frustum.positiveZ = true;
 	frustum.front = rotation.Transform(float3::unitZ);
 	frustum.up = rotation.Transform(float3::unitY);
@@ -64,11 +65,13 @@ Camera::~Camera()
 
 void Camera::LookAt(const float3& spot)
 {
-	const auto direction = spot - frustum.pos;
-	if (direction.LengthSq() < 1e-12f) return;
+	const float3 direction = spot - frustum.pos;
+	if (direction.LengthSq() < 1e-12f)
+		return;
 	frustum.front = direction.Normalized();
-	auto right = float3::unitY.Cross(frustum.front);
-	if (right.LengthSq() < 1e-12f) right = float3::unitX;
+	float3 right = float3::unitY.Cross(frustum.front);
+	if (right.LengthSq() < 1e-12f)
+		right = float3::unitX;
 	frustum.up = frustum.front.Cross(right).Normalized();
 }
 
@@ -84,10 +87,13 @@ void Camera::SetRenderer(float2 size)
 
 void Camera::ResizeTarget(float2 size)
 {
-	if (size.x < 1 || size.y < 1) return;
+	if (size.x < 1 || size.y < 1)
+		return;
 	SetAspectRatio(size.x / size.y);
-	if (!renderer) SetRenderer(size);
-	else renderer->Resize(size);
+	if (!renderer)
+		SetRenderer(size);
+	else
+		renderer->Resize(size);
 }
 
 LineSegment Camera::ScreenPointToRay(float2 screenPos)
@@ -119,9 +125,9 @@ void Camera::CullingPlanes(math::Plane (&planes)[6]) const
 	}
 
 	// Orthographic side planes are parallel to the viewing direction.
-	const auto right = frustum.WorldRight();
-	const auto horizontal = right * (frustum.orthographicWidth * .5f);
-	const auto vertical = frustum.up * (frustum.orthographicHeight * .5f);
+	const float3 right = frustum.WorldRight();
+	const float3 horizontal = right * (frustum.orthographicWidth * .5f);
+	const float3 vertical = frustum.up * (frustum.orthographicHeight * .5f);
 	planes[0] = frustum.NearPlane();
 	planes[1] = frustum.FarPlane();
 	planes[2] = math::Plane(frustum.pos - horizontal, -right);

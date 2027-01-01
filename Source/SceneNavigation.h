@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Camera.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 class SceneNavigation
 {

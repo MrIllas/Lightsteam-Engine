@@ -20,7 +20,13 @@ struct VisualPick;
 
 GraphicsPipeline ProjectGraphicsPipeline();
 
-enum class DrawMode { Shaded, Unlit, ShadedWireframe, Wireframe };
+enum class DrawMode
+{
+	Shaded,
+	Unlit,
+	ShadedWireframe,
+	Wireframe
+};
 
 struct CameraRect
 {
@@ -58,8 +64,19 @@ struct CameraMapping
 
 struct CameraOptions
 {
-	enum class Mode { MainOnly, Always, Texture };
-	enum class Clear { SolidColor, Skybox, DepthOnly, Preserve };
+	enum class Mode
+	{
+		MainOnly,
+		Always,
+		Texture
+	};
+	enum class Clear
+	{
+		SolidColor,
+		Skybox,
+		DepthOnly,
+		Preserve
+	};
 
 	Mode mode = Mode::MainOnly;
 	Clear clear = Clear::SolidColor;
@@ -170,7 +187,6 @@ public:
 	LineSegment ScreenPointToRay(float2 screenPos);
 
 	void SetAspectRatio(float aspectRatio);
-
 
 public:
 	float3 position;

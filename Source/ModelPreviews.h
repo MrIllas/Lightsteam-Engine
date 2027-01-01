@@ -30,7 +30,7 @@ public:
 
 	// The takes of a model that was read before. The version changes with any list.
 	std::vector<std::string> Clips(const Resource& model) const;
-	uint64_t ClipVersion() const { return clipVersion; }
+	uint64_t ClipVersion() const;
 
 	// Call once per frame, after the Library is drawn.
 	void Record();

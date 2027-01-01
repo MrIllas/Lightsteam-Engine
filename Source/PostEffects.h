@@ -27,6 +27,7 @@ struct PostField
 	bool swatch = false;
 	// Polyx draws it too.
 	bool polyx = true;
+	bool layerMask = false;
 
 	Json Save(const PostSettings& settings) const;
 	// Throws when the value has the wrong type or leaves the range.

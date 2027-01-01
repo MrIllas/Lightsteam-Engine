@@ -28,12 +28,16 @@
 
 void CameraOptions::ApplyPhysicalLens(PostSettings& settings, const Frustum& lens, int height, float frameSeconds) const
 {
-	if (!physicalCamera) return;
+	if (!physicalCamera)
+		return;
 	// Velocity spans one rendered frame. Scale it by how long the shutter
 	// stays open. The resolve shader still limits travel to 32 pixels.
-	if (frameSeconds > 0) settings.motionBlur *= shutterSeconds / frameSeconds;
-	else settings.motionBlur = 0;
-	if (settings.depthOfField <= 0 || lens.type == OrthographicFrustum) return;
+	if (frameSeconds > 0)
+		settings.motionBlur *= shutterSeconds / frameSeconds;
+	else
+		settings.motionBlur = 0;
+	if (settings.depthOfField <= 0 || lens.type == OrthographicFrustum)
+		return;
 
 	// A 24 mm vertical sensor and metre-based world units. The resolve pass
 	// multiplies this radius by abs(depth - focus) / depth and caps it at 16 px.
@@ -85,7 +89,7 @@ namespace
 {
 	float2 SkyScale(const Camera& camera)
 	{
-		const auto& lens = camera.frustum;
+		const CameraLens& lens = camera.frustum;
 		if (lens.type != OrthographicFrustum)
 			return float2(tanf(lens.horizontalFov * .5f), tanf(lens.verticalFov * .5f));
 		const float height = camera.environment ? .57735027f : 0;
@@ -94,27 +98,31 @@ namespace
 
 	void DrawSkyMaterial(const Camera& camera)
 	{
-		auto* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
+		CameraAsset* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
 		const bool daylight = camera.options.skybox.empty() && camera.options.daylight > 0 &&
 			(camera.environment || camera.Pipeline() != GraphicsPipeline::Polyx);
-		if (!daylight && (!asset || !asset->problem.empty() || asset->GetProjectFile().empty())) return;
+		if (!daylight && (!asset || !asset->problem.empty() || asset->GetProjectFile().empty()))
+			return;
 		static Material neutral("Daylight", Shader::skybox);
-		if (asset && !asset->sky) asset->sky = std::make_unique<Material>("Skybox", Shader::skybox);
-		auto& material = daylight ? neutral : *asset->sky;
-		const auto* settings = daylight ? nullptr : &asset->Settings();
+		if (asset && !asset->sky)
+			asset->sky = std::make_unique<Material>("Skybox", Shader::skybox);
+		Material& material = daylight ? neutral : *asset->sky;
+		const nlohmann::ordered_json* settings = daylight ? nullptr : &asset->Settings();
 		const bool cube = settings && settings->at("type") == 1;
 		const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
 		const SceneLighting::SkySun sun = SceneLighting::DescribeSun(camera);
 		for (std::string key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
 		{
-			if ((key == "panorama") == cube) continue;
+			if ((key == "panorama") == cube)
+				continue;
 			if (daylight)
 			{
 				material.Set("panorama", TextureReference{sun == SceneLighting::SkySun::Fixed ? "LS_Daylight" : "LS_Clouds"});
 				break;
 			}
-			auto id = settings->at(key).get<std::string>();
-			if (!ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str())) return;
+			std::string id = settings->at(key).get<std::string>();
+			if (!ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str()))
+				return;
 			material.Set(cube ? key + "Face" : key, TextureReference{id});
 		}
 		if (asset && !asset->triangle)
@@ -122,18 +130,18 @@ namespace
 			const Graphics::VertexData corners[] = {{{-1, -1, 0}}, {{3, -1, 0}}, {{-1, 3, 0}}};
 			asset->triangle = Graphics::CreateMesh(corners, 3, nullptr, 0);
 		}
-		const auto& f = camera.frustum;
-		const auto scale = SkyScale(camera);
+		const CameraLens& f = camera.frustum;
+		const float2 scale = SkyScale(camera);
 		material.Set("across", float4(f.WorldRight() * scale.x, 0));
 		material.Set("vertical", float4(f.up * scale.y, 0));
-		const auto shift = f.WorldRight() * (2 * scale.x * camera.jitter.x) + f.up * (2 * scale.y * camera.jitter.y);
+		const float3 shift = f.WorldRight() * (2 * scale.x * camera.jitter.x) + f.up * (2 * scale.y * camera.jitter.y);
 		material.Set("forwardRay", float4(f.front - shift, 0));
 		float angle = 0;
 		float4 color(1, 1, 1, 1);
 		float intensity = camera.options.daylight;
 		if (settings)
 		{
-			auto tint = settings->at("tint").get<std::array<float, 3>>();
+			std::array<float, 3> tint = settings->at("tint").get<std::array<float, 3>>();
 			color = ShaderValues::ToLinear(float4(tint[0], tint[1], tint[2], 1));
 			intensity = settings->at("exposure").get<float>();
 			angle = math::DegToRad(settings->at("rotation").get<float>());
@@ -148,11 +156,11 @@ namespace
 		material.Set("sunColor", float4(camera.sunColor, 0));
 		material.Set("skyOrigin", float4(f.pos, 1));
 		material.Set("cloudLayer", standard && camera.environment ? camera.environment->CloudLayer() : float4(0, 0, 0, 0));
-		material.Set("atmosphereParams", standard && camera.environment ?
-			camera.environment->SkyParameters(GameTime::RenderTime()) : float4(0, 0, 0, 0));
+		material.Set("atmosphereParams",
+			standard && camera.environment ? camera.environment->SkyParameters(GameTime::RenderTime()) : float4(0, 0, 0, 0));
 		material.Set("skyTint", color * (intensity * camera.preExposure));
 		material.Set("skyParams", float4(cosf(angle), sinf(angle), float(cube), 0));
-		const auto& prepared = material.Prepare();
+		const MaterialDraw& prepared = material.Prepare();
 		Graphics::DrawOptions options;
 		options.depthTest = false;
 		options.state.cull = Graphics::CullMode::Off;
@@ -191,7 +199,8 @@ namespace
 		{
 			ResourceMaterial* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
 			std::shared_ptr<Material> material = asset ? asset->Get() : nullptr;
-			if (material) result.push_back(std::move(material));
+			if (material)
+				result.push_back(std::move(material));
 		}
 		return result;
 	}
@@ -215,22 +224,22 @@ namespace
 
 	bool Overlaps(CameraRect a, CameraRect b)
 	{
-		return a.x < b.x + b.width && b.x < a.x + a.width &&
-			a.y < b.y + b.height && b.y < a.y + a.height;
+		return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 	}
 
 	bool Contains(CameraRect outer, CameraRect inner)
 	{
-		return outer.x <= inner.x && outer.y <= inner.y &&
-			outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+		return outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width &&
+			outer.y + outer.height >= inner.y + inner.height;
 	}
 
 	bool CanShare(const View& a, const View& b)
 	{
 		const CameraMapping& x = a.mapping;
 		const CameraMapping& y = b.mapping;
-		if (a.pipeline != b.pipeline || !Contains(x.output, y.output) || !Contains(y.output, x.output) ||
-			!Contains(x.content, y.content) || !Contains(y.content, x.content)) return false;
+		if (a.pipeline != b.pipeline || !Contains(x.output, y.output) || !Contains(y.output, x.output) || !Contains(x.content, y.content) ||
+			!Contains(y.content, x.content))
+			return false;
 		// Different Polyx crops can address different locations in the shared depth image.
 		return a.pipeline->SharesGrid() || (x.width == y.width && x.height == y.height && x.crop.Equals(y.crop, 1e-6f));
 	}
@@ -242,10 +251,12 @@ namespace
 		View& view = views[index];
 		View& prior = views[index - 1];
 		// A multiply blend needs its actual destination in this layer.
-		if ((view.multiply && !prior.opaqueBase) || !CanShare(prior, view)) return false;
+		if ((view.multiply && !prior.opaqueBase) || !CanShare(prior, view))
+			return false;
 		if (!prior.layer)
 		{
-			if (prior.camera->options.clear == Clear::Preserve && index > 1 && !JoinLayer(views, index - 1)) return false;
+			if (prior.camera->options.clear == Clear::Preserve && index > 1 && !JoinLayer(views, index - 1))
+				return false;
 			prior.layer = true;
 		}
 		if (view.pipeline->SharesGrid())
@@ -266,9 +277,11 @@ namespace
 	{
 		View& base = stack.front();
 		size_t finished = stack.size();
-		while (finished && !stack[finished - 1].effects) --finished;
+		while (finished && !stack[finished - 1].effects)
+			--finished;
 		// The lens and exposure of a shared picture come from its first camera.
-		if (finished && !base.effects) PlanEffects(base, true);
+		if (finished && !base.effects)
+			PlanEffects(base, true);
 		for (size_t i = 1; i < stack.size(); ++i)
 		{
 			View& view = stack[i];
@@ -280,7 +293,8 @@ namespace
 			// The picture below is ready for display. Expose this camera while it draws.
 			view.clean = i == finished;
 			// A final material has already sampled the filtered picture. Do not filter it twice.
-			if (!base.finalMaterials.empty()) view.fxaa = false;
+			if (!base.finalMaterials.empty())
+				view.fxaa = false;
 			view.preExposure = std::exp2(view.post.exposure);
 			view.post = {};
 		}
@@ -290,13 +304,21 @@ namespace
 	{
 		const bool prepared = view.pipeline->PrepareScene(*view.camera, view.mapping, scene, adjusted);
 		const bool lods = scene.HasLods();
-		if (!prepared && !lods) return scene;
-		if (!prepared) adjusted = scene;
-		if (lods) adjusted.SelectLods(*view.camera, view.mapping);
+		if (!prepared && !lods)
+			return scene;
+		if (!prepared)
+			adjusted = scene;
+		if (lods)
+			adjusted.SelectLods(*view.camera, view.mapping);
 		return adjusted;
 	}
 
-	enum class OverlayContent { Empty, Independent, Multiply };
+	enum class OverlayContent
+	{
+		Empty,
+		Independent,
+		Multiply
+	};
 
 	OverlayContent InspectOverlay(const View& view, const RenderScene& scene)
 	{
@@ -306,17 +328,17 @@ namespace
 		raster.frustum = view.mapping.draw;
 		std::vector<size_t> visible;
 		RenderScene adjusted;
-		const auto& visual = VisualScene(view, scene, adjusted);
+		const RenderScene& visual = VisualScene(view, scene, adjusted);
 		Renderer::Cull(raster, visual.items, visible);
-		for (auto index : visible)
+		for (uint64_t index : visible)
 		{
-			auto material = visual.items[index].component->GetSharedMaterial();
+			std::shared_ptr<Material> material = visual.items[index].component->GetSharedMaterial();
 			if (material && material->State().blend == Graphics::BlendMode::Multiply)
 				return OverlayContent::Multiply;
 		}
 		if (!visible.empty() || view.camera->picking)
 			return OverlayContent::Independent;
-		for (auto* emitter : scene.emitters)
+		for (ComponentParticleEmitter* emitter : scene.emitters)
 		{
 			if (uint32_t(raster.options.mask) & (1u << emitter->owner->layer))
 				return OverlayContent::Independent;
@@ -326,24 +348,28 @@ namespace
 
 	std::vector<View> PlanStack(std::vector<Camera*>& cameras, int width, int height, const RenderScene& scene)
 	{
-		std::ranges::stable_sort(cameras, {}, [](Camera* c) { return c->options.depth; });
+		std::ranges::stable_sort(cameras, {}, [](Camera* c)
+		{
+			return c->options.depth;
+		});
 		std::vector<View> views;
 		views.reserve(cameras.size());
 		std::vector<std::pair<size_t, size_t>> links;
-		for (auto* camera : cameras)
+		for (Camera* camera : cameras)
 		{
 			camera->standardStack = false;
 			camera->SyncGraphicsProfile();
-			const auto quality = camera->Quality();
+			const StandardQuality quality = camera->Quality();
 			const float milliseconds = quality.dynamicResolution ? Graphics::GpuMilliseconds("frame") : 0;
 			camera->AdaptResolution(milliseconds, Graphics::FrameCount() + 1);
 			camera->Fit(width, height);
 			camera->TrackTurn(Graphics::FrameCount() + 1);
 			// The Scene view brings its own selection of the effects.
-			if (!camera->sceneView) camera->effects = scene.effects;
+			if (!camera->sceneView)
+				camera->effects = scene.effects;
 			views.push_back({camera, &RenderPipeline::For(camera->Pipeline()), camera->Mapping(width, height)});
-			auto& view = views.back();
-			const auto& options = camera->options;
+			View& view = views.back();
+			const CameraOptions& options = camera->options;
 			view.effects = options.postProcessing && camera->effects && camera->effects->Active();
 			view.dynamic = milliseconds > 0;
 			PlanEffects(view, view.effects);
@@ -353,14 +379,14 @@ namespace
 			view.samples = (std::max)(1, quality.antiAliasing);
 			view.temporal = quality.temporalUpscaling && !options.debugView;
 			const bool scaled = view.mapping.width != view.mapping.content.width || view.mapping.height != view.mapping.content.height;
-			view.layer = view.temporal || view.samples > 1 || view.mapping.pixelated || scaled ||
-				view.fxaa || view.post.Enabled() || !view.materials.empty() || !view.finalMaterials.empty();
+			view.layer = view.temporal || view.samples > 1 || view.mapping.pixelated || scaled || view.fxaa || view.post.Enabled() ||
+				!view.materials.empty() || !view.finalMaterials.empty();
 			// A multiply blend requires the existing destination, not a transparent
 			// scratch layer. Keep its ordered camera stack on the output image.
 			view.opaqueBase = options.clear == Clear::SolidColor || options.clear == Clear::Skybox;
 			if (!view.opaqueBase)
 			{
-				auto content = InspectOverlay(view, scene);
+				OverlayContent content = InspectOverlay(view, scene);
 				// An empty camera can still ask for effects on the picture below it.
 				const View* prior = views.size() > 1 ? &views[views.size() - 2] : nullptr;
 				const bool finishes = view.effects && prior && !prior->effects && CanShare(*prior, view);
@@ -376,20 +402,25 @@ namespace
 					continue;
 				}
 				view.multiply = content == OverlayContent::Multiply;
-				if (view.layer && view.multiply) camera->standardStack = true;
+				if (view.layer && view.multiply)
+					camera->standardStack = true;
 			}
-			if (options.clear != Clear::Preserve) continue;
+			if (options.clear != Clear::Preserve)
+				continue;
 
 			// A full-coverage depth producer hides older producers. Partial viewports may
 			// depend on more than one earlier camera, including a previous Preserve.
 			size_t i = views.size() - 1;
 			for (size_t j = i; j > 0;)
 			{
-				auto& prior = views[--j];
-				if (!Overlaps(view.mapping.output, prior.mapping.output)) continue;
+				View& prior = views[--j];
+				if (!Overlaps(view.mapping.output, prior.mapping.output))
+					continue;
 				links.emplace_back(i, j);
-				if (view.layer || prior.layer) camera->standardStack = j + 1 != i || !JoinLayer(views, i);
-				if (Contains(prior.mapping.output, view.mapping.output)) break;
+				if (view.layer || prior.layer)
+					camera->standardStack = j + 1 != i || !JoinLayer(views, i);
+				if (Contains(prior.mapping.output, view.mapping.output))
+					break;
 			}
 		}
 
@@ -398,25 +429,29 @@ namespace
 		while (changed)
 		{
 			changed = false;
-			for (auto [i, j] : links)
+			for (std::pair<uint64_t, uint64_t> iEntry : links)
 			{
-				auto& a = views[i].camera->standardStack;
-				auto& b = views[j].camera->standardStack;
-				if (a == b) continue;
+				uint64_t& i = iEntry.first;
+				uint64_t& j = iEntry.second;
+				bool& a = views[i].camera->standardStack;
+				bool& b = views[j].camera->standardStack;
+				if (a == b)
+					continue;
 				a = b = true;
 				changed = true;
 			}
 		}
-		auto* properties = CameraProperties::Instance();
-		for (auto& view : views)
+		CameraProperties* properties = CameraProperties::Instance();
+		for (View& view : views)
 		{
 			if (view.camera->standardStack)
 			{
 				view.mapping = view.camera->Mapping(width, height);
 				view.layer = view.share = false;
 			}
-			if (view.camera != &properties->gameView) continue;
-			for (auto* source : properties->gameCameras)
+			if (view.camera != &properties->gameView)
+				continue;
+			for (ComponentCamera* source : properties->gameCameras)
 			{
 				if (source && source->token == properties->boundToken)
 				{
@@ -430,20 +465,22 @@ namespace
 		for (size_t first = 0; first < views.size();)
 		{
 			size_t end = first + 1;
-			while (end < views.size() && views[end].share) ++end;
-			const auto& base = views[first];
+			while (end < views.size() && views[end].share)
+				++end;
+			const View& base = views[first];
 			if (end > first + 1 && (base.temporal || base.camera->Quality().dynamicResolution))
 			{
 				for (size_t i = first; i < end; ++i)
 				{
-					auto& mapping = views[i].mapping;
+					CameraMapping& mapping = views[i].mapping;
 					mapping.width = mapping.columns = mapping.content.width;
 					mapping.height = mapping.rows = mapping.content.height;
 					views[i].dynamic = false;
 					views[i].temporal = false;
 				}
 			}
-			if (base.layer) PlaceEffects({views.begin() + first, views.begin() + end});
+			if (base.layer)
+				PlaceEffects({views.begin() + first, views.begin() + end});
 			first = end;
 		}
 		return views;
@@ -451,37 +488,36 @@ namespace
 
 	bool Continuous(const MotionHistory& history, const CameraMapping& mapping, uint64_t frame)
 	{
-		const auto& lens = mapping.draw;
-		const auto& old = history.lens;
+		const CameraLens& lens = mapping.draw;
+		const CameraLens& old = history.lens;
 		if (!history.frame || history.frame + 1 != frame || history.stopped != GameTime::IsStopped() ||
-			history.width != mapping.content.width || history.height != mapping.content.height ||
-			old.positiveZ != lens.positiveZ || old.type != lens.type ||
-			old.nearPlaneDistance != lens.nearPlaneDistance || old.farPlaneDistance != lens.farPlaneDistance)
+			history.width != mapping.content.width || history.height != mapping.content.height || old.positiveZ != lens.positiveZ ||
+			old.type != lens.type || old.nearPlaneDistance != lens.nearPlaneDistance || old.farPlaneDistance != lens.farPlaneDistance)
 			return false;
 		const bool ortho = lens.type == OrthographicFrustum;
 		const float span = ortho ? lens.orthographicHeight : lens.verticalFov;
 		const float previous = ortho ? old.orthographicHeight : old.verticalFov;
 		const float limit = ortho ? span : 5.f;
-		return span < previous * 1.3f && previous < span * 1.3f && lens.front.Dot(old.front) > .85f &&
-			lens.up.Dot(old.up) > .85f && lens.pos.DistanceSq(old.pos) < limit * limit;
+		return span < previous * 1.3f && previous < span * 1.3f && lens.front.Dot(old.front) > .85f && lens.up.Dot(old.up) > .85f &&
+			lens.pos.DistanceSq(old.pos) < limit * limit;
 	}
 
 	void ReprojectSky(const Camera& raster, MotionHistory& history, Graphics::CameraFinish& finish)
 	{
-		const auto& options = raster.options;
+		const CameraOptions& options = raster.options;
 		const bool sky = options.clear == Clear::Skybox && (!options.skybox.empty() || options.daylight > 0);
-		const auto scale = sky ? SkyScale(raster) : float2::zero;
-		const auto old = history.skyScale;
+		const float2 scale = sky ? SkyScale(raster) : float2::zero;
+		const float2 old = history.skyScale;
 		if (finish.historyValid && options.skybox == history.skybox && scale.x > 0 && scale.y > 0 && old.x > 0 && old.y > 0)
 		{
 			// Project the unjittered sky ray into the old lens. Translation has no
 			// effect at infinity, even when the scene uses an orthographic camera.
-			const auto& lens = raster.frustum;
-			const auto& last = history.lens;
+			const CameraLens& lens = raster.frustum;
+			const CameraLens& last = history.lens;
 			const float3 axes[] = {last.WorldRight() / old.x, last.up / old.y, last.front};
 			for (int i = 0; i < 3; ++i)
 			{
-				auto& row = finish.skyReprojection[i];
+				float (&row)[4] = finish.skyReprojection[i];
 				row[0] = axes[i].Dot(lens.WorldRight()) * scale.x;
 				row[1] = axes[i].Dot(lens.up) * scale.y;
 				row[2] = axes[i].Dot(lens.front);
@@ -491,10 +527,10 @@ namespace
 		history.skybox = options.skybox;
 	}
 
-	void DrawMotion(View& view, Camera& raster, float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
-		Graphics::CameraFinish& finish)
+	void DrawMotion(
+		View& view, Camera& raster, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, Graphics::CameraFinish& finish)
 	{
-		const auto& mapping = view.mapping;
+		const CameraMapping& mapping = view.mapping;
 		Graphics::GpuTimer timer("vectors");
 		finish.vectors = Graphics::BeginMotion(mapping.content.width, mapping.content.height);
 		if (!finish.vectors)
@@ -505,9 +541,10 @@ namespace
 		std::vector<Graphics::MotionStream*> streams;
 		try
 		{
-			auto& owner = *view.camera;
-			if (!owner.motion) owner.motion = std::make_shared<MotionHistory>();
-			auto& history = *owner.motion;
+			Camera& owner = *view.camera;
+			if (!owner.motion)
+				owner.motion = std::make_shared<MotionHistory>();
+			MotionHistory& history = *owner.motion;
 			const uint64_t frame = Graphics::FrameCount() + 1;
 			const bool continuous = Continuous(history, mapping, frame);
 			if (continuous)
@@ -523,9 +560,9 @@ namespace
 				finish.previous = history.finish.output;
 				finish.output = history.finish.previous;
 				// A centered eight-sample Halton sequence, in source pixel units.
-				constexpr float offsets[][2] = {{0, -.16667f}, {-.25f, .16667f}, {.25f, -.38889f}, {-.375f, -.05556f},
-					{.125f, .27778f}, {-.125f, -.27778f}, {.375f, .05556f}, {-.4375f, .38889f}};
-				const auto& j = offsets[frame % std::size(offsets)];
+				constexpr float offsets[][2] = {{0, -.16667f}, {-.25f, .16667f}, {.25f, -.38889f}, {-.375f, -.05556f}, {.125f, .27778f},
+					{-.125f, -.27778f}, {.375f, .05556f}, {-.4375f, .38889f}};
+				const float (&j)[2] = offsets[frame % std::size(offsets)];
 				if (finish.historyValid)
 				{
 					finish.jitterX = (j[0] + .0546875f) / size.x;
@@ -540,25 +577,26 @@ namespace
 				history.finish = {};
 			}
 			// Both projections use this frame's jitter. A stationary surface has zero velocity.
-			auto current = Renderer::DescribeView(raster, size, scene);
+			Graphics::ViewData current = Renderer::DescribeView(raster, size, scene);
 			Graphics::SetView(current);
 			PassMaterials motion(ShaderPass::Motion);
-			auto previous = history.projection;
+			float4x4 previous = history.projection;
 			for (int i = 0; i < 4; ++i)
 			{
 				previous[i][0] += 2 * raster.jitter.x * previous[i][3];
 				previous[i][1] += 2 * raster.jitter.y * previous[i][3];
 			}
-			for (auto index : visible)
+			for (uint64_t index : visible)
 			{
-				const auto& item = scene.items[index];
-				auto material = item.component->GetSharedMaterial();
+				const RenderItem& item = scene.items[index];
+				std::shared_ptr<Material> material = item.component->GetSharedMaterial();
 				// A projected marking follows receiver motion, not the projector volume.
-				if (material && material->HasFeature(ShaderFeature::Decal)) continue;
-				auto* shader = material ? material->GetShader() : nullptr;
-				const auto geometry = item.Geometry();
+				if (material && material->HasFeature(ShaderFeature::Decal))
+					continue;
+				Shader* shader = material ? material->GetShader() : nullptr;
+				const Graphics::Handle geometry = item.Geometry();
 				const bool skinned = item.component->skinIndex >= 0;
-				auto object = Renderer::DescribeObject(item);
+				Graphics::ObjectData object = Renderer::DescribeObject(item);
 				Graphics::DrawOptions options;
 				options.writeAlpha = true;
 				options.mirrored = item.Mirrored(raster);
@@ -568,29 +606,31 @@ namespace
 					// behind it. Mark the mesh footprint invalid instead of inheriting its motion.
 					static Material invalid("Invalid motion", Shader::debug);
 					invalid.Set("lineColor", float4(0, 0, 0, 0));
-					const auto& mask = invalid.Prepare();
+					const MaterialDraw& mask = invalid.Prepare();
 					options.state.cull = Graphics::CullMode::Off;
 					Graphics::Draw(geometry, mask.program, options, mask.binding, &object);
 					continue;
 				}
-				auto& last = history.objects[item.component];
-				const auto pass = motion.Prepare(*material, item.component->properties, &last.inputs);
+				MotionHistory::Object& last = history.objects[item.component];
+				const MaterialDraw pass = motion.Prepare(*material, item.component->properties, &last.inputs);
 				options.state.cull = pass.state.cull;
 				// The nearest blended layer has motion of its own. Its history
 				// contains the background too, so mark it for reactive filtering.
-				if (material->Transparent()) object.settings[3] = -1;
-				if (continuous && last.inputs.same &&
-					last.frame + 1 == frame && last.mesh == item.component->Resource() &&
+				if (material->Transparent())
+					object.settings[3] = -1;
+				if (continuous && last.inputs.same && last.frame + 1 == frame && last.mesh == item.component->Resource() &&
 					last.shader == shader && last.revision == shader->Revision() && last.id == item.component->uuid &&
 					(skinned ? last.stream.previous != 0 : last.stream.current == geometry))
 				{
-					const auto mvp = last.pose * previous;
+					const float4x4 mvp = last.pose * previous;
 					memcpy(object.previousMVP, mvp.ptr(), sizeof object.previousMVP);
 					object.settings[2] = history.time;
-					if (skinned) options.previousGeometry = last.stream.previous;
+					if (skinned)
+						options.previousGeometry = last.stream.previous;
 				}
 				Graphics::Draw(geometry, pass.program, options, pass.binding, &object);
-				if (skinned && last.frame != frame) streams.push_back(&last.stream);
+				if (skinned && last.frame != frame)
+					streams.push_back(&last.stream);
 				last.stream.current = geometry;
 				last.pose = item.pose;
 				last.frame = frame;
@@ -599,8 +639,12 @@ namespace
 				last.shader = shader;
 				last.revision = shader->Revision();
 			}
-			for (auto* emitter : scene.emitters) emitter->Draw(raster, true, {}, true);
-			std::erase_if(history.objects, [frame](const auto& pair) { return pair.second.frame != frame; });
+			for (ComponentParticleEmitter* emitter : scene.emitters)
+				emitter->Draw(raster, true, {}, true);
+			std::erase_if(history.objects, [frame](const std::pair<const ComponentMeshRenderer* const, MotionHistory::Object>& pair)
+			{
+				return pair.second.frame != frame;
+			});
 			memcpy(history.projection.ptr(), current.viewProjection, sizeof current.viewProjection);
 			for (int i = 0; i < 4; ++i)
 			{
@@ -622,30 +666,37 @@ namespace
 		Graphics::EndMotion(streams);
 	}
 
-	bool DrawInk(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
+	bool DrawInk(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, int layerMask, unsigned& id)
 	{
 		// Two 11-bit halves reserve two bits for the style and index zero for background.
-		if (visible.empty() || visible.size() >= (1u << 20) || !Graphics::BeginInk()) return false;
+		if (visible.empty() || visible.size() >= (1u << 20) - id || !Graphics::BeginInk())
+			return false;
 		try
 		{
-			auto view = Renderer::DescribeView(camera, size, scene);
+			Graphics::ViewData view = Renderer::DescribeView(camera, size, scene);
 			view.style[2] = 1;
 			view.revealControl[0] = 0;
 			Graphics::SetView(view);
 			static Material fallback("Solid ink", Shader::selection);
-			unsigned id = 0;
 			for (size_t index : visible)
 			{
-				const auto& item = scene.items[index];
-				auto material = item.component->GetSharedMaterial();
-				if (material && (material->Transparent() || material->HasFeature(ShaderFeature::Decal))) continue;
-				auto* shader = material ? material->GetShader() : nullptr;
+				const RenderItem& item = scene.items[index];
+				std::shared_ptr<Material> material = item.component->GetSharedMaterial();
+				if (material && (material->Transparent() || material->HasFeature(ShaderFeature::Decal)))
+					continue;
+				Shader* shader = material ? material->GetShader() : nullptr;
 				MaterialDraw mask;
 				if (shader && shader->HasPass(ShaderPass::Capture))
 					mask = material->PreparePass(ShaderPass::Capture, item.component->properties);
-				else mask = fallback.Prepare();
-				auto object = Renderer::DescribeObject(item);
-				object.settings[3] = float((++id << 2) | item.component->ink);
+				else
+					mask = fallback.Prepare();
+				Graphics::ObjectData object = Renderer::DescribeObject(item);
+				// Excluded surfaces still write depth so they occlude the selected layers.
+				const GameObject* owner = item.component->owner;
+				const int layer = owner ? owner->layer : 0;
+				const bool selected = (uint32_t(layerMask) & (1u << layer)) != 0;
+				const int ink = selected ? item.component->ink : 1;
+				object.settings[3] = float((++id << 2) | ink);
 				Graphics::DrawOptions options;
 				options.state.cull = material ? material->State().cull : mask.state.cull;
 				options.mirrored = item.Mirrored(camera);
@@ -665,13 +716,15 @@ namespace
 	{
 		for (size_t index : visible)
 		{
-			const auto& item = scene.items[index];
-			auto* object = item.component->owner;
-			if (!object || !object->parent || item.component->skinIndex < 0) continue;
-			if (auto* animator = object->parent->GetComponent<ComponentAnimator>(ANIMATOR))
+			const RenderItem& item = scene.items[index];
+			GameObject* object = item.component->owner;
+			if (!object || !object->parent || item.component->skinIndex < 0)
+				continue;
+			if (ComponentAnimator* animator = object->parent->GetComponent<ComponentAnimator>(ANIMATOR))
 			{
 				float distance = item.bounds.CenterPoint().Distance(camera.frustum.pos);
-				if (!animator->visible || distance < animator->distance) animator->distance = distance;
+				if (!animator->visible || distance < animator->distance)
+					animator->distance = distance;
 				animator->visible = true;
 			}
 		}
@@ -701,26 +754,30 @@ namespace
 	void ScheduleCanvases(ModuleUI& ui, const std::set<std::string>& owned, std::map<std::string, Feed>& feeds)
 	{
 		std::set<std::string> conflicts;
-		for (auto& canvas : ui.canvases)
+		for (UI::Canvas& canvas : ui.canvases)
 		{
-			auto& settings = canvas.settings;
-			if (settings.value("mode", "") != "Texture") continue;
-			auto id = settings.value("target", "");
-			auto* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
-			if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty()) continue;
+			nlohmann::ordered_json& settings = canvas.settings;
+			if (settings.value("mode", "") != "Texture")
+				continue;
+			std::string id = settings.value("target", "");
+			CameraAsset* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
+			if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty())
+				continue;
 			bool camera = owned.contains(id);
 			bool overlay = settings.value("overlayCamera", false);
 			if (asset->Settings().at("generator") != "" || camera != overlay || (!camera && feeds.contains(id)))
 			{
 				if (conflicts.insert(id).second && !ui.textureConflicts.contains(id))
 				{
-					LOG(LOG_TYPE::ATTENTION, "Texture canvas skipped for %s. Use one writer or enable Overlay Camera with an active target camera.", id.c_str());
+					LOG(LOG_TYPE::ATTENTION,
+						"Texture canvas skipped for %s. Use one writer or enable Overlay Camera with an active target camera.", id.c_str());
 				}
 				continue;
 			}
 			// A manual or interval camera owns its target even when it is not due.
-			if (camera && !feeds.contains(id)) continue;
-			auto& feed = feeds[id];
+			if (camera && !feeds.contains(id))
+				continue;
+			Feed& feed = feeds[id];
 			feed.asset = asset;
 			feed.ui = &ui;
 			feed.canvases.push_back(&canvas);
@@ -730,19 +787,20 @@ namespace
 
 	void DrawFeed(Feed& feed, const RenderScene& scene)
 	{
-		auto& data = feed.asset->Settings();
+		const nlohmann::ordered_json& data = feed.asset->Settings();
 		int width = data.at("width");
 		int height = data.at("height");
 		if (!feed.views.empty())
 			Renderer::DrawStack(feed.views, width, height, scene, data.at("depthBuffer"));
-		if (feed.canvases.empty()) return;
+		if (feed.canvases.empty())
+			return;
 		const float empty[4]{};
 		bool clear = feed.views.empty();
 		Graphics::Viewport(0, 0, width, height, clear ? empty : nullptr, clear);
 		Graphics::SetWriteCoverage(true);
 		Camera fallback;
-		auto& camera = clear ? fallback : *feed.views.front();
-		for (auto* canvas : feed.canvases)
+		Camera& camera = clear ? fallback : *feed.views.front();
+		for (UI::Canvas* canvas : feed.canvases)
 			feed.ui->renderer.Draw(*canvas, width, height, camera);
 		Graphics::SetWriteCoverage(false);
 	}
@@ -754,22 +812,25 @@ namespace
 		feed.index = feed.low = next++;
 		stack.push_back(&feed);
 		feed.pending = true;
-		for (auto* input : feed.inputs)
+		for (Feed* input : feed.inputs)
 		{
 			if (input->index < 0)
 			{
 				RenderGroup(*input, scene, stack, next, frame);
 				feed.low = (std::min)(feed.low, input->low);
 			}
-			else if (input->pending) feed.low = (std::min)(feed.low, input->index);
+			else if (input->pending)
+				feed.low = (std::min)(feed.low, input->index);
 		}
-		if (feed.low != feed.index) return;
-		auto start = std::find(stack.begin(), stack.end(), &feed);
-		for (auto it = start; it != stack.end(); ++it)
+		if (feed.low != feed.index)
+			return;
+		std::vector<Feed*>::iterator start = std::find(stack.begin(), stack.end(), &feed);
+		for (std::vector<Feed*>::iterator it = start; it != stack.end(); ++it)
 		{
-			auto& group = **it;
-			auto image = group.asset->NextImage();
-			if (!image) continue;
+			Feed& group = **it;
+			Graphics::Handle image = group.asset->NextImage();
+			if (!image)
+				continue;
 			Graphics::BeginTarget(image);
 			try
 			{
@@ -783,10 +844,11 @@ namespace
 			}
 			Graphics::EndTarget();
 		}
-		for (auto it = start; it != stack.end(); ++it)
+		for (std::vector<Feed*>::iterator it = start; it != stack.end(); ++it)
 		{
 			(*it)->pending = false;
-			if ((*it)->asset->problem.empty()) (*it)->asset->Publish(frame);
+			if ((*it)->asset->problem.empty())
+				(*it)->asset->Publish(frame);
 		}
 		stack.erase(start, stack.end());
 	}
@@ -802,12 +864,13 @@ void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScen
 {
 	std::map<std::string, Feed> feeds;
 	std::set<std::string> owned;
-	for (auto* camera : cameras)
+	for (Camera* camera : cameras)
 	{
-		auto& id = camera->options.target;
-		auto* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
-		if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty()) continue;
-		auto& data = asset->Settings();
+		std::string& id = camera->options.target;
+		CameraAsset* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
+		if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty())
+			continue;
+		const nlohmann::ordered_json& data = asset->Settings();
 		if (data.at("generator") != "")
 		{
 			if (camera->requested)
@@ -818,89 +881,114 @@ void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScen
 			}
 			continue;
 		}
-		if (ui) owned.insert(id);
+		if (ui)
+			owned.insert(id);
 		int mode = data.at("updateMode");
 		bool due = mode == 0 || !asset->lastUpdate || frame >= asset->lastUpdate + data.at("interval").get<unsigned>();
-		if (!camera->requested && (mode == 2 || !due)) continue;
+		if (!camera->requested && (mode == 2 || !due))
+			continue;
 		feeds[id].asset = asset;
 	}
-	if (ui) ScheduleCanvases(*ui, owned, feeds);
-	if (feeds.empty()) return;
+	if (ui)
+		ScheduleCanvases(*ui, owned, feeds);
+	if (feeds.empty())
+		return;
 	std::vector<size_t> visible;
-	for (auto* camera : cameras)
+	for (Camera* camera : cameras)
 	{
-		auto found = feeds.find(camera->options.target);
-		if (found == feeds.end()) continue;
-		auto& feed = found->second;
+		std::map<std::string, Feed>::iterator found = feeds.find(camera->options.target);
+		if (found == feeds.end())
+			continue;
+		Feed& feed = found->second;
 		feed.views.push_back(camera);
 		camera->requested = false;
 	}
-	for (auto& [id, feed] : feeds)
+	for (std::pair<const std::string, Feed>& idEntry : feeds)
 	{
-		auto& data = feed.asset->Settings();
-		for (auto* canvas : feed.canvases)
+		const std::string& id = idEntry.first;
+		Feed& feed = idEntry.second;
+		const nlohmann::ordered_json& data = feed.asset->Settings();
+		for (UI::Canvas* canvas : feed.canvases)
 		{
-			for (const auto& element : canvas->items)
+			for (const UI::Element& element : canvas->items)
 			{
-				if (!element.node) continue;
-				auto* image = UI::Part(element.node, UI_IMAGE);
-				if (!image) continue;
-				auto input = feeds.find(image->properties.value("texture", ""));
-				if (input != feeds.end()) feed.inputs.insert(&input->second);
+				if (!element.node)
+					continue;
+				ComponentUI* image = UI::Part(element.node, UI_IMAGE);
+				if (!image)
+					continue;
+				std::map<std::string, Feed>::iterator input = feeds.find(image->properties.value("texture", ""));
+				if (input != feeds.end())
+					feed.inputs.insert(&input->second);
 			}
 		}
-		for (auto& view : PlanStack(feed.views, data.at("width"), data.at("height"), scene))
+		for (View& view : PlanStack(feed.views, data.at("width"), data.at("height"), scene))
 		{
 			std::vector<std::shared_ptr<Material>> effects = view.materials;
 			effects.insert(effects.end(), view.finalMaterials.begin(), view.finalMaterials.end());
 			for (const std::shared_ptr<Material>& effect : effects)
 			{
-				if (!effect->GetShader()) continue;
+				if (!effect->GetShader())
+					continue;
 				for (const Graphics::TextureField& field : effect->GetShader()->Program().textures)
 				{
-					if (field.name == "source" || field.name == "sceneDepth") continue;
-					auto value = effect->Get(field.name);
-					if (!value) value = ShaderGlobals::Get(field.name);
-					if (!value) continue;
-					auto* ref = std::get_if<TextureReference>(&*value);
-					if (ref && feeds.contains(ref->id)) feed.inputs.insert(&feeds.at(ref->id));
+					if (field.name == "source" || field.name == "sceneDepth")
+						continue;
+					std::optional<ShaderValue> value = effect->Get(field.name);
+					if (!value)
+						value = ShaderGlobals::Get(field.name);
+					if (!value)
+						continue;
+					TextureReference* ref = std::get_if<TextureReference>(&*value);
+					if (ref && feeds.contains(ref->id))
+						feed.inputs.insert(&feeds.at(ref->id));
 				}
 			}
 			Camera raster;
 			RasterCamera(raster, view);
 			RenderScene adjusted;
-			const auto& visual = VisualScene(view, scene, adjusted);
+			const RenderScene& visual = VisualScene(view, scene, adjusted);
 			SceneLighting::Resolve(raster, visual);
 			Cull(raster, visual.items, visible);
 			view.pipeline->AddSources(raster, visual, visible);
-			for (auto index : visible)
+			for (uint64_t index : visible)
 			{
-				auto material = visual.items[index].component->GetSharedMaterial();
-				if (!material) continue;
-				auto* shader = material->GetShader();
-				if (!shader) continue;
-				for (const auto& field : shader->Program().textures)
+				std::shared_ptr<Material> material = visual.items[index].component->GetSharedMaterial();
+				if (!material)
+					continue;
+				Shader* shader = material->GetShader();
+				if (!shader)
+					continue;
+				for (const Graphics::TextureField& field : shader->Program().textures)
 				{
-					const auto& overrides = visual.items[index].component->properties.values;
-					auto it = overrides.find(field.name);
-					auto value = it != overrides.end() ? std::optional<ShaderValue>(it->second) : material->Get(field.name);
-					if (!value) value = ShaderGlobals::Get(field.name);
-					if (!value) continue;
-					auto* ref = std::get_if<TextureReference>(&*value);
-					if (ref && feeds.contains(ref->id)) feed.inputs.insert(&feeds.at(ref->id));
+					const std::map<std::string, ShaderValue>& overrides = visual.items[index].component->properties.values;
+					std::map<std::string, ShaderValue>::const_iterator it = overrides.find(field.name);
+					std::optional<ShaderValue> value =
+						it != overrides.end() ? std::optional<ShaderValue>(it->second) : material->Get(field.name);
+					if (!value)
+						value = ShaderGlobals::Get(field.name);
+					if (!value)
+						continue;
+					TextureReference* ref = std::get_if<TextureReference>(&*value);
+					if (ref && feeds.contains(ref->id))
+						feed.inputs.insert(&feeds.at(ref->id));
 				}
 			}
 		}
 	}
 	std::vector<Feed*> stack;
 	int next = 0;
-	for (auto& [id, feed] : feeds)
-		if (feed.index < 0) RenderGroup(feed, scene, stack, next, frame);
+	for (std::pair<const std::string, Feed>& idEntry : feeds)
+	{
+		Feed& feed = idEntry.second;
+		if (feed.index < 0)
+			RenderGroup(feed, scene, stack, next, frame);
+	}
 }
 
 void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, const RenderScene& scene, bool depth)
 {
-	auto views = PlanStack(cameras, width, height, scene);
+	std::vector<View> views = PlanStack(cameras, width, height, scene);
 	bool texture = !cameras.empty() && cameras.front()->options.mode == CameraOptions::Mode::Texture;
 	const float black[] = {0, 0, 0, texture ? 0.f : 1.f};
 	const float transparent[4] = {};
@@ -909,6 +997,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 	bool opaque = false;
 	bool active = false;
 	bool suppressOutline = false;
+	unsigned inkId = 0;
 	int effectiveSamples = 1;
 	size_t layerBase = 0;
 	Graphics::ViewData inputs{}, shown{};
@@ -917,12 +1006,12 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 	{
 		for (size_t i = 0; i < views.size(); ++i)
 		{
-			auto& view = views[i];
-			const auto& mapping = view.mapping;
-			auto area = mapping.output;
-			const auto& options = view.camera->options;
-			auto clear = options.clear;
-			auto background = ShaderValues::ToLinear(options.background);
+			View& view = views[i];
+			const CameraMapping& mapping = view.mapping;
+			CameraRect area = mapping.output;
+			const CameraOptions& options = view.camera->options;
+			CameraOptions::Clear clear = options.clear;
+			float4 background = ShaderValues::ToLinear(options.background);
 			if (texture)
 			{
 				background.x *= background.w;
@@ -940,16 +1029,17 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				background.z *= raster.preExposure;
 			}
 			RenderScene adjusted;
-			const auto& visual = VisualScene(view, scene, adjusted);
+			const RenderScene& visual = VisualScene(view, scene, adjusted);
 			SceneLighting::Resolve(raster, visual);
 			Cull(raster, visual.items, visible);
 			float2 size(float(mapping.width), float(mapping.height));
-			if (auto& pick = view.camera->picking)
+			if (std::shared_ptr<VisualPick>& pick = view.camera->picking)
 			{
 				pick->MapScreen(mapping);
 				pick->Render(raster, size, visual, visible);
 			}
-			if (view.camera == &CameraProperties::Instance()->gameView) GameplayVisibility(raster, visual, visible);
+			if (view.camera == &CameraProperties::Instance()->gameView)
+				GameplayVisibility(raster, visual, visible);
 			if (RenderTrace::enabled)
 			{
 				RenderTrace::counts.candidates += unsigned(visual.items.size());
@@ -976,31 +1066,50 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				active = true;
 				Graphics::Viewport(0, 0, mapping.width, mapping.height, color ? background.ptr() : transparent, true);
 			}
-			else if (view.clean) layerBase = i;
+			else if (view.clean)
+				layerBase = i;
 
-			if (!view.share) suppressOutline = false;
-			if (view.pipeline->CutsHoles(options)) suppressOutline = true;
-			auto before = Graphics::Counts();
+			if (!view.share)
+			{
+				suppressOutline = false;
+				inkId = 0;
+			}
+			const PostSettings& layerPost = views[layerBase].post;
+			const bool filteredInk = view.layer && depth && layerPost.outline > 0 && layerPost.outlineMask != -1;
+			if (!filteredInk && view.pipeline->CutsHoles(options))
+				suppressOutline = true;
+			Graphics::DrawCounts before = Graphics::Counts();
 			Graphics::CameraFinish finish;
 			finish.preExposure = views[layerBase].clean ? 1 : raster.preExposure;
 			if (independent && depth && (view.temporal || view.post.motionBlur > 0))
 			{
 				DrawMotion(view, raster, size, visual, visible, finish);
-				if (view.temporal && !finish.vectors) view.fxaa = true;
+				if (view.temporal && !finish.vectors)
+					view.fxaa = true;
 			}
-			else view.camera->motion.reset();
+			else
+				view.camera->motion.reset();
 			if (!view.layer || view.share || view.post.gradingLut.empty() || !view.post.lutStrength)
 				view.camera->gradingLut.reset();
-			if (resolve && !view.share && depth && view.post.outline > 0)
+			if (filteredInk)
 			{
-				bool mask = suppressOutline || view.post.crease > 0 || std::ranges::any_of(visible, [&](size_t index)
+				// Preserve cameras contribute to one mask, just as they share the scene depth.
+				if (!suppressOutline && layerPost.outlineMask != 0 && !visible.empty())
+					suppressOutline = !DrawInk(raster, size, visual, visible, layerPost.outlineMask, inkId);
+			}
+			else if (resolve && !view.share && depth && view.post.outline > 0)
+			{
+				bool mask = suppressOutline || view.post.crease > 0 ||
+					std::ranges::any_of(visible, [&](size_t index)
 				{
 					return visual.items[index].component->ink != 0;
 				});
-				if (mask && DrawInk(raster, size, visual, visible)) suppressOutline = false;
+				if (mask && DrawInk(raster, size, visual, visible, view.post.outlineMask, inkId))
+					suppressOutline = false;
 			}
-			if (clear == Clear::Skybox) DrawSky(raster);
-			const auto count = visible.size();
+			if (clear == Clear::Skybox)
+				DrawSky(raster);
+			const size_t count = visible.size();
 			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth, finish.vectors);
 			view.camera->shadowHistory = std::move(raster.shadowHistory);
 			view.camera->planar = std::move(raster.planar);
@@ -1013,7 +1122,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				}
 				inputs = DescribeView(raster, size, visual);
 			}
-			const auto& history = view.camera->metering;
+			const ExposureHistory& history = view.camera->metering;
 			if ((!view.layer || view.share || !view.post.autoExposure) && (history.texture || history.active))
 				view.camera->ResetExposure();
 			bool metered = false;
@@ -1027,8 +1136,10 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				base.pipeline->PreparePost(owner, grid, base.frameSeconds, independent, post, finish);
 				post.smoothScale = !reopen && !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
-				if (suppressOutline) post.outline = 0;
-				if (post.autoExposure) owner.PrepareExposure(grid, width, height, post.adaptationRate);
+				if (suppressOutline)
+					post.outline = 0;
+				if (post.autoExposure)
+					owner.PrepareExposure(grid, width, height, post.adaptationRate);
 				finish.nearClip = grid.draw.nearPlaneDistance;
 				finish.farClip = grid.draw.farPlaneDistance;
 				finish.orthographic = grid.draw.type == OrthographicFrustum;
@@ -1039,8 +1150,10 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 						owner.gradingLut = std::make_shared<TextureLease>(post.gradingLut);
 					finish.lut = owner.gradingLut->Binding();
 				}
-				else owner.gradingLut.reset();
-				if (!depth) post.depthOfField = 0;
+				else
+					owner.gradingLut.reset();
+				if (!depth)
+					post.depthOfField = 0;
 				if (!independent)
 				{
 					// Never blur or warp a composited overlay from another camera.
@@ -1056,23 +1169,25 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 					presented.frustum = reopen ? grid.draw : grid.lens;
 					presented.position = presented.frustum.pos;
 					SceneLighting::Resolve(presented, visual);
-					const float2 resolution = reopen ? float2(float(grid.width), float(grid.height)) : float2(float(rect.width), float(rect.height));
+					const float2 resolution =
+						reopen ? float2(float(grid.width), float(grid.height)) : float2(float(rect.width), float(rect.height));
 					shown = DescribeView(presented, resolution, visual);
 				}
 				const bool fxaa = base.fxaa && (!reopen || !base.finalMaterials.empty());
-				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, grid.crop.ptr(), opaque,
-					fxaa, post, base.materials, &inputs, post.autoExposure ? &owner.metering : nullptr, &finish, finalEffects);
-				if (owner.motion) owner.motion->finish = finish;
+				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, grid.crop.ptr(), opaque, fxaa, post, base.materials, &inputs,
+					post.autoExposure ? &owner.metering : nullptr, &finish, finalEffects);
+				if (owner.motion)
+					owner.motion->finish = finish;
 				metered = post.autoExposure && owner.metering.active;
 				for (size_t j = layerBase; j < i; ++j)
 					views[j].camera->stats.autoExposureActive = metered;
 				active = reopen;
 			}
-			auto after = Graphics::Counts();
-			view.camera->stats = {area.width, area.height, int(count), int(visual.items.size() - count),
-				after.calls - before.calls, after.triangles - before.triangles, true, view.layer ? effectiveSamples : 1, metered,
-				view.layer && view.fxaa, mapping.width, mapping.height, raster.stats.occlusionActive};
-			auto& stats = view.camera->stats;
+			Graphics::DrawCounts after = Graphics::Counts();
+			view.camera->stats = {area.width, area.height, int(count), int(visual.items.size() - count), after.calls - before.calls,
+				after.triangles - before.triangles, true, view.layer ? effectiveSamples : 1, metered, view.layer && view.fxaa, mapping.width,
+				mapping.height, raster.stats.occlusionActive};
+			CameraStats& stats = view.camera->stats;
 			stats.rayShadowsActive = raster.stats.rayShadowsActive;
 			stats.rayGIActive = raster.stats.rayGIActive;
 			stats.rayReflectionsActive = raster.stats.rayReflectionsActive;
@@ -1085,7 +1200,8 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 	}
 	catch (...)
 	{
-		if (active) Graphics::AbortLayer();
+		if (active)
+			Graphics::AbortLayer();
 		Graphics::SetWriteCoverage(false);
 		throw;
 	}

@@ -10,10 +10,12 @@ using namespace AssetVault;
 
 void WindowVault::ProjectLicense(const std::string& path, const std::string& id)
 {
-	if (!library || !library->identify || catalog.Data().projectLicenses.empty()) return;
-	const auto& references = catalog.Data().projectLicenses;
-	auto found = references.find(id.empty() ? library->identify(path) : id);
-	if (found == references.end()) return;
+	if (!library || !library->identify || catalog.Data().projectLicenses.empty())
+		return;
+	const std::map<std::string, std::vector<std::string>>& references = catalog.Data().projectLicenses;
+	std::map<std::string, std::vector<std::string>>::const_iterator found = references.find(id.empty() ? library->identify(path) : id);
+	if (found == references.end())
+		return;
 	if (found->second.empty() || !catalog.error.empty())
 	{
 		ImGui::TextColored(EditorTheme::Warning, "Original Vault asset unavailable");
@@ -24,7 +26,8 @@ void WindowVault::ProjectLicense(const std::string& path, const std::string& id)
 
 void WindowVault::LicenseButton(const Paths& links)
 {
-	if (links.empty()) return;
+	if (links.empty())
+		return;
 	auto open = [&](const std::string& link)
 	{
 		licenseText.Reset();
@@ -33,10 +36,14 @@ void WindowVault::LicenseButton(const Paths& links)
 		licensePath = link;
 		try
 		{
-			if (!catalog.Data().licenses.contains(link)) throw std::runtime_error("License unavailable in Vault.");
+			if (!catalog.Data().licenses.contains(link))
+				throw std::runtime_error("License unavailable in Vault.");
 			licenseContent = GameFiles::Read(catalog.Path(link));
 		}
-		catch (const std::exception& e) { licenseContent = e.what(); }
+		catch (const std::exception& e)
+		{
+			licenseContent = e.what();
+		}
 	};
 	bool show = false;
 	if (ImGui::Button("Open License"))
@@ -46,11 +53,12 @@ void WindowVault::LicenseButton(const Paths& links)
 			open(links.front());
 			show = true;
 		}
-		else ImGui::OpenPopup("##chooseLicense");
+		else
+			ImGui::OpenPopup("##chooseLicense");
 	}
 	if (ImGui::BeginPopup("##chooseLicense"))
 	{
-		for (auto& link : links)
+		for (const std::string& link : links)
 		{
 			if (ImGui::MenuItem(link.c_str()))
 			{
@@ -60,7 +68,7 @@ void WindowVault::LicenseButton(const Paths& links)
 		}
 		ImGui::EndPopup();
 	}
-	for (auto& link : links)
+	for (const std::string& link : links)
 	{
 		if (!catalog.Data().licenses.contains(link))
 		{
@@ -68,22 +76,26 @@ void WindowVault::LicenseButton(const Paths& links)
 			ImGui::SetItemTooltip("%s", link.c_str());
 		}
 	}
-	if (show) ImGui::OpenPopup("License");
-	auto room = ImGui::GetWindowViewport()->WorkSize;
+	if (show)
+		ImGui::OpenPopup("License");
+	ImVec2 room = ImGui::GetWindowViewport()->WorkSize;
 	ImGui::SetNextWindowSize({std::min(room.x * .9f, 740.f), std::min(room.y * .9f, 620.f)}, ImGuiCond_Appearing);
 	bool visible = true;
-	if (!ImGui::BeginPopupModal("License", &visible, ImGuiWindowFlags_NoSavedSettings)) return;
+	if (!ImGui::BeginPopupModal("License", &visible, ImGuiWindowFlags_NoSavedSettings))
+		return;
 	ImGui::TextWrapped("%s", licensePath.c_str());
-	if (ImGui::Button("Copy text")) ImGui::SetClipboardText(licenseContent.c_str());
+	if (ImGui::Button("Copy text"))
+		ImGui::SetClipboardText(licenseContent.c_str());
 	ImGui::SameLine();
-	if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
-	const auto& references = catalog.Data().references;
+	if (ImGui::Button("Close"))
+		ImGui::CloseCurrentPopup();
+	const std::map<std::string, std::vector<std::string>>& references = catalog.Data().references;
 	if (references.contains(licensePath) && ImGui::CollapsingHeader("Referenced by"))
 	{
-		auto& owners = references.at(licensePath);
+		const std::vector<std::string>& owners = references.at(licensePath);
 		if (ImGui::BeginChild("##owners", {0, std::min(100.f, owners.size() * ImGui::GetTextLineHeightWithSpacing())}))
 		{
-			for (auto& owner : owners)
+			for (const std::string& owner : owners)
 			{
 				if (ImGui::Selectable(owner.c_str()))
 				{
@@ -92,7 +104,8 @@ void WindowVault::LicenseButton(const Paths& links)
 					selected = {owner};
 					revealSelection = true;
 					dirty = true;
-					if (revealVault) revealVault();
+					if (revealVault)
+						revealVault();
 					ImGui::CloseCurrentPopup();
 				}
 			}
@@ -101,7 +114,8 @@ void WindowVault::LicenseButton(const Paths& links)
 	}
 	if (ImGui::BeginChild("##licenseText", {0, 0}, ImGuiChildFlags_Borders))
 	{
-		if (show) ImGui::SetScrollY(0);
+		if (show)
+			ImGui::SetScrollY(0);
 		licenseText.Begin();
 		licenseText.Message(0, false, licenseContent, nullptr, Extension(licensePath) == ".txt" ? "license.txt" : "");
 		licenseText.End(false);
@@ -112,7 +126,8 @@ void WindowVault::LicenseButton(const Paths& links)
 
 void WindowVault::LicenseMenu()
 {
-	if (!ImGui::BeginMenu("License", !picker.valid())) return;
+	if (!ImGui::BeginMenu("License", !picker.valid()))
+		return;
 	auto choose = [&](const std::string& old)
 	{
 		oldLicense = old;
@@ -120,20 +135,24 @@ void WindowVault::LicenseMenu()
 		pickingLicense = true;
 		Choose(false);
 	};
-	if (ImGui::MenuItem("Link license...")) choose({});
+	if (ImGui::MenuItem("Link license..."))
+		choose({});
 	std::set<std::string> links;
-	for (auto& owner : selected)
+	for (const std::string& owner : selected)
 	{
-		const auto& paths = catalog.Data().files.at(owner).licenses;
+		const std::vector<std::string>& paths = catalog.Data().files.at(owner).licenses;
 		links.insert(paths.begin(), paths.end());
 	}
-	for (auto action : {"Relink", "Unlink"})
+	for (const char* action : {"Relink", "Unlink"})
 	{
-		if (!ImGui::BeginMenu(action, !links.empty())) continue;
-		for (auto& path : links)
+		if (!ImGui::BeginMenu(action, !links.empty()))
+			continue;
+		for (const std::string& path : links)
 		{
-			if (!ImGui::MenuItem(path.c_str())) continue;
-			if (std::string_view(action) == "Relink") choose(path);
+			if (!ImGui::MenuItem(path.c_str()))
+				continue;
+			if (std::string_view(action) == "Relink")
+				choose(path);
 			else
 			{
 				licenseSelection.assign(selected.begin(), selected.end());
@@ -154,12 +173,19 @@ void WindowVault::LicenseDialogs()
 		ImGui::TextUnformatted("The last link moves the license to the Recycle Bin.");
 		if (ImGui::Button("Unlink"))
 		{
-			try { catalog.ChangeLicense(licenseSelection, {}, oldLicense); }
-			catch (const std::exception& e) { message = e.what(); }
+			try
+			{
+				catalog.ChangeLicense(licenseSelection, {}, oldLicense);
+			}
+			catch (const std::exception& e)
+			{
+				message = e.what();
+			}
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Cancel"))
+			ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
 	if (!picker.valid() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
@@ -167,14 +193,17 @@ void WindowVault::LicenseDialogs()
 		if (!suggestions.empty())
 		{
 			licenseAction = suggestions.begin()->first;
-			if (catalog.Data().licenses.contains(licenseAction)) ImGui::OpenPopup("Review license");
-			else suggestions.erase(licenseAction);
+			if (catalog.Data().licenses.contains(licenseAction))
+				ImGui::OpenPopup("Review license");
+			else
+				suggestions.erase(licenseAction);
 		}
 		else
 		{
-			for (auto& path : catalog.Data().orphans)
+			for (const std::string& path : catalog.Data().orphans)
 			{
-				if (declined.contains(path)) continue;
+				if (declined.contains(path))
+					continue;
 				licenseAction = path;
 				ImGui::OpenPopup("Unused license");
 				break;
@@ -185,17 +214,21 @@ void WindowVault::LicenseDialogs()
 	if (ImGui::BeginPopupModal("Review license", nullptr, ImGuiWindowFlags_NoSavedSettings))
 	{
 		ImGui::TextWrapped("Choose assets covered by %s", licenseAction.c_str());
-		if (ImGui::IsWindowAppearing()) licenseSelection.clear();
+		if (ImGui::IsWindowAppearing())
+			licenseSelection.clear();
 		if (ImGui::BeginChild("##candidates", {0, -ImGui::GetFrameHeightWithSpacing()}))
 		{
-			for (auto& owner : suggestions.at(licenseAction))
+			for (std::string& owner : suggestions.at(licenseAction))
 			{
-				if (!catalog.Data().files.contains(owner)) continue;
+				if (!catalog.Data().files.contains(owner))
+					continue;
 				bool link = std::ranges::contains(licenseSelection, owner);
 				if (ImGui::Checkbox(owner.c_str(), &link))
 				{
-					if (link) licenseSelection.push_back(owner);
-					else std::erase(licenseSelection, owner);
+					if (link)
+						licenseSelection.push_back(owner);
+					else
+						std::erase(licenseSelection, owner);
 				}
 			}
 		}
@@ -208,8 +241,14 @@ void WindowVault::LicenseDialogs()
 		{
 			if (link)
 			{
-				try { catalog.ChangeLicense(licenseSelection, catalog.Path(licenseAction)); }
-				catch (const std::exception& e) { message = e.what(); }
+				try
+				{
+					catalog.ChangeLicense(licenseSelection, catalog.Path(licenseAction));
+				}
+				catch (const std::exception& e)
+				{
+					message = e.what();
+				}
 			}
 			suggestions.erase(licenseAction);
 			ImGui::CloseCurrentPopup();
@@ -227,8 +266,14 @@ void WindowVault::LicenseDialogs()
 			declined.insert(licenseAction);
 			if (recycle)
 			{
-				try { catalog.RecycleOrphan(licenseAction); }
-				catch (const std::exception& e) { message = e.what(); }
+				try
+				{
+					catalog.RecycleOrphan(licenseAction);
+				}
+				catch (const std::exception& e)
+				{
+					message = e.what();
+				}
 			}
 			ImGui::CloseCurrentPopup();
 		}

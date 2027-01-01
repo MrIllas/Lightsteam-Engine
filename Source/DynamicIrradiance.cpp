@@ -69,16 +69,19 @@ namespace
 
 		bool Matches(const SurfaceMap& other) const
 		{
-			return texture == other.texture && constant.Equals(other.constant) && transform.Equals(other.transform) &&
-				sine == other.sine && cosine == other.cosine && secondary == other.secondary;
+			return texture == other.texture && constant.Equals(other.constant) && transform.Equals(other.transform) && sine == other.sine &&
+				cosine == other.cosine && secondary == other.secondary;
 		}
 
 		void Resolve(ComponentMeshRenderer& renderer, Material& material, const std::string& map)
 		{
-			auto id = renderer.Property(&material, map, TextureReference{}).id;
-			if (id.empty() || id == "white") return;
-			if (id == "black") constant = float4(0, 0, 0, 1);
-			else if (id == "gray") constant = float4(.21586f, .21586f, .21586f, 1);
+			std::string id = renderer.Property(&material, map, TextureReference{}).id;
+			if (id.empty() || id == "white")
+				return;
+			if (id == "black")
+				constant = float4(0, 0, 0, 1);
+			else if (id == "gray")
+				constant = float4(.21586f, .21586f, .21586f, 1);
 			else
 			{
 				texture = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
@@ -98,25 +101,30 @@ namespace
 
 		static int Index(float t, TextureWrap wrap)
 		{
-			if (!std::isfinite(t)) return 0;
-			if (wrap == TextureWrap::Repeat) t -= floorf(t);
-			if (wrap == TextureWrap::Mirror) t = 1 - fabsf(1 - (t - 2 * floorf(.5f * t)));
+			if (!std::isfinite(t))
+				return 0;
+			if (wrap == TextureWrap::Repeat)
+				t -= floorf(t);
+			if (wrap == TextureWrap::Mirror)
+				t = 1 - fabsf(1 - (t - 2 * floorf(.5f * t)));
 			constexpr int extent = TextureData::sampleSide;
 			return std::min(int(std::clamp(t, 0.f, 1.f) * extent), extent - 1);
 		}
 
 		float4 Read(float2 first, float2 second) const
 		{
-			if (!texture) return constant;
+			if (!texture)
+				return constant;
 			float2 uv = secondary ? second : first;
 			float u = uv.x * transform.x;
 			float v = uv.y * transform.y;
 			int x = Index(u * cosine - v * sine + transform.z, texture->sampling.wrapU);
 			int y = Index(u * sine + v * cosine + transform.w, texture->sampling.wrapV);
-			const auto& textureData = *texture->texture;
-			const auto* texel = textureData.lighting.data() + (y * TextureData::sampleSide + x) * 4;
+			const TextureData& textureData = *texture->texture;
+			const unsigned char* texel = textureData.lighting.data() + (y * TextureData::sampleSide + x) * 4;
 			float4 value = float4(texel[0], texel[1], texel[2], texel[3]) * (1.f / 255);
-			if (!texture->linear) value = ShaderValues::ToLinear(value);
+			if (!texture->linear)
+				value = ShaderValues::ToLinear(value);
 			return float4(value.xyz() * textureData.lightingScale, value.w);
 		}
 	};
@@ -138,14 +146,16 @@ namespace
 			cutoff = renderer.Property(&material, "cutoff", 0.f);
 			painted = renderer.UsesVertexColor(&material);
 			albedo.Resolve(renderer, material, "albedo");
-			if (emission.MaxElement() > 0) glow.Resolve(renderer, material, "emissionMap");
-			if (metallic > 0) metal.Resolve(renderer, material, "metallicRoughness");
+			if (emission.MaxElement() > 0)
+				glow.Resolve(renderer, material, "emissionMap");
+			if (metallic > 0)
+				metal.Resolve(renderer, material, "metallicRoughness");
 		}
 
 		bool Matches(const Surface& other) const
 		{
-			return color.Equals(other.color) && emission.Equals(other.emission) && metallic == other.metallic &&
-				cutoff == other.cutoff && painted == other.painted && albedo.Matches(other.albedo) && glow.Matches(other.glow) && metal.Matches(other.metal);
+			return color.Equals(other.color) && emission.Equals(other.emission) && metallic == other.metallic && cutoff == other.cutoff &&
+				painted == other.painted && albedo.Matches(other.albedo) && glow.Matches(other.glow) && metal.Matches(other.metal);
 		}
 	};
 
@@ -167,7 +177,8 @@ namespace
 				float b = (box.maxPoint[axis] - origin[axis]) * inverse[axis];
 				entryDistance = std::max(entryDistance, std::min(a, b));
 				exitDistance = std::min(exitDistance, std::max(a, b));
-				if (entryDistance > exitDistance) return false;
+				if (entryDistance > exitDistance)
+					return false;
 			}
 			return true;
 		}
@@ -207,7 +218,7 @@ namespace
 			node.bounds.SetNegativeInfinity();
 			for (size_t i = node.start; i < node.start + node.count; ++i)
 			{
-				const auto& face = faces[i];
+				const Tree::Face& face = faces[i];
 				node.bounds.Enclose(mesh->vertices[face.a].position);
 				node.bounds.Enclose(mesh->vertices[face.b].position);
 				node.bounds.Enclose(mesh->vertices[face.c].position);
@@ -217,21 +228,23 @@ namespace
 		size_t Build(size_t start, size_t count)
 		{
 			size_t own = nodes.size();
-			auto& node = nodes.emplace_back();
+			Tree::Node& node = nodes.emplace_back();
 			node.start = start;
 			node.count = count;
 			Bounds(node);
-			if (count <= 8) return own;
-			auto size = node.bounds.Size();
+			if (count <= 8)
+				return own;
+			float3 size = node.bounds.Size();
 			int axis = size.y > size.x ? 1 : 0;
-			if (size.z > size[axis]) axis = 2;
+			if (size.z > size[axis])
+				axis = 2;
 			auto center = [&](const Face& face)
 			{
-				const auto& v = mesh->vertices;
+				const std::vector<Vertex>& v = mesh->vertices;
 				return v[face.a].position[axis] + v[face.b].position[axis] + v[face.c].position[axis];
 			};
 			const size_t half = count / 2;
-			auto first = faces.begin() + start;
+			std::vector<Tree::Face>::iterator first = faces.begin() + start;
 			std::nth_element(first, first + half, first + count, [&](const Face& a, const Face& b)
 			{
 				return center(a) < center(b);
@@ -244,9 +257,10 @@ namespace
 
 		void Prepare(const Meshe& source, Graphics::Handle current, bool animated)
 		{
-			if (used) return;
+			if (used)
+				return;
 			used = true;
-			const auto& indices = source.indices;
+			const std::vector<unsigned int>& indices = source.indices;
 			size_t count = (indices.empty() ? source.vertices.size() : indices.size()) / 3;
 			if (handle != current || mesh != &source || count != faces.size())
 			{
@@ -257,65 +271,81 @@ namespace
 				faces.reserve(count);
 				for (size_t i = 0; i < count * 3; i += 3)
 				{
-					const auto index = [&](size_t j) { return indices.empty() ? unsigned(j) : indices[j]; };
+					const auto index = [&](size_t j)
+					{
+						return indices.empty() ? unsigned(j) : indices[j];
+					};
 					Face face{index(i), index(i + 1), index(i + 2)};
-					if (std::max({face.a, face.b, face.c}) < source.vertices.size()) faces.push_back(face);
+					if (std::max({face.a, face.b, face.c}) < source.vertices.size())
+						faces.push_back(face);
 				}
-				if (!faces.empty()) Build(0, faces.size());
+				if (!faces.empty())
+					Build(0, faces.size());
 			}
 			else if (animated)
 			{
 				for (size_t i = nodes.size(); i-- > 0;)
 				{
-					auto& node = nodes[i];
+					Tree::Node& node = nodes[i];
 					if (node.right)
 					{
 						node.bounds = nodes[i + 1].bounds;
 						node.bounds.Enclose(nodes[node.right].bounds);
 					}
-					else Bounds(node);
+					else
+						Bounds(node);
 				}
 			}
 		}
 
 		bool Trace(size_t index, const Surface& surface, const Beam& ray, Hit& hit, bool any) const
 		{
-			const auto& node = nodes[index];
-			if (!ray.Reaches(node.bounds, hit.distance)) return false;
+			const Tree::Node& node = nodes[index];
+			if (!ray.Reaches(node.bounds, hit.distance))
+				return false;
 			if (node.right)
 			{
 				bool left = Trace(index + 1, surface, ray, hit, any);
-				if (any && left) return true;
+				if (any && left)
+					return true;
 				return Trace(node.right, surface, ray, hit, any) || left;
 			}
 			bool found = false;
 			for (size_t i = node.start; i < node.start + node.count; ++i)
 			{
-				const auto& face = faces[i];
-				const auto& a = mesh->vertices[face.a];
-				const auto& b = mesh->vertices[face.b];
-				const auto& c = mesh->vertices[face.c];
-				auto ab = b.position - a.position;
-				auto ac = c.position - a.position;
-				auto p = ray.direction.Cross(ac);
+				const Tree::Face& face = faces[i];
+				const Vertex& a = mesh->vertices[face.a];
+				const Vertex& b = mesh->vertices[face.b];
+				const Vertex& c = mesh->vertices[face.c];
+				float3 ab = b.position - a.position;
+				float3 ac = c.position - a.position;
+				float3 p = ray.direction.Cross(ac);
 				float det = ab.Dot(p);
-				if (fabsf(det) < 1e-12f) continue;
-				auto t = ray.origin - a.position;
+				if (fabsf(det) < 1e-12f)
+					continue;
+				float3 t = ray.origin - a.position;
 				float u = t.Dot(p) / det;
-				if (u < 0 || u > 1) continue;
-				auto q = t.Cross(ab);
+				if (u < 0 || u > 1)
+					continue;
+				float3 q = t.Cross(ab);
 				float v = ray.direction.Dot(q) / det;
-				if (v < 0 || u + v > 1) continue;
+				if (v < 0 || u + v > 1)
+					continue;
 				float distance = ac.Dot(q) / det;
-				if (distance <= .0001f || distance >= hit.distance) continue;
-				if (any && surface.cutoff <= 0) return true;
+				if (distance <= .0001f || distance >= hit.distance)
+					continue;
+				if (any && surface.cutoff <= 0)
+					return true;
 				float w = 1 - u - v;
-				auto uv = a.texCoords * w + b.texCoords * u + c.texCoords * v;
-				auto uv1 = a.uv1 * w + b.uv1 * u + c.uv1 * v;
-				auto base = surface.color.Mul(surface.albedo.Read(uv, uv1));
-				if (surface.painted) base = base.Mul(a.color * w + b.color * u + c.color * v);
-				if (base.w < surface.cutoff) continue;
-				if (any) return true;
+				float2 uv = a.texCoords * w + b.texCoords * u + c.texCoords * v;
+				float2 uv1 = a.uv1 * w + b.uv1 * u + c.uv1 * v;
+				float4 base = surface.color.Mul(surface.albedo.Read(uv, uv1));
+				if (surface.painted)
+					base = base.Mul(a.color * w + b.color * u + c.color * v);
+				if (base.w < surface.cutoff)
+					continue;
+				if (any)
+					return true;
 				found = true;
 				hit.distance = distance;
 				hit.normal = ab.Cross(ac) * (det > 0 ? 1.f : -1.f);
@@ -339,7 +369,7 @@ namespace
 
 	const std::array<float3, 32>& Directions()
 	{
-		static const auto rays = []()
+		static const std::array<float3, 32> rays = []()
 		{
 			std::array<float3, 32> directions{};
 			for (int i = 0; i < 6; ++i)
@@ -349,8 +379,7 @@ namespace
 			}
 			for (int i = 0; i < 8; ++i)
 			{
-				directions[6 + i] = float3(i & 1 ? 1.f : -1.f, i & 2 ? 1.f : -1.f,
-					i & 4 ? 1.f : -1.f) * .577350269f;
+				directions[6 + i] = float3(i & 1 ? 1.f : -1.f, i & 2 ? 1.f : -1.f, i & 4 ? 1.f : -1.f) * .577350269f;
 			}
 			// Opposed pairs make uniform incident lighting exactly isotropic.
 			for (int i = 0; i < 9; ++i)
@@ -389,14 +418,15 @@ struct DynamicIrradiance::Geometry
 	void Changed(const AABB& box)
 	{
 		// Cap the scheduling work in a crowd. Every probe still ages normally.
-		if (changes.size() < 64) changes.push_back(box);
+		if (changes.size() < 64)
+			changes.push_back(box);
 	}
 
 	void Refit()
 	{
 		for (size_t i = groups.size(); i-- > 0;)
 		{
-			auto& group = groups[i];
+			DynamicIrradiance::Geometry::Group& group = groups[i];
 			if (group.right)
 			{
 				group.box = groups[i + 1].box;
@@ -412,17 +442,20 @@ struct DynamicIrradiance::Geometry
 	size_t Partition(size_t start, size_t count)
 	{
 		const size_t index = groups.size();
-		auto& group = groups.emplace_back();
+		DynamicIrradiance::Geometry::Group& group = groups.emplace_back();
 		group.start = start;
 		group.count = count;
 		group.box.SetNegativeInfinity();
-		for (size_t i = start; i < start + count; ++i) group.box.Enclose(instances[order[i]].box);
-		if (count <= 6) return index;
-		const auto size = group.box.Size();
+		for (size_t i = start; i < start + count; ++i)
+			group.box.Enclose(instances[order[i]].box);
+		if (count <= 6)
+			return index;
+		const float3 size = group.box.Size();
 		int axis = size.y > size.x ? 1 : 0;
-		if (size.z > size[axis]) axis = 2;
+		if (size.z > size[axis])
+			axis = 2;
 		size_t half = count / 2;
-		auto first = order.begin() + start;
+		std::vector<uint64_t>::iterator first = order.begin() + start;
 		std::nth_element(first, first + half, first + count, [&](size_t a, size_t b)
 		{
 			return instances[a].box.CenterPoint()[axis] < instances[b].box.CenterPoint()[axis];
@@ -438,8 +471,8 @@ struct DynamicIrradiance::Geometry
 		changes.clear();
 		for (size_t i = 0; i < std::max(lights.size(), scene.lights.size()); ++i)
 		{
-			if (i < lights.size() && i < scene.lights.size() &&
-				!memcmp(&lights[i], &scene.lights[i], sizeof(Graphics::LightData))) continue;
+			if (i < lights.size() && i < scene.lights.size() && !memcmp(&lights[i], &scene.lights[i], sizeof(Graphics::LightData)))
+				continue;
 			if (i < lights.size() && lights[i].position[3] > 0)
 				Changed(AABB(ReadVector(lights[i].position), ReadVector(lights[i].position)));
 			if (i < scene.lights.size() && scene.lights[i].position[3] > 0)
@@ -450,89 +483,108 @@ struct DynamicIrradiance::Geometry
 		bool rebuild = false;
 		previous.swap(instances);
 		instances.clear();
-		for (auto& [mesh, tree] : trees)
+		for (std::pair<const Meshe* const, Tree>& meshEntry : trees)
 		{
+			Tree& tree = meshEntry.second;
 			tree.idle = tree.used ? 0 : tree.idle + 1;
 			tree.used = false;
 		}
-		std::erase_if(trees, [](const auto& pair) { return pair.second.idle > 60; });
-		for (const auto& item : scene.items)
+		std::erase_if(trees, [](const std::pair<const Meshe* const, Tree>& pair)
 		{
-			auto& renderer = *item.component;
-			auto material = renderer.GetSharedMaterial();
-			if (!material || material->Transparent() || material->HasFeature(ShaderFeature::Decal)) continue;
-			auto* resource = renderer.Resource();
-			if (!resource || !resource->meshRenderer || !item.bounds.IsFinite()) continue;
-			auto handle = resource->meshRenderer->Geometry();
-			auto inverse = item.pose.Transposed();
-			if (!inverse.Inverse()) continue;
-			auto normals = inverse;
+			return pair.second.idle > 60;
+		});
+		for (const RenderItem& item : scene.items)
+		{
+			ComponentMeshRenderer& renderer = *item.component;
+			std::shared_ptr<Material> material = renderer.GetSharedMaterial();
+			if (!material || material->Transparent() || material->HasFeature(ShaderFeature::Decal))
+				continue;
+			ResourceMesh* resource = renderer.Resource();
+			if (!resource || !resource->meshRenderer || !item.bounds.IsFinite())
+				continue;
+			Graphics::Handle handle = resource->meshRenderer->Geometry();
+			float4x4 inverse = item.pose.Transposed();
+			if (!inverse.Inverse())
+				continue;
+			float4x4 normals = inverse;
 			normals.SetTranslatePart(float3::zero);
 			uint32_t layer = renderer.castShadows ? 1u << renderer.owner->layer : 0;
 			const size_t index = instances.size();
-			auto& next = instances.emplace_back(Instance{&renderer, handle, item.bounds, inverse,
-				normals.Transposed(), Surface(renderer, *material), layer});
+			Instance& next = instances.emplace_back(
+				Instance{&renderer, handle, item.bounds, inverse, normals.Transposed(), Surface(renderer, *material), layer});
 			if (index >= previous.size() || previous[index].renderer != &renderer || previous[index].handle != handle)
 			{
 				rebuild = true;
 				Changed(next.box);
-				if (index < previous.size()) Changed(previous[index].box);
+				if (index < previous.size())
+					Changed(previous[index].box);
 				continue;
 			}
-			const auto& old = previous[index];
-			const bool displaced = old.box.minPoint.DistanceSq(next.box.minPoint) > 0 ||
-				old.box.maxPoint.DistanceSq(next.box.maxPoint) > 0;
+			const Instance& old = previous[index];
+			const bool displaced = old.box.minPoint.DistanceSq(next.box.minPoint) > 0 || old.box.maxPoint.DistanceSq(next.box.maxPoint) > 0;
 			moved |= displaced;
 			if (displaced || !old.inverse.Equals(next.inverse) || !old.surface.Matches(next.surface) || old.layer != layer)
 			{
-				if (displaced) Changed(old.box);
+				if (displaced)
+					Changed(old.box);
 				Changed(next.box);
 			}
 		}
-		for (size_t i = instances.size(); i < previous.size(); ++i) Changed(previous[i].box);
+		for (size_t i = instances.size(); i < previous.size(); ++i)
+			Changed(previous[i].box);
 		if (!rebuild && previous.size() == instances.size())
 		{
-			if (moved) Refit();
+			if (moved)
+				Refit();
 			return;
 		}
 		groups.clear();
 		order.resize(instances.size());
 		std::iota(order.begin(), order.end(), size_t(0));
-		if (!order.empty()) Partition(0, order.size());
+		if (!order.empty())
+			Partition(0, order.size());
 	}
 
 	const Instance* Trace(const Beam& ray, Hit& hit, bool shadow, size_t index = 0, uint32_t mask = UINT32_MAX) const
 	{
-		if (groups.empty()) return nullptr;
-		const auto& group = groups[index];
-		if (!ray.Reaches(group.box, hit.distance)) return nullptr;
+		if (groups.empty())
+			return nullptr;
+		const DynamicIrradiance::Geometry::Group& group = groups[index];
+		if (!ray.Reaches(group.box, hit.distance))
+			return nullptr;
 		if (group.right)
 		{
-			auto* left = Trace(ray, hit, shadow, index + 1, mask);
-			if (shadow && left) return left;
-			auto* right = Trace(ray, hit, shadow, group.right, mask);
+			const Instance* left = Trace(ray, hit, shadow, index + 1, mask);
+			if (shadow && left)
+				return left;
+			const Instance* right = Trace(ray, hit, shadow, group.right, mask);
 			return right ? right : left;
 		}
 		const Instance* nearest = nullptr;
 		for (size_t i = group.start; i < group.start + group.count; ++i)
 		{
-			const auto& instance = instances[order[i]];
-			if ((shadow && !(instance.layer & mask)) || !ray.Reaches(instance.box, hit.distance)) continue;
+			const Instance& instance = instances[order[i]];
+			if ((shadow && !(instance.layer & mask)) || !ray.Reaches(instance.box, hit.distance))
+				continue;
 			// Only materialize a CPU skin or refit its acceleration structure if
 			// a scheduled ray actually overlaps this actor's world bounds.
 			if (!instance.tree)
 			{
-				auto* mesh = instance.renderer->VisualMesh();
-				if (!mesh || mesh->vertices.empty()) continue;
-				auto& tree = trees[mesh];
+				const Meshe* mesh = instance.renderer->VisualMesh();
+				if (!mesh || mesh->vertices.empty())
+					continue;
+				Tree& tree = trees[mesh];
 				tree.Prepare(*mesh, instance.handle, instance.renderer->skinIndex >= 0);
 				instance.tree = &tree;
 			}
-			if (instance.tree->nodes.empty()) continue;
-			const auto& m = instance.inverse;
+			if (instance.tree->nodes.empty())
+				continue;
+			const float4x4& m = instance.inverse;
 			const Beam local(m.TransformPos(ray.origin), m.TransformDir(ray.direction));
-			if (!instance.tree->Trace(0, instance.surface, local, hit, shadow)) continue;
-			if (shadow) return &instance;
+			if (!instance.tree->Trace(0, instance.surface, local, hit, shadow))
+				continue;
+			if (shadow)
+				return &instance;
 			nearest = &instance;
 		}
 		return nearest;
@@ -540,31 +592,34 @@ struct DynamicIrradiance::Geometry
 
 	float3 Bounce(const RenderScene& scene, const Beam& ray, const Hit& hit, const Instance& surface) const
 	{
-		auto n = surface.normals.TransformDir(hit.normal);
-		if (n.LengthSq() < 1e-12f) return hit.emission;
+		float3 n = surface.normals.TransformDir(hit.normal);
+		if (n.LengthSq() < 1e-12f)
+			return hit.emission;
 		n.Normalize();
-		auto position = ray.origin + ray.direction * hit.distance + n * .001f;
+		float3 position = ray.origin + ray.direction * hit.distance + n * .001f;
 		float3 reflected = float3::zero;
-		for (const auto& light : scene.lights)
+		for (const Graphics::LightData& light : scene.lights)
 		{
 			const bool area = light.spot[2] == 3;
-			const auto axis = ReadVector(light.direction);
-			const auto offset = ReadVector(light.position) - position;
+			const float3 axis = ReadVector(light.direction);
+			const float3 offset = ReadVector(light.position) - position;
 			const bool isSun = sunId && light.spot[3] == sunId;
-			const auto energy = isSun ? solar : ReadVector(light.color);
+			const float3 energy = isSun ? solar : ReadVector(light.color);
 			float fade = 1;
 			float3 u = float3::zero, v = float3::zero;
 			if (light.position[3] > 0)
 			{
 				float ratio = offset.LengthSq() / std::max(1e-8f, light.color[3] * light.color[3]);
-				if (ratio >= 1) continue;
+				if (ratio >= 1)
+					continue;
 				fade = 1 - ratio * ratio;
 				if (area)
 				{
-					if (offset.Dot(axis) >= 0) continue;
-					auto basis = (fabsf(axis.y) < .99f ? float3::unitY : float3::unitX).Cross(axis).Normalized();
+					if (offset.Dot(axis) >= 0)
+						continue;
+					float3 basis = (fabsf(axis.y) < .99f ? float3::unitY : float3::unitX).Cross(axis).Normalized();
 					float roll = light.position[3] - 4;
-					auto right = basis * cosf(roll) + axis.Cross(basis) * sinf(roll);
+					float3 right = basis * cosf(roll) + axis.Cross(basis) * sinf(roll);
 					u = right * (light.spot[0] * .25f);
 					v = axis.Cross(right) * (light.spot[1] * .25f);
 				}
@@ -572,9 +627,10 @@ struct DynamicIrradiance::Geometry
 			uint32_t mask = UINT32_MAX;
 			if (light.direction[3] >= 0)
 			{
-				for (const auto& request : scene.shadows)
+				for (const ShadowRequest& request : scene.shadows)
 				{
-					if (request.id == uint32_t(light.spot[3])) mask = uint32_t(request.settings.mask);
+					if (request.id == uint32_t(light.spot[3]))
+						mask = uint32_t(request.settings.mask);
 				}
 			}
 			const int taps = area ? 4 : 1;
@@ -585,17 +641,17 @@ struct DynamicIrradiance::Geometry
 				Hit blocker{1e6f};
 				if (light.position[3] > 0)
 				{
-					auto delta = offset + (i & 1 ? u : -u) + (i & 2 ? v : -v);
+					float3 delta = offset + (i & 1 ? u : -u) + (i & 2 ? v : -v);
 					float squared = std::max(.0001f, delta.LengthSq());
 					blocker.distance = sqrtf(squared);
 					direction = delta / blocker.distance;
 					float facing = -direction.Dot(axis);
 					float cone = std::clamp(facing * light.spot[0] + light.spot[1], 0.f, 1.f);
-					attenuation = area ? std::max(0.f, facing) / (squared + .079577f * light.spot[0] * light.spot[1]) :
-						cone * cone / squared;
+					attenuation = area ? std::max(0.f, facing) / (squared + .079577f * light.spot[0] * light.spot[1]) : cone * cone / squared;
 				}
 				float amount = n.Dot(direction) * attenuation * fade * fade;
-				if (amount <= 0 || (light.direction[3] >= 0 && Trace(Beam(position, direction), blocker, true, 0, mask))) continue;
+				if (amount <= 0 || (light.direction[3] >= 0 && Trace(Beam(position, direction), blocker, true, 0, mask)))
+					continue;
 				if (isSun && cloudLayer.z > 0)
 				{
 					float visibility = Clouds::LS_CloudTransmission(position, direction, sky, cloudLayer);
@@ -613,25 +669,28 @@ struct DynamicIrradiance::Geometry
 		float misses = 0;
 		float3 moment[4] = {float3::zero, float3::zero, float3::zero, float3::zero};
 		uint32_t diagonals[2]{};
-		const auto& rays = Directions();
+		const std::array<float3, 32>& rays = Directions();
 		for (size_t i = 0; i < rays.size(); ++i)
 		{
 			Beam ray(position, rays[i]);
 			Hit hit{spacing * 8};
-			const auto* surface = Trace(ray, hit, false);
-			if (i < 3) probe.positive[i] = hit.distance / spacing;
-			else if (i < 6) probe.negative[i - 3] = hit.distance / spacing;
+			const Instance* surface = Trace(ray, hit, false);
+			if (i < 3)
+				probe.positive[i] = hit.distance / spacing;
+			else if (i < 6)
+				probe.negative[i - 3] = hit.distance / spacing;
 			else if (i < 14)
 			{
-				const auto octant = unsigned(i - 6);
-				const auto depth = uint32_t(std::clamp(roundf(8 * hit.distance / spacing), 0.f, 15.f));
+				const unsigned int octant = unsigned(i - 6);
+				const uint32_t depth = uint32_t(std::clamp(roundf(8 * hit.distance / spacing), 0.f, 15.f));
 				diagonals[octant / 4] |= depth << (4 * (octant % 4));
 			}
 			if (surface)
 			{
-				const auto radiance = Bounce(scene, ray, hit, *surface);
+				const float3 radiance = Bounce(scene, ray, hit, *surface);
 				sum += radiance;
-				for (int channel = 0; channel < 3; ++channel) moment[channel] += ray.direction * radiance[channel];
+				for (int channel = 0; channel < 3; ++channel)
+					moment[channel] += ray.direction * radiance[channel];
 			}
 			else
 			{
@@ -654,8 +713,9 @@ struct DynamicIrradiance::Geometry
 			}
 			probe.direction[channel] = packed;
 		}
-		auto color = (sum / float(rays.size())).Clamp(0.f, 65504.f);
-		for (int i = 0; i < 3; ++i) probe.light[i] = color[i];
+		float3 color = (sum / float(rays.size())).Clamp(0.f, 65504.f);
+		for (int i = 0; i < 3; ++i)
+			probe.light[i] = color[i];
 		probe.light[3] = 1 + misses / float(rays.size());
 	}
 };
@@ -675,30 +735,33 @@ namespace
 
 	// Refine coarse probes close to geometry with a steep change in visibility.
 	// Lower resolution samples stay present underneath the detail region while it warms up.
-	float4 Refine(std::span<const Graphics::IrradianceProbe> probes, float3 origin, float spacing,
-		std::span<const float4> existing)
+	float4 Refine(std::span<const Graphics::IrradianceProbe> probes, float3 origin, float spacing, std::span<const float4> existing)
 	{
 		float best = 0;
 		float4 result(0, 0, 0, 0);
 		for (int i = 0; i < Graphics::irradianceCount; ++i)
 		{
-			const auto& probe = probes[i];
-			if (probe.light[3] < 1) return float4(0, 0, 0, 0);
+			const Graphics::IrradianceProbe& probe = probes[i];
+			if (probe.light[3] < 1)
+				return float4(0, 0, 0, 0);
 			float3 center = RootPosition(i, origin, spacing);
 			bool occupied = false;
-			for (auto& other : existing)
+			for (const float4& other : existing)
 			{
-				if (other.w > 0 && other.xyz().DistanceSq(center) < spacing * spacing) occupied = true;
+				if (other.w > 0 && other.xyz().DistanceSq(center) < spacing * spacing)
+					occupied = true;
 			}
-			if (occupied) continue;
+			if (occupied)
+				continue;
 			float score = 0;
 			for (int axis = 0; axis < 3; ++axis)
 			{
-				const auto a = std::min(probe.positive[axis], 1.f);
-				const auto b = std::min(probe.negative[axis], 1.f);
+				const float a = std::min(probe.positive[axis], 1.f);
+				const float b = std::min(probe.negative[axis], 1.f);
 				score += 1 - std::min(a, b) + std::abs(a - b);
 			}
-			if (score <= best) continue;
+			if (score <= best)
+				continue;
 			best = score;
 			result = float4(center, spacing * .5f);
 		}
@@ -706,8 +769,7 @@ namespace
 	}
 }
 
-void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& lighting,
-	Graphics::ViewData& view, uint64_t frame)
+void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& lighting, Graphics::ViewData& view, uint64_t frame)
 {
 	const float3 start = lighting.giCenter - float3(2, 1.5f, 2) * lighting.giSpacing;
 	if (spacing != lighting.giSpacing || !origin.Equals(start))
@@ -717,12 +779,13 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 		lastFrame = UINT64_MAX;
 		sequence = 0;
 		age = {};
-		for (auto& region : regions) region = float4(0, 0, 0, 0);
+		for (float4& region : regions)
+			region = float4(0, 0, 0, 0);
 		probes = {};
 	}
 	if (lastFrame != frame)
 	{
-		auto begin = std::chrono::steady_clock::now();
+		std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
 		geometry->solar = ReadVector(view.worldRadiance);
 		geometry->sunId = view.worldSun[3] > 0 ? scene.sunId : 0;
 		geometry->sky = float4(ReadVector(view.worldSky), view.worldSky[3]);
@@ -740,20 +803,23 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 		auto schedule = [&](int index, float3 position, float step)
 		{
 			float priority = float(sequence - age[index]);
-			if (!age[index]) priority += Graphics::irradianceCapacity * 2;
+			if (!age[index])
+				priority += Graphics::irradianceCapacity * 2;
 			float distance = 9;
-			for (const auto& change : geometry->changes)
+			for (const AABB& change : geometry->changes)
 				distance = std::min(distance, change.ClosestPoint(position).DistanceSq(position) / (step * step));
 			// Changes can move a probe up one update cycle, but cannot starve the rest.
 			priority += (1 - distance / 9) * Graphics::irradianceCapacity;
 			queue[count++] = {index, position, step, priority};
 		};
-		for (int i = 0; i < Graphics::irradianceCount; ++i) schedule(i, RootPosition(i, origin, spacing), spacing);
+		for (int i = 0; i < Graphics::irradianceCount; ++i)
+			schedule(i, RootPosition(i, origin, spacing), spacing);
 		for (size_t i = 0; i < regions.size(); ++i)
 		{
 			const int first = Graphics::irradianceCount + int(i) * Graphics::detailProbeCount;
 			float4 region(0, 0, 0, 0);
-			if (i < lighting.giVolumes.size()) region = float4(lighting.giVolumes[i].center, lighting.giVolumes[i].spacing);
+			if (i < lighting.giVolumes.size())
+				region = float4(lighting.giVolumes[i].center, lighting.giVolumes[i].spacing);
 			else if (lighting.giAdaptive)
 				region = Refine(probes, origin, spacing, std::span<const float4>(regions.data(), i));
 			if (regions[i].w != region.w || !regions[i].xyz().Equals(region.xyz()))
@@ -762,7 +828,8 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 				std::fill_n(probes.begin() + first, Graphics::detailProbeCount, Graphics::IrradianceProbe{});
 				std::fill_n(age.begin() + first, Graphics::detailProbeCount, 0);
 			}
-			if (region.w <= 0) continue;
+			if (region.w <= 0)
+				continue;
 			for (int j = 0; j < Graphics::detailProbeCount; ++j)
 			{
 				float3 delta(float(j % 3 - 1), float(j / 3 % 3 - 1), float(j / 9 - 1));
@@ -770,29 +837,42 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 			}
 		}
 		updated = std::min(PlayerAPI::GetSettings().graphics.Active().giBudget, count);
-		std::partial_sort(queue.begin(), queue.begin() + updated, queue.begin() + count, [](const auto& a, const auto& b)
+		std::partial_sort(queue.begin(), queue.begin() + updated, queue.begin() + count, [](const Candidate& a, const Candidate& b)
 		{
-			if (a.priority != b.priority) return a.priority > b.priority;
+			if (a.priority != b.priority)
+				return a.priority > b.priority;
 			return a.index * 37 % Graphics::irradianceCapacity < b.index * 37 % Graphics::irradianceCapacity;
 		});
 		for (int i = 0; i < updated; ++i)
 		{
-			const auto& sample = queue[i];
+			const Candidate& sample = queue[i];
 			geometry->Sample(probes[sample.index], scene, sample.position, sample.step);
 			age[sample.index] = ++sequence;
 		}
 		lastFrame = frame;
 		milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
 	}
-	for (int i = 0; i < 3; ++i) view.giGrid[i] = origin[i];
+	for (int i = 0; i < 3; ++i)
+		view.giGrid[i] = origin[i];
 	view.giGrid[3] = 1 / spacing;
 	for (size_t i = 0; i < regions.size(); ++i)
 	{
-		const auto& region = regions[i];
-		auto* grid = view.giVolumes[i];
-		for (int axis = 0; axis < 3; ++axis) grid[axis] = region[axis] - region.w;
+		const float4& region = regions[i];
+		float* grid = view.giVolumes[i];
+		for (int axis = 0; axis < 3; ++axis)
+			grid[axis] = region[axis] - region.w;
 		grid[3] = region.w > 0 ? 1 / region.w : 0;
 	}
 	view.worldRadiance[3] = lighting.giStrength;
 	std::copy(probes.begin(), probes.end(), view.giProbes);
+}
+
+double DynamicIrradiance::Milliseconds() const
+{
+	return milliseconds;
+}
+
+int DynamicIrradiance::Updated() const
+{
+	return updated;
 }

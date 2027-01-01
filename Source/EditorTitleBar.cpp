@@ -28,8 +28,8 @@ namespace
 		const bool close = control == Control::Close;
 		if (hovered || active)
 		{
-			const ImU32 background = close ? IM_COL32(207, 43, 54, 255) :
-				ImGui::GetColorU32(active ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
+			const ImU32 background =
+				close ? IM_COL32(207, 43, 54, 255) : ImGui::GetColorU32(active ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
 			draw->AddRectFilled(position, position + size, background);
 		}
 		const ImU32 ink = close && hovered ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text);
@@ -94,9 +94,11 @@ namespace
 		// native style as the main window so Windows provides snap and drag-to-restore.
 		constexpr const char* hint = "SDL_BORDERLESS_WINDOWED_STYLE";
 		const bool suppressed = !SDL_GetHintBoolean(hint, true);
-		if (suppressed) SDL_SetHint(hint, "1");
+		if (suppressed)
+			SDL_SetHint(hint, "1");
 		SDL_SetWindowResizable(window, true);
-		if (suppressed) SDL_SetHint(hint, "0");
+		if (suppressed)
+			SDL_SetHint(hint, "0");
 		SDL_SetWindowMinimumSize(window, 640, 360);
 		EditorLogo::SetWindowIcon(window);
 	}
@@ -113,17 +115,22 @@ namespace
 			const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
 			const bool fullscreen = flags & SDL_WINDOW_FULLSCREEN;
 			const bool restore = fullscreen || (flags & SDL_WINDOW_MAXIMIZED);
-			if (Button(Control::Minimize, "Minimize", origin + ImVec2(buttons, 0), button)) SDL_MinimizeWindow(window);
+			if (Button(Control::Minimize, "Minimize", origin + ImVec2(buttons, 0), button))
+				SDL_MinimizeWindow(window);
 			ImGui::BeginDisabled(!restore && !(flags & SDL_WINDOW_RESIZABLE));
-			if (Button(restore ? Control::Restore : Control::Maximize, restore ? "Restore" : "Maximize",
-				origin + ImVec2(buttons + width, 0), button))
+			if (Button(restore ? Control::Restore : Control::Maximize, restore ? "Restore" : "Maximize", origin + ImVec2(buttons + width, 0),
+					button))
 			{
-				if (fullscreen) action = Action::RestoreFullscreen;
-				else if (restore) SDL_RestoreWindow(window);
-				else SDL_MaximizeWindow(window);
+				if (fullscreen)
+					action = Action::RestoreFullscreen;
+				else if (restore)
+					SDL_RestoreWindow(window);
+				else
+					SDL_MaximizeWindow(window);
 			}
 			ImGui::EndDisabled();
-			if (Button(Control::Close, "Close", origin + ImVec2(buttons + 2 * width, 0), button)) action = Action::Close;
+			if (Button(Control::Close, "Close", origin + ImVec2(buttons + 2 * width, 0), button))
+				action = Action::Close;
 		}
 		return action;
 	}
@@ -141,9 +148,11 @@ EditorTitleBar::~EditorTitleBar()
 void EditorTitleBar::Attach(SDL_Window* target)
 {
 	const SDL_WindowID id = target ? SDL_GetWindowID(target) : 0;
-	if (windowId == id) return;
+	if (windowId == id)
+		return;
 	Detach();
-	if (!target) return;
+	if (!target)
+		return;
 
 	windowId = id;
 	if (host == Host::Dockable)
@@ -168,7 +177,8 @@ void EditorTitleBar::Detach()
 		if (SDL_Window* target = SDL_GetWindowFromID(windowId))
 		{
 			SDL_SetWindowHitTest(target, nullptr, nullptr);
-			if (host == Host::Dockable) RemoveWindowSubclass(Handle(target), WatchMove, 1);
+			if (host == Host::Dockable)
+				RemoveWindowSubclass(Handle(target), WatchMove, 1);
 		}
 	}
 	windowId = 0;
@@ -182,12 +192,15 @@ void EditorTitleBar::Detach()
 LRESULT CALLBACK EditorTitleBar::WatchMove(HWND handle, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data)
 {
 	EditorTitleBar& bar = *reinterpret_cast<EditorTitleBar*>(data);
-	if (message == WM_MOVING) bar.moving = true;
-	else if (message == WM_CANCELMODE) bar.moving = false;
+	if (message == WM_MOVING)
+		bar.moving = true;
+	else if (message == WM_CANCELMODE)
+		bar.moving = false;
 	else if (message == WM_EXITSIZEMOVE && std::exchange(bar.moving, false))
 	{
 		POINT cursor;
-		if (GetCursorPos(&cursor)) bar.drop = SDL_Point{int(cursor.x), int(cursor.y)};
+		if (GetCursorPos(&cursor))
+			bar.drop = SDL_Point{int(cursor.x), int(cursor.y)};
 	}
 	else if (message == WM_NCDESTROY)
 	{
@@ -207,7 +220,8 @@ std::optional<SDL_Point> EditorTitleBar::TakeDrop()
 SDL_HitTestResult SDLCALL EditorTitleBar::HitTest(SDL_Window* window, const SDL_Point* point, void* data)
 {
 	const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
-	if (flags & SDL_WINDOW_FULLSCREEN) return SDL_HITTEST_NORMAL;
+	if (flags & SDL_WINDOW_FULLSCREEN)
+		return SDL_HITTEST_NORMAL;
 	if ((flags & SDL_WINDOW_RESIZABLE) && !(flags & SDL_WINDOW_MAXIMIZED))
 	{
 		int width = 0, height = 0;
@@ -217,18 +231,24 @@ SDL_HitTestResult SDLCALL EditorTitleBar::HitTest(SDL_Window* window, const SDL_
 		const bool right = point->x >= width - edge;
 		if (point->y < edge)
 		{
-			if (left) return SDL_HITTEST_RESIZE_TOPLEFT;
-			if (right) return SDL_HITTEST_RESIZE_TOPRIGHT;
+			if (left)
+				return SDL_HITTEST_RESIZE_TOPLEFT;
+			if (right)
+				return SDL_HITTEST_RESIZE_TOPRIGHT;
 			return SDL_HITTEST_RESIZE_TOP;
 		}
 		if (point->y >= height - edge)
 		{
-			if (left) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
-			if (right) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+			if (left)
+				return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+			if (right)
+				return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
 			return SDL_HITTEST_RESIZE_BOTTOM;
 		}
-		if (left) return SDL_HITTEST_RESIZE_LEFT;
-		if (right) return SDL_HITTEST_RESIZE_RIGHT;
+		if (left)
+			return SDL_HITTEST_RESIZE_LEFT;
+		if (right)
+			return SDL_HITTEST_RESIZE_RIGHT;
 	}
 	const EditorTitleBar& bar = *static_cast<const EditorTitleBar*>(data);
 	return SDL_PointInRect(point, &bar.caption) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
@@ -247,16 +267,19 @@ bool EditorTitleBar::Begin()
 		ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, (height - ImGui::GetFontSize()) * .5f);
 		const bool visible = ImGui::BeginMainMenuBar();
 		ImGui::PopStyleVar();
-		if (!visible) return false;
+		if (!visible)
+			return false;
 	}
-	else if (!ImGui::BeginMenuBar()) return false;
+	else if (!ImGui::BeginMenuBar())
+		return false;
 
 	const ImVec2 origin = ImGui::GetWindowPos();
 	const float width = ImTrunc(height * 1.45f);
 	const float options = host == Host::Dockable ? ImGui::GetFrameHeight() + 16 : 0;
 	const float right = ImMax(0.f, ImGui::GetWindowWidth() - 3 * width - options);
 	ImGui::SetCursorPosX(Logo(height));
-	if (host == Host::Dockable) ImGui::SetCursorPosY(ImTrunc((height - ImGui::GetFrameHeight()) * .5f));
+	if (host == Host::Dockable)
+		ImGui::SetCursorPosY(ImTrunc((height - ImGui::GetFrameHeight()) * .5f));
 	ImGui::PushClipRect(origin, origin + ImVec2(right, height), true);
 	return true;
 }
@@ -277,19 +300,24 @@ EditorTitleBar::Action EditorTitleBar::End(std::string_view title)
 	if (host == Host::Dockable)
 	{
 		room.Max.x -= 6;
-		if (EditorDrawer::OptionsButton(room)) action = Action::Options;
+		if (EditorDrawer::OptionsButton(room))
+			action = Action::Options;
 	}
 	else
 	{
 		constexpr std::string_view suffix = " - Lightsteam Engine";
-		if (title.ends_with(suffix)) title.remove_suffix(suffix.size());
+		if (title.ends_with(suffix))
+			title.remove_suffix(suffix.size());
 	}
 
 	caption = {int(left), 0, int(room.GetWidth()), int(height)};
-	if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) caption.w = 0;
+	if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+		caption.w = 0;
 	Title(title, room);
 	const Action control = controls ? Controls(window, width, height) : Action::None;
-	if (host == Host::Main) ImGui::EndMainMenuBar();
-	else ImGui::EndMenuBar();
+	if (host == Host::Main)
+		ImGui::EndMainMenuBar();
+	else
+		ImGui::EndMenuBar();
 	return control == Action::None ? action : control;
 }

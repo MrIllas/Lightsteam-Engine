@@ -44,8 +44,8 @@ public:
 	~ModuleCamera3D();
 
 	bool Init() override;
-	bool Start();
-	bool CleanUp();
+	bool Start() override;
+	bool CleanUp() override;
 
 	static float ClampFlySpeed(float speed);
 	static bool AlignToView(ComponentTransform& transform, const Frustum& view);
@@ -53,10 +53,6 @@ public:
 	// The mouse and keyboard controls of the Scene, for any camera in a view with this height.
 	// Alt and the right mouse button turn it around the pivot, if there is one.
 	void Navigate(Camera& camera, float height, const float3* pivot, bool locked, float& flySpeed);
-
-	void SaveSettingsData(pugi::xml_node& save) override;
-
-	void LoadSettingsData(pugi::xml_node& load) override;
 
 private:
 	CameraProperties* cProps = nullptr;

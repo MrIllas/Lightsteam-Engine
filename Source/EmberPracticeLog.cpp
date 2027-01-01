@@ -35,11 +35,16 @@ namespace Ember
 		{
 			switch (status)
 			{
-				case TrialResult::Finished: return "Finished";
-				case TrialResult::Unusable: return "Skipped, because the request no longer fits the project";
-				case TrialResult::Stopped: return "Stopped";
-				case TrialResult::ProviderFailed: return "The AI provider failed";
-				default: return "The practice editor failed";
+				case TrialResult::Finished:
+					return "Finished";
+				case TrialResult::Unusable:
+					return "Skipped, because the request no longer fits the project";
+				case TrialResult::Stopped:
+					return "Stopped";
+				case TrialResult::ProviderFailed:
+					return "The AI provider failed";
+				default:
+					return "The practice editor failed";
 			}
 		}
 
@@ -91,9 +96,9 @@ namespace Ember
 
 		void Gather(Issues& issues, const PracticeRun& run, const std::string& reference)
 		{
-			for (const auto& item : run.evaluation.findings)
+			for (const Ember::Finding& item : run.evaluation.findings)
 			{
-				auto& group = issues[Key(item)];
+				Ember::Issue& group = issues[Key(item)];
 				if (group.runs.empty() || item.severity == "Critical" || group.example.severity == "Minor")
 				{
 					group.example = item;
@@ -105,19 +110,20 @@ namespace Ember
 		std::string DescribeIssues(const Issues& issues)
 		{
 			std::string text, fixes;
-			for (const auto* owner : {"AI", "Engine", "Shared", "Undetermined", "Restriction"})
+			for (const char* owner : {"AI", "Engine", "Shared", "Undetermined", "Restriction"})
 			{
 				std::string entries;
-				for (const auto& [key, group] : issues)
+				for (const std::pair<const std::string, Ember::Issue>& keyEntry : issues)
 				{
-					const auto& item = group.example;
+					const Ember::Issue& group = keyEntry.second;
+					const Ember::Finding& item = group.example;
 					if (item.owner != owner)
 					{
 						continue;
 					}
 					std::string examples;
 					size_t shown = 0;
-					for (const auto& reference : group.runs)
+					for (const std::string& reference : group.runs)
 					{
 						if (reference.empty() || ++shown > 3)
 						{
@@ -129,7 +135,7 @@ namespace Ember
 						}
 						examples += reference;
 					}
-					const auto title = std::format("**[{}] {}**", item.severity, item.feature);
+					const std::string title = std::format("**[{}] {}**", item.severity, item.feature);
 					entries += std::format("- {} - {}. Evidence: {}", title, item.issue, item.evidence);
 					if (!examples.empty())
 					{
@@ -140,7 +146,8 @@ namespace Ember
 				}
 				if (!entries.empty())
 				{
-					text += Section(std::string_view(owner) == "Restriction" ? "Practice restrictions" : std::string(owner) + " issues", entries);
+					text +=
+						Section(std::string_view(owner) == "Restriction" ? "Practice restrictions" : std::string(owner) + " issues", entries);
 				}
 			}
 			return text + Section("Recommended changes", fixes);
@@ -151,17 +158,18 @@ namespace Ember
 			std::string rows;
 			for (size_t i = 0; i < report.candidates.size(); ++i)
 			{
-				const auto& candidate = report.candidates[i];
-				if (heldBack && !candidate.tested && std::ranges::none_of(candidate.runs, [&](const auto& entry)
+				const Ember::HarnessCandidate& candidate = report.candidates[i];
+				if (heldBack && !candidate.tested &&
+					std::ranges::none_of(candidate.runs, [&](const std::pair<const uint64_t, std::vector<Ember::PracticeRun>>& entry)
 				{
 					return report.tasks[entry.first].heldBack;
 				}))
 				{
 					continue;
 				}
-				for (const auto metric : metrics)
+				for (const Ember::Metric metric : metrics)
 				{
-					const auto comparison = report.Compare(0, i, heldBack, metric);
+					const Ember::HarnessComparison comparison = report.Compare(0, i, heldBack, metric);
 					std::optional<double> value;
 					if (comparison.requests)
 					{
@@ -182,7 +190,7 @@ namespace Ember
 		std::string DescribeProblems(const TrialResult& result)
 		{
 			std::string text;
-			for (const auto& failure : result.failures)
+			for (const std::string& failure : result.failures)
 			{
 				text += "- " + Clean(failure) + "\n";
 			}
@@ -193,18 +201,19 @@ namespace Ember
 		{
 			std::string text;
 			int number = 0;
-			for (const auto& step : steps)
+			for (const nlohmann::json& step : steps)
 			{
 				const char* state = step.at("skipped").get<bool>() ? " (skipped)" : step.at("failed").get<bool>() ? " (failed)" : "";
 				std::string actor;
-				if (step.contains("worker")) actor = Clean(step.at("worker").get<std::string>()) + " · ";
+				if (step.contains("worker"))
+					actor = Clean(step.at("worker").get<std::string>()) + " · ";
 				text += std::format("### {}. {}{}{}\n\n", ++number, actor, step.at("action").get<std::string>(), state);
-				const auto& args = step.at("args");
+				const nlohmann::json& args = step.at("args");
 				if (!args.empty())
 				{
 					text += Block(PracticeExcerpt(args.dump(2, ' ', false, Json::error_handler_t::replace), partBytes), "json");
 				}
-				const auto result = step.at("result").get<std::string>();
+				const std::string result = step.at("result").get<std::string>();
 				if (!result.empty())
 				{
 					text += "\nResult\n" + Block(PracticeExcerpt(result, partBytes));
@@ -221,25 +230,25 @@ namespace Ember
 		{
 			return nullptr;
 		}
-		const auto& current = report.candidates.front().runs;
-		const auto it = current.find(task);
+		const std::map<uint64_t, std::vector<Ember::PracticeRun>>& current = report.candidates.front().runs;
+		const std::map<uint64_t, std::vector<Ember::PracticeRun>>::const_iterator it = current.find(task);
 		if (it == current.end() || index >= it->second.size())
 		{
 			return nullptr;
 		}
-		const auto& run = it->second[index];
+		const Ember::PracticeRun& run = it->second[index];
 		return run.result.status == TrialResult::Finished ? &run : nullptr;
 	}
 
 	std::string RunPatch(const PracticeRun& run, const PracticeRun* baseline)
 	{
-		const auto& evaluation = run.evaluation;
+		const Ember::Evaluation& evaluation = run.evaluation;
 		std::string text = "## Performance\n\n| Category | Score / 100 | Change |\n| --- | --- | --- |\n";
-		for (const auto metric : metrics)
+		for (const Ember::Metric metric : metrics)
 		{
-			const auto score = run.Score(metric);
-			text += std::format("| {}{} | {} | {} |\n", Label(metric), run.overrides.contains(metric) ? " (manual)" : "",
-				Points(score), Delta(score, baseline ? baseline->Score(metric) : std::nullopt));
+			const std::optional<double> score = run.Score(metric);
+			text += std::format("| {}{} | {} | {} |\n", Label(metric), run.overrides.contains(metric) ? " (manual)" : "", Points(score),
+				Delta(score, baseline ? baseline->Score(metric) : std::nullopt));
 		}
 		if (baseline)
 		{
@@ -271,13 +280,17 @@ namespace Ember
 			Issues previous;
 			Gather(previous, *baseline, "");
 			std::string resolved, persistent, introduced;
-			for (const auto& [key, issue] : previous)
+			for (const std::pair<const std::string, Ember::Issue>& keyEntry : previous)
 			{
-				auto& list = issues.contains(key) ? persistent : resolved;
+				const std::string& key = keyEntry.first;
+				const Ember::Issue& issue = keyEntry.second;
+				std::string& list = issues.contains(key) ? persistent : resolved;
 				list += "- " + issue.example.issue + "\n";
 			}
-			for (const auto& [key, issue] : issues)
+			for (const std::pair<const std::string, Ember::Issue>& keyEntry : issues)
 			{
+				const std::string& key = keyEntry.first;
+				const Ember::Issue& issue = keyEntry.second;
 				if (!previous.contains(key))
 				{
 					introduced += "- " + issue.example.issue + "\n";
@@ -319,16 +332,18 @@ namespace Ember
 		size_t completed = 0, scored = 0, pending = 0;
 		for (size_t i = 0; i < report.candidates.size(); ++i)
 		{
-			const auto& candidate = report.candidates[i];
-			for (const auto& [task, runs] : candidate.runs)
+			const Ember::HarnessCandidate& candidate = report.candidates[i];
+			for (const std::pair<const uint64_t, std::vector<Ember::PracticeRun>>& taskEntry : candidate.runs)
 			{
+				const uint64_t& task = taskEntry.first;
+				const std::vector<Ember::PracticeRun>& runs = taskEntry.second;
 				if (!report.tasks[task].skipped.empty())
 				{
 					continue;
 				}
 				for (size_t index = 0; index < runs.size(); ++index)
 				{
-					const auto& run = runs[index];
+					const Ember::PracticeRun& run = runs[index];
 					if (run.result.status != TrialResult::Finished)
 					{
 						++pending;
@@ -339,12 +354,13 @@ namespace Ember
 					{
 						++scored;
 					}
-					Gather(issues, run, std::format("{} / request {} ({}) / try {}", Name(i), task + 1, Clean(report.tasks[task].task.title), index + 1));
+					Gather(issues, run,
+						std::format("{} / request {} ({}) / try {}", Name(i), task + 1, Clean(report.tasks[task].task.title), index + 1));
 				}
 			}
 		}
-		text += std::format("\n{} of {} completed runs scored. {} unfinished. Changes compare matching requests with Current.\n",
-			scored, completed, pending);
+		text += std::format(
+			"\n{} of {} completed runs scored. {} unfinished. Changes compare matching requests with Current.\n", scored, completed, pending);
 		if (pending || scored < completed)
 		{
 			text += "\n**Incomplete coverage** - Missing results are excluded from averages.\n";
@@ -352,7 +368,7 @@ namespace Ember
 		text += DescribeIssues(issues);
 		if (outdated)
 		{
-			const auto body = review.find("\n\n");
+			const size_t body = review.find("\n\n");
 			if (body != review.npos)
 			{
 				text += Section("Previous verdict", review.substr(body + 2));
@@ -365,10 +381,12 @@ namespace Ember
 		return text;
 	}
 
-	std::string PracticeLog(const TrialTask& task, const std::string& name, const TrialResult& result, const PracticeRun& run, const PracticeRun* baseline)
+	std::string PracticeLog(
+		const TrialTask& task, const std::string& name, const TrialResult& result, const PracticeRun& run, const PracticeRun* baseline)
 	{
-		auto text = "# " + name + " - Patch notes\n\n" + RunPatch(run, baseline) + std::format("\n## Technical log\n\n- Status: {}\n- Time: {}\n- Tokens: {}\n- Model requests: {}\n", StatusLabel(result.status),
-			FormatDuration(result.elapsedMs / 1000), TokenCount(result.Total().total), result.requests);
+		std::string text = "# " + name + " - Patch notes\n\n" + RunPatch(run, baseline) +
+			std::format("\n## Technical log\n\n- Status: {}\n- Time: {}\n- Tokens: {}\n- Model requests: {}\n", StatusLabel(result.status),
+				FormatDuration(result.elapsedMs / 1000), TokenCount(result.Total().total), result.requests);
 		text += Section("Request", Clean(task.request));
 		text += Section("Error", Clean(result.error));
 		text += Section("Problems during the run", DescribeProblems(result));

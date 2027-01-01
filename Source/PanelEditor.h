@@ -20,17 +20,17 @@ public:
 	explicit PanelEditor(const char* title);
 
 	void Update() override;
-	bool Backdrop() const override { return docked; }
-	void ResetLayout() override { layoutReset = true; }
+	bool Backdrop() const override;
+	void ResetLayout() override;
 
-	virtual std::string TabName() const { return name; }
+	virtual std::string TabName() const;
 	// Gets ready to open from a menu. Returns false when there is nothing to show.
-	virtual bool Reopen() { return true; }
-	virtual void Close() { enabled = false; }
+	virtual bool Reopen();
+	virtual void Close();
 	virtual void LoadSettings(const pugi::xml_node& settings);
 	virtual void SaveSettings(pugi::xml_node settings) const;
 
-	bool Docked() const { return docked; }
+	bool Docked() const;
 	void Dock();
 	// Leaves the tab strip. A dragged editor keeps following the mouse.
 	void Float(ImVec2 position, bool dragged);
@@ -51,9 +51,9 @@ protected:
 	// The buttons of the toolbar.
 	virtual void DrawTools() = 0;
 	// Runs before the panels, also while the editor is clipped.
-	virtual void BeginFrame() {}
+	virtual void BeginFrame();
 	// Receives actions from all panels while the editor still owns the viewport.
-	virtual void DrawDialogs() {}
+	virtual void DrawDialogs();
 
 private:
 	struct Panel

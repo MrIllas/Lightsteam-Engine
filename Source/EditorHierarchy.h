@@ -13,9 +13,7 @@ class EditorHierarchy
 public:
 	using Json = nlohmann::ordered_json;
 	using Keys = std::set<std::string>;
-	static constexpr int palette[] = {
-		0x5599ea, 0x4cc4b6, 0x8dbb60, 0xe7be55, 0xea8a56, 0xd96870, 0xd671b4, 0x9775e2, 0x8294aa
-	};
+	static constexpr int palette[] = {0x5599ea, 0x4cc4b6, 0x8dbb60, 0xe7be55, 0xea8a56, 0xd96870, 0xd671b4, 0x9775e2, 0x8294aa};
 
 	void Sync(GameObject* root);
 	void Close();
@@ -41,6 +39,7 @@ public:
 
 	std::vector<int> savedColors;
 	Keys hidden, locked, collapsed;
+
 private:
 	std::filesystem::path file, colorFile;
 	std::string scene;

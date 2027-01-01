@@ -17,21 +17,25 @@ namespace
 	{
 		// Match the reference camera's nearest-even rule at half steps.
 		const double lower = std::floor(value);
-		if (value - lower == .5 && std::fmod(lower, 2.) == 0) return lower;
+		if (value - lower == .5 && std::fmod(lower, 2.) == 0)
+			return lower;
 		return std::floor(value + .5);
 	}
 
 	float Pan(double q, int scale)
 	{
-		if (scale > 0) return float(Nearest(scale * q) / scale - Nearest(q));
+		if (scale > 0)
+			return float(Nearest(scale * q) / scale - Nearest(q));
 		return float(q - Nearest(q));
 	}
 
 	int Columns(const CameraRect& area, const PolyxQuality& settings)
 	{
-		if (settings.pixelFit == PolyxViewSettings::Fit::Locked) return settings.pixelColumns;
+		if (settings.pixelFit == PolyxViewSettings::Fit::Locked)
+			return settings.pixelColumns;
 		int scale = (std::min)(area.width, area.height / settings.pixelRows);
-		if (settings.pixelFit == PolyxViewSettings::Fit::Adaptive && scale > 0) return (std::min)(8192, area.width / scale);
+		if (settings.pixelFit == PolyxViewSettings::Fit::Adaptive && scale > 0)
+			return (std::min)(8192, area.width / scale);
 		double width = double(area.width) * settings.pixelRows / area.height;
 		return int(std::clamp(Nearest(width), 1., 8192.));
 	}
@@ -39,7 +43,7 @@ namespace
 	// Fit logical texels into a physical output rectangle. Fractional fill crops the source.
 	int FitContent(CameraMapping& view, bool fill, float zoom, float2& extent)
 	{
-		const auto& area = view.output;
+		const CameraRect& area = view.output;
 		if (fill)
 		{
 			float scale = (std::max)(float(area.width) / view.columns, float(area.height) / view.rows) * zoom;
@@ -71,7 +75,8 @@ namespace
 
 float3 PolyxGrid::MotionOffset(const CameraMapping& view, float3 position)
 {
-	if (!view.snapMotion) return float3::zero;
+	if (!view.snapMotion)
+		return float3::zero;
 	float pitch = view.pixelSize;
 	if (view.pixelSlope > 0)
 	{
@@ -79,14 +84,16 @@ float3 PolyxGrid::MotionOffset(const CameraMapping& view, float3 position)
 		position -= view.draw.pos;
 		pitch = view.pixelSlope * position.Dot(view.draw.front);
 	}
-	if (!(pitch > 0)) return float3::zero;
+	if (!(pitch > 0))
+		return float3::zero;
 	auto correction = [&](float3 axis)
 	{
 		const double coordinate = GridCoordinate(position, axis, pitch);
 		return axis * float((Nearest(coordinate) - coordinate) * pitch);
 	};
 	float3 offset = correction(view.draw.WorldRight()) + correction(view.draw.up);
-	if (view.pixelSlope == 0) offset += correction(view.draw.front);
+	if (view.pixelSlope == 0)
+		offset += correction(view.draw.front);
 	return offset;
 }
 
@@ -97,7 +104,8 @@ std::array<float, 2> PolyxGrid::DitherOffset(const CameraMapping& view)
 	auto phase = [&](float3 axis, int extent, int logical)
 	{
 		double origin = -(extent - logical) / 2;
-		if (view.snap) origin = Nearest(GridCoordinate(view.draw.pos, axis, view.pixelSize)) - extent / 2;
+		if (view.snap)
+			origin = Nearest(GridCoordinate(view.draw.pos, axis, view.pixelSize)) - extent / 2;
 		double offset = std::fmod(origin, 4.);
 		return float(offset < 0 ? offset + 4. : offset);
 	};
@@ -106,16 +114,17 @@ std::array<float, 2> PolyxGrid::DitherOffset(const CameraMapping& view)
 
 void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 {
-	const auto& frustum = camera.frustum;
-	const auto& settings = camera.options.polyx;
-	const auto& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
+	const CameraLens& frustum = camera.frustum;
+	const PolyxViewSettings& settings = camera.options.polyx;
+	const PolyxQuality& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
 	view.snapMotion = settings.pixelSnapping;
 	const bool orthographic = frustum.type == OrthographicFrustum;
 	if (!orthographic)
 	{
 		const int rows = settings.texelSplatting ? view.height : quality.pixelRows;
 		view.pixelSlope = 2.f * tanf(frustum.verticalFov * .5f) / rows;
-		if (settings.texelSplatting) return;
+		if (settings.texelSplatting)
+			return;
 	}
 
 	view.pixelated = true;
@@ -130,8 +139,10 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 	if (camera.effects)
 	{
 		const PostSettings& post = camera.effects->settings;
-		if (post.bloom > 0) guard += 4;
-		if (post.outline > 0) guard += post.outlineWidth;
+		if (post.bloom > 0)
+			guard += 4;
+		if (post.outline > 0 && post.outlineMask != 0)
+			guard += post.outlineWidth;
 	}
 	view.width = view.columns + 2 * guard;
 	view.height = view.rows + 2 * guard;
@@ -151,8 +162,9 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 		view.draw.orthographicWidth = view.pixelSize * view.width;
 		view.draw.orthographicHeight = view.pixelSize * view.height;
 		view.draw.pos = frustum.pos;
-		if (view.snap) view.draw.pos += MotionOffset(view, frustum.pos);
-		auto right = frustum.WorldRight();
+		if (view.snap)
+			view.draw.pos += MotionOffset(view, frustum.pos);
+		float3 right = frustum.WorldRight();
 		if (smooth && view.snap)
 		{
 			start.x += Pan(GridCoordinate(frustum.pos, right, view.pixelSize), scale);

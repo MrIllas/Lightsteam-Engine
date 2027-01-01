@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 
 struct aiMesh;
 struct aiMaterial;
@@ -16,9 +16,13 @@ class ResourceModel;
 class ProjectFolder;
 class ResourceMesh;
 
-
 struct Meshe;
-namespace Animation { struct Model; struct Skin; struct Surface; }
+namespace Animation
+{
+	struct Model;
+	struct Skin;
+	struct Surface;
+}
 
 class MeshImporter
 {
@@ -36,20 +40,19 @@ public:
 	static std::string EncodeMesh(const Meshe& mesh);
 	static void Validate(const Meshe& mesh);
 	static Meshe LoadMesh(const std::string& filePath);
-	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr, const aiScene* scene = nullptr,
-		bool logWarnings = true);
+	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr, const aiScene* scene = nullptr, bool logWarnings = true);
 	static void SetSurface(Material& material, const Animation::Surface& surface);
 
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 
 private:
-	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr,
-		const aiScene* scene = nullptr);
+	static std::vector<std::string> GetMaterials(
+		aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr, const aiScene* scene = nullptr);
 
 	static void ImportModel(ResourceModel* resource);
 	static void SaveAnimated(Animation::Model& model, ResourceModel* resource);
-	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid,
-		GameObject* parent, ResourceModel& resource, size_t& nextMesh);
+	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid, GameObject* parent,
+		ResourceModel& resource, size_t& nextMesh);
 	static void BindMesh(ResourceModel& resource, size_t index, Meshe mesh, ComponentMeshRenderer& renderer);
 	static void SaveMesh(const Meshe& mesh, const std::string& filePath);
 

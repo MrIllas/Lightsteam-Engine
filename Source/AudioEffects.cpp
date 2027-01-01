@@ -10,22 +10,26 @@ namespace
 	{
 		static const std::string names[] = {"Low Pass", "High Pass", "Echo", "Reverb", "Distortion", "Compressor"};
 		for (int i = 0; i < 6; ++i)
-			if (effect.at("type") == names[i]) return i;
+			if (effect.at("type") == names[i])
+				return i;
 		throw std::runtime_error("Unknown audio effect");
 	}
 
 	void Mix(ma_node* node, const float** in, ma_uint32*, float** out, ma_uint32* count)
 	{
-		auto& rack = *static_cast<Rack*>(node);
+		Audio::Rack& rack = *static_cast<Rack*>(node);
 		float* samples = out[0];
-		if (in && in[0]) std::copy_n(in[0], *count * 2, samples);
-		else std::fill_n(samples, *count * 2, 0.f);
+		if (in && in[0])
+			std::copy_n(in[0], *count * 2, samples);
+		else
+			std::fill_n(samples, *count * 2, 0.f);
 		if (rack.mono)
 		{
 			for (unsigned i = 0; i < 2 * *count; i += 2)
 				samples[i] = samples[i + 1] = (samples[i] + samples[i + 1]) * .5f;
 		}
-		for (auto& effect : rack.effects) effect->Process(samples, *count);
+		for (std::unique_ptr<Audio::Processor>& effect : rack.effects)
+			effect->Process(samples, *count);
 		float level = rack.gain.load();
 		float pan = rack.pan.load();
 		float l = level * std::sqrt(1.f - std::max(0.f, pan));
@@ -55,7 +59,8 @@ void Processor::Set(const Json& effect, int rate)
 void Processor::Process(float* output, size_t frames)
 {
 	const float wet = mix.load();
-	if (wet == 0) return;
+	if (wet == 0)
+		return;
 	const float alpha = coefficient.load(), decay = feedback.load(), strength = drive.load();
 	const float limit = threshold.load(), compression = ratio.load();
 	const int offset = delay.load();
@@ -87,11 +92,14 @@ void Processor::Process(float* output, size_t frames)
 				head = (head + 1) % size;
 				break;
 			}
-			case 4: y = std::tanh(x * strength); break;
+			case 4:
+				y = std::tanh(x * strength);
+				break;
 			case 5:
 			{
 				previous += (std::abs(x) > previous ? .08f : .001f) * (std::abs(x) - previous);
-				if (previous > limit) y *= (limit + (previous - limit) / compression) / previous;
+				if (previous > limit)
+					y *= (limit + (previous - limit) / compression) / previous;
 				break;
 			}
 		}
@@ -101,24 +109,26 @@ void Processor::Process(float* output, size_t frames)
 
 Rack::~Rack()
 {
-	if (initialized) ma_node_uninit(&base, nullptr);
+	if (initialized)
+		ma_node_uninit(&base, nullptr);
 }
 
 bool Rack::Open(ma_engine& engine, const Json& stack, bool forceMono)
 {
 	mono = forceMono;
-	auto rate = ma_engine_get_sample_rate(&engine);
-	for (const auto& spec : stack)
+	unsigned int rate = ma_engine_get_sample_rate(&engine);
+	for (const nlohmann::ordered_json& spec : stack)
 	{
-		auto processor = std::make_unique<Processor>();
+		std::unique_ptr<Audio::Processor> processor = std::make_unique<Processor>();
 		processor->type = Kind(spec);
-		if (processor->type == 2 || processor->type == 3) processor->history.resize(2 * rate);
+		if (processor->type == 2 || processor->type == 3)
+			processor->history.resize(2 * rate);
 		processor->Set(spec, rate);
 		effects.emplace_back(std::move(processor));
 	}
 	description = stack;
 	static const ma_node_vtable functions{Mix, nullptr, 1, 1, MA_NODE_FLAG_CONTINUOUS_PROCESSING};
-	auto config = ma_node_config_init();
+	ma_node_config config = ma_node_config_init();
 	const ma_uint32 stereo = 2;
 	config.vtable = &functions;
 	config.pInputChannels = &stereo;
@@ -129,11 +139,15 @@ bool Rack::Open(ma_engine& engine, const Json& stack, bool forceMono)
 
 bool Rack::Update(const Json& stack, int rate)
 {
-	if (description == stack) return true;
-	if (stack.size() != effects.size()) return false;
+	if (description == stack)
+		return true;
+	if (stack.size() != effects.size())
+		return false;
 	for (size_t i = 0; i < stack.size(); ++i)
-		if (effects[i]->type != Kind(stack[i])) return false;
-	for (size_t i = 0; i < stack.size(); ++i) effects[i]->Set(stack[i], rate);
+		if (effects[i]->type != Kind(stack[i]))
+			return false;
+	for (size_t i = 0; i < stack.size(); ++i)
+		effects[i]->Set(stack[i], rate);
 	description = stack;
 	return true;
 }

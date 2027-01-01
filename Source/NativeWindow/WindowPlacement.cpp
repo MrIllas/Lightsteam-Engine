@@ -2,7 +2,7 @@
 
 void WindowPlacement::Load(pugi::xml_node settings, int minWidth, int minHeight)
 {
-	auto size = settings.child("Resolution");
+	pugi::xml_node size = settings.child("Resolution");
 	width = SDL_max(minWidth, size.attribute("Width").as_int(width));
 	height = SDL_max(minHeight, size.attribute("Height").as_int(height));
 	maximized = settings.child("Maximized").attribute("value").as_bool();
@@ -22,8 +22,9 @@ void WindowPlacement::Load(pugi::xml_node settings, int minWidth, int minHeight)
 void WindowPlacement::Capture(SDL_Window* window)
 {
 	// Keep the normal size for Restore Down, including across fullscreen sessions.
-	const auto flags = SDL_GetWindowFlags(window);
-	if (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) return;
+	const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+	if (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN))
+		return;
 	maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
 	if (!maximized)
 	{
@@ -34,9 +35,10 @@ void WindowPlacement::Capture(SDL_Window* window)
 
 pugi::xml_attribute WindowPlacement::GetField(pugi::xml_node parent, const char* name, const char* key)
 {
-	auto node = parent.child(name);
-	if (!node) node = parent.append_child(name);
-	auto attr = node.attribute(key);
+	pugi::xml_node node = parent.child(name);
+	if (!node)
+		node = parent.append_child(name);
+	pugi::xml_attribute attr = node.attribute(key);
 	return attr ? attr : node.append_attribute(key);
 }
 

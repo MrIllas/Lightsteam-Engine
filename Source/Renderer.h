@@ -10,9 +10,9 @@
 #include <string>
 #include "Camera.h"
 #include "Graphics.h"
+#include "RenderTarget.h"
 #include "ShadowAtlas.h"
 
-class FrameBuffer;
 struct SkinInstance;
 class ComponentMeshRenderer;
 class MeshRenderer;
@@ -75,8 +75,8 @@ public:
 
 	static void DrawStack(std::vector<Camera*> cameras, int width, int height, const RenderScene& scene, bool depth = true);
 	static void DrawSky(const Camera& camera);
-	static void RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene,
-		uint64_t frame = Graphics::FrameCount() + 1, class ModuleUI* ui = nullptr);
+	static void RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene, uint64_t frame = Graphics::FrameCount() + 1,
+		class ModuleUI* ui = nullptr);
 	static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices);
 	void Render(bool game = true, bool valid = true, const RenderScene& scene = {}, class ModuleUI* ui = nullptr);
 	RenderOverlay* overlay = nullptr;
@@ -92,13 +92,14 @@ public:
 	std::vector<size_t> cleanMeshes;
 	void Resize(float2 size);
 
-	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
+	Graphics::Handle GetTexture() const;
+	uint64_t GetUiTexture() const;
 
 	static void Collect(class GameObject* root, RenderScene& scene, const std::function<bool(GameObject*)>& exclude = {});
 	static Graphics::ViewData DescribeView(Camera& camera, float2 size, const RenderScene& scene);
 	static Graphics::ObjectData DescribeObject(const RenderItem& item);
-	static void Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
-		bool depth = true, bool includeEmitters = true);
+	static void Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool depth = true,
+		bool includeEmitters = true);
 
 public:
 	float2 size = {0, 0};
@@ -110,5 +111,5 @@ private:
 
 private:
 	Camera* owner;
-	FrameBuffer* frameBuffer = nullptr;
+	RenderTarget frameBuffer;
 };

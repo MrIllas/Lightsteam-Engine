@@ -10,7 +10,7 @@
 #include "ModuleAudio.h"
 #include "AudioEditor.h"
 #include "WindowVault.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "External/PugiXml/src/pugixml.hpp"
@@ -33,7 +33,7 @@ namespace
 	void ConfigureStyle()
 	{
 		ImGui::StyleColorsDark();
-		auto& style = ImGui::GetStyle();
+		ImGuiStyle& style = ImGui::GetStyle();
 		style.FontSizeBase = 16;
 		style.WindowPadding = {16, 16};
 		style.FramePadding = {8, 7};
@@ -44,7 +44,7 @@ namespace
 		style.ChildBorderSize = 0;
 		style.PopupRounding = 5;
 		style.DisabledAlpha = 0.45f;
-		auto& colors = style.Colors;
+		ImVec4* colors = style.Colors;
 		colors[ImGuiCol_Text] = ImColor(normal);
 		colors[ImGuiCol_TextDisabled] = ImColor(muted);
 		colors[ImGuiCol_WindowBg] = ImColor(42, 42, 44);
@@ -64,8 +64,8 @@ namespace
 	{
 		wchar_t windows[MAX_PATH]{};
 		GetWindowsDirectoryW(windows, MAX_PATH);
-		const auto fonts = fs::path(windows) / "Fonts";
-		auto atlas = ImGui::GetIO().Fonts;
+		const std::filesystem::path fonts = fs::path(windows) / "Fonts";
+		ImFontAtlas* atlas = ImGui::GetIO().Fonts;
 		auto load = [&](const char* file, bool merge = false) -> ImFont*
 		{
 			if (!fs::is_regular_file(fonts / file))
@@ -100,10 +100,10 @@ namespace
 		}
 		if (mask)
 		{
-			auto* pixels = static_cast<Uint8*>(rgba->pixels);
+			unsigned char* pixels = static_cast<Uint8*>(rgba->pixels);
 			for (int y = 0; y < rgba->h; ++y)
 			{
-				auto* row = pixels + y * rgba->pitch;
+				unsigned char* row = pixels + y * rgba->pitch;
 				for (int x = 0; x < rgba->w; ++x)
 				{
 					row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = 255;
@@ -117,8 +117,8 @@ namespace
 	{
 		if (texture)
 		{
-			ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(texture), pos, pos + ImVec2(size, size),
-				{0, 0}, {1, 1}, disabled ? IM_COL32(255, 255, 255, 110) : IM_COL32_WHITE);
+			ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(texture), pos, pos + ImVec2(size, size), {0, 0}, {1, 1},
+				disabled ? IM_COL32(255, 255, 255, 110) : IM_COL32_WHITE);
 		}
 	}
 
@@ -126,19 +126,20 @@ namespace
 
 	bool ActionButton(const char* label, const char* symbol, float width = actionWidth, ImTextureID icon = 0)
 	{
-		const auto pos = ImGui::GetCursorScreenPos();
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
 		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.64f, 0.5f));
 		const bool pressed = ImGui::Button(label, {width, 34});
 		ImGui::PopStyleVar();
-		const auto start = pos + ImVec2(9, 9);
-		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
-		auto* draw = ImGui::GetWindowDrawList();
+		const ImVec2 start = pos + ImVec2(9, 9);
+		const ImU32 tint = ImGui::GetColorU32(ImGuiCol_Text);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
 		if (icon)
 		{
 			const float size = ImGui::GetFontSize();
 			draw->AddImage(icon, start, start + ImVec2(size, size), {0, 0}, {1, 1}, tint);
 		}
-		else if (symbol) draw->AddText(start, tint, symbol);
+		else if (symbol)
+			draw->AddText(start, tint, symbol);
 		return pressed;
 	}
 
@@ -149,8 +150,8 @@ namespace
 			return "Missing Date";
 		}
 
-		const auto clockTime = std::chrono::clock_cast<std::chrono::system_clock>(modified);
-		const auto time = std::chrono::system_clock::to_time_t(clockTime);
+		const std::chrono::system_clock::time_point clockTime = std::chrono::clock_cast<std::chrono::system_clock>(modified);
+		const int64_t time = std::chrono::system_clock::to_time_t(clockTime);
 		std::tm local{};
 		if (localtime_s(&local, &time) != 0)
 		{
@@ -202,7 +203,7 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 	BackgroundJobManager::Instance().BeginSession();
 	ConfigureStyle();
 	bold = LoadFonts();
-	if (auto icon = EditorLogo::Load("logo.png"))
+	if (EditorLogo::Surface icon = EditorLogo::Load("logo.png"))
 	{
 		SDL_SetWindowIcon(window, icon.get());
 		projectLogo = UploadLogo(icon.get());
@@ -210,20 +211,22 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 	wordmark = UploadLogo(EditorLogo::Load("logotext.png").get());
 	if (const char* base = SDL_GetBasePath())
 	{
-		const auto directory = Projects::FromUtf8(base) / "Resources/icons";
+		const std::filesystem::path directory = Projects::FromUtf8(base) / "Resources/icons";
 		WindowVault::LoadIcons([&](const char* file, std::initializer_list<std::string_view> labels)
 		{
 			EditorLogo::Surface icon(SDL_LoadPNG(Projects::Utf8(directory / file).c_str()), SDL_DestroySurface);
-			auto texture = UploadLogo(icon.get(), true);
-			for (auto label : labels) icons.emplace(label, texture);
+			Graphics::Handle texture = UploadLogo(icon.get(), true);
+			for (std::string_view label : labels)
+				icons.emplace(label, texture);
 		});
 		warningIcon = icons.at("Icon.Warning");
 	}
 	ImGui::SetLabelIconProvider(this, [](void* data, const char* label) -> ImTextureID
 	{
-		const auto& icons = static_cast<ProjectWindow*>(data)->icons;
-		auto found = icons.find(label);
-		if (found == icons.end() || !found->second) return 0;
+		const std::unordered_map<std::string_view, unsigned int>& icons = static_cast<ProjectWindow*>(data)->icons;
+		std::unordered_map<std::string_view, unsigned int>::const_iterator found = icons.find(label);
+		if (found == icons.end() || !found->second)
+			return 0;
 		return Graphics::UiTexture(found->second);
 	});
 	const int column = sorting.attribute("column").as_int(static_cast<int>(SortColumn::Date));
@@ -250,7 +253,8 @@ ProjectWindow::~ProjectWindow()
 
 void ProjectWindow::DropFile(const char* path)
 {
-	if (!vault || !vault->panel.enabled || !path) return;
+	if (!vault || !vault->panel.enabled || !path)
+		return;
 	float x = 0, y = 0;
 	SDL_GetGlobalMouseState(&x, &y);
 	vault->panel.Drop(path, x, y);
@@ -264,7 +268,7 @@ void ProjectWindow::SaveSorting(pugi::xml_node settings) const
 
 void ProjectWindow::Browse(bool importing)
 {
-	auto selection = std::make_unique<Selection>();
+	std::unique_ptr<std::promise<std::string>> selection = std::make_unique<Selection>();
 	browser = selection->get_future();
 	if (importing)
 	{
@@ -286,7 +290,7 @@ void ProjectWindow::HandleBrowser()
 
 	try
 	{
-		const auto choice = browser.get();
+		const std::string choice = browser.get();
 		if (choice.empty())
 		{
 			return;
@@ -295,7 +299,7 @@ void ProjectWindow::HandleBrowser()
 		error.clear();
 		if (pending == Action::None)
 		{
-			const auto directory = Projects::ImportProject(Projects::FromUtf8(choice));
+			const std::filesystem::path directory = Projects::ImportProject(Projects::FromUtf8(choice));
 			SelectProject(directory);
 		}
 		else
@@ -312,7 +316,7 @@ void ProjectWindow::HandleBrowser()
 
 void ProjectWindow::RequestEdit(int index)
 {
-	const auto& entry = entries[index];
+	const Projects::Entry& entry = entries[index];
 	if (!entry.Available())
 	{
 		return;
@@ -331,7 +335,7 @@ void ProjectWindow::Edit(const fs::path& directory)
 {
 	try
 	{
-		const auto project = Projects::PrepareEditor(directory);
+		const std::string project = Projects::PrepareEditor(directory);
 		Projects::UpdateEngineVersion(directory);
 		fs::current_path(directory);
 		opened = project;
@@ -406,8 +410,8 @@ void ProjectWindow::SortProjects()
 		{
 			std::swap(left, right);
 		}
-		const auto& a = entries[left];
-		const auto& b = entries[right];
+		const Projects::Entry& a = entries[left];
+		const Projects::Entry& b = entries[right];
 		switch (sortColumn)
 		{
 			case SortColumn::Name:
@@ -430,13 +434,20 @@ const char* ProjectWindow::DialogTitle() const
 {
 	switch (pending)
 	{
-		case Action::Create: return "Create New Project";
-		case Action::Rename: return "Rename Project";
-		case Action::Duplicate: return "Duplicate Project";
-		case Action::Delete: return "Delete Project";
-		case Action::RemoveMissing: return "Remove Missing Projects";
-		case Action::OpenMismatch: return "Open Project?";
-		default: return "";
+		case Action::Create:
+			return "Create New Project";
+		case Action::Rename:
+			return "Rename Project";
+		case Action::Duplicate:
+			return "Duplicate Project";
+		case Action::Delete:
+			return "Delete Project";
+		case Action::RemoveMissing:
+			return "Remove Missing Projects";
+		case Action::OpenMismatch:
+			return "Open Project?";
+		default:
+			return "";
 	}
 }
 
@@ -486,22 +497,22 @@ void ProjectWindow::Confirm()
 	{
 		case Action::Create:
 		{
-			const auto directory = Projects::Create(Projects::FromUtf8(path), name, pipeline, renderingShowcase);
+			const std::filesystem::path directory = Projects::Create(Projects::FromUtf8(path), name, pipeline, renderingShowcase);
 			SelectProject(directory);
 			Edit(directory);
 			break;
 		}
 		case Action::Rename:
 		{
-			const auto directory = entries[selected].root;
+			const std::filesystem::path directory = entries[selected].root;
 			Projects::RenameProject(directory, name);
 			Refresh(directory);
 			break;
 		}
 		case Action::Duplicate:
 		{
-			const auto mode = includeVault ? Projects::CopyMode::Full : Projects::CopyMode::WithoutVault;
-			const auto directory = Projects::Duplicate(entries[selected].root, Projects::FromUtf8(path), name, mode);
+			const Projects::CopyMode mode = includeVault ? Projects::CopyMode::Full : Projects::CopyMode::WithoutVault;
+			const std::filesystem::path directory = Projects::Duplicate(entries[selected].root, Projects::FromUtf8(path), name, mode);
 			SelectProject(directory);
 			break;
 		}
@@ -541,14 +552,14 @@ void ProjectWindow::DrawDialog()
 	ImGui::SetNextWindowSize({526, 0});
 	bool open = true;
 	bool confirmed = false;
-	const auto flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
+	const int flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
 	if (ImGui::BeginPopupModal(DialogTitle(), &open, flags))
 	{
 		ImGui::BeginDisabled(browser.valid());
 		const char* button = "Create";
 		if (pending == Action::Delete)
 		{
-			const auto& entry = entries[selected];
+			const Projects::Entry& entry = entries[selected];
 			button = "Delete";
 			ImGui::TextWrapped("Remove \"%s\" from the project list?", entry.name.c_str());
 			ImGui::TextWrapped("%s", Projects::Utf8(entry.root).c_str());
@@ -565,11 +576,11 @@ void ProjectWindow::DrawDialog()
 		}
 		else if (pending == Action::OpenMismatch)
 		{
-			const auto& entry = entries[selected];
+			const Projects::Entry& entry = entries[selected];
 			button = "Open Anyway";
 			if (warningIcon)
 			{
-				const auto icon = ImGui::GetCursorScreenPos();
+				const ImVec2 icon = ImGui::GetCursorScreenPos();
 				ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(warningIcon), icon, icon + ImVec2(22, 22), {0, 0}, {1, 1}, warning);
 				ImGui::Dummy({22, 22});
 				ImGui::SameLine(0, 8);
@@ -586,7 +597,8 @@ void ProjectWindow::DrawDialog()
 				ImGui::TextUnformatted("Rendering pipeline");
 				ImGui::SetNextItemWidth(-1);
 				ImGui::GraphicsPipelineCombo("##Pipeline", pipeline);
-				ImGui::SetItemTooltip("Applies to the entire project. You can change pipelines later in Project Settings > Graphics by restarting the engine.");
+				ImGui::SetItemTooltip(
+					"Applies to the entire project. You can change pipelines later in Project Settings > Graphics by restarting the engine.");
 				ImGui::Checkbox("Include editable rendering showcase", &renderingShowcase);
 				if (renderingShowcase)
 				{
@@ -601,7 +613,8 @@ void ProjectWindow::DrawDialog()
 			{
 				button = "Duplicate";
 				ImGui::Checkbox("Include Ember's Vault", &includeVault);
-				if (includeVault) ImGui::TextWrapped("Sharing this copy also shares chat history and files.");
+				if (includeVault)
+					ImGui::TextWrapped("Sharing this copy also shares chat history and files.");
 			}
 		}
 
@@ -659,7 +672,7 @@ void ProjectWindow::DrawDialog()
 
 void ProjectWindow::DrawRow(int index)
 {
-	const auto& entry = entries[index];
+	const Projects::Entry& entry = entries[index];
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	const ImVec2 size(ImGui::GetContentRegionAvail().x, 74);
 	ImGui::PushID(index);
@@ -688,24 +701,24 @@ void ProjectWindow::DrawRow(int index)
 		return;
 	}
 
-	auto draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const float right = pos.x + size.x - 16;
 	if (active || hovered)
 	{
-		const auto color = active ? IM_COL32(44, 75, 110, 255) : IM_COL32(48, 49, 52, 255);
+		const ImU32 color = active ? IM_COL32(44, 75, 110, 255) : IM_COL32(48, 49, 52, 255);
 		draw->AddRectFilled(pos, pos + size, color, 5);
 	}
 
-	auto tile = pos + ImVec2(10, 7);
+	ImVec2 tile = pos + ImVec2(10, 7);
 	draw->AddRectFilled(tile, tile + ImVec2(60, 60), IM_COL32(47, 57, 75, 255), 8);
 	Logo(projectLogo, tile + ImVec2(6, 6), 48, !entry.Available());
 
-	const auto textColor = entry.Available() ? normal : muted;
-	const auto detailColor = active ? IM_COL32(196, 216, 240, 255) : muted;
+	const ImU32 textColor = entry.Available() ? normal : muted;
+	const ImU32 detailColor = active ? IM_COL32(196, 216, 240, 255) : muted;
 	const float left = pos.x + 86;
 	const float baseline = pos.y + 44;
-	const auto directory = Projects::Utf8(entry.root);
-	const auto date = LocalTime(entry.modified);
+	const std::string directory = Projects::Utf8(entry.root);
+	const std::string date = LocalTime(entry.modified);
 	const float dateLeft = right - ImGui::CalcTextSize(date.c_str()).x;
 	const float versionLeft = dateLeft - 24 - ImGui::CalcTextSize(entry.version.c_str()).x;
 	const bool flagged = entry.Available() && entry.versionMismatch;
@@ -725,7 +738,8 @@ void ProjectWindow::DrawRow(int index)
 	{
 		if (warningIcon)
 		{
-			draw->AddImage(Graphics::UiTexture(warningIcon), {warningLeft, baseline}, {warningLeft + warningSize, baseline + warningSize}, {0, 0}, {1, 1}, warning);
+			draw->AddImage(Graphics::UiTexture(warningIcon), {warningLeft, baseline}, {warningLeft + warningSize, baseline + warningSize},
+				{0, 0}, {1, 1}, warning);
 		}
 		else
 		{
@@ -739,8 +753,8 @@ void ProjectWindow::DrawRow(int index)
 	{
 		if (flagged && ImGui::IsMouseHoveringRect({warningLeft, baseline}, {warningLeft + warningSize, baseline + warningSize}))
 		{
-			ImGui::SetTooltip("This project was made with Lightsteam Engine %s. You are using Lightsteam Engine %s.",
-				entry.version.c_str(), Projects::EngineVersion().c_str());
+			ImGui::SetTooltip("This project was made with Lightsteam Engine %s. You are using Lightsteam Engine %s.", entry.version.c_str(),
+				Projects::EngineVersion().c_str());
 		}
 		else if (!entry.error.empty())
 		{
@@ -755,7 +769,7 @@ void ProjectWindow::DrawRow(int index)
 
 void ProjectWindow::DrawHeader()
 {
-	const auto start = ImGui::GetCursorScreenPos();
+	const ImVec2 start = ImGui::GetCursorScreenPos();
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float right = start.x + width - 16;
 	const float dateWidth = ImGui::CalcTextSize("0000-00-00 00:00:00").x;
@@ -766,7 +780,7 @@ void ProjectWindow::DrawHeader()
 	const float height = 28;
 	ImFont* font = bold ? bold : ImGui::GetFont();
 	const float fontSize = bold ? 15.f : ImGui::GetFontSize();
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const struct Column
 	{
 		SortColumn column;
@@ -778,7 +792,7 @@ void ProjectWindow::DrawHeader()
 		{SortColumn::Version, "Version", versionLeft, dateLeft - 10},
 		{SortColumn::Date, "Date", dateLeft, right},
 	};
-	for (const auto& column : columns)
+	for (const Column& column : columns)
 	{
 		ImGui::SetCursorScreenPos({column.left, start.y});
 		ImGui::PushID(static_cast<int>(column.column));
@@ -787,7 +801,7 @@ void ProjectWindow::DrawHeader()
 		const bool active = sortColumn == column.column;
 		const bool hovered = ImGui::IsItemHovered();
 		const ImU32 color = hovered ? IM_COL32(242, 244, 248, 255) : normal;
-		const auto labelSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, column.label);
+		const ImVec2 labelSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, column.label);
 		const ImVec2 labelPos(column.left, start.y + (height - labelSize.y) * .5f);
 		draw->AddText(font, fontSize, labelPos, color, column.label);
 		if (active)
@@ -805,7 +819,7 @@ void ProjectWindow::DrawHeader()
 		}
 		ImGui::SetItemTooltip("Sort by %s", column.label);
 	}
-	const auto separator = IM_COL32(76, 79, 86, 255);
+	const ImU32 separator = IM_COL32(76, 79, 86, 255);
 	draw->AddLine({versionLeft - 6, start.y + 6}, {versionLeft - 6, start.y + height - 6}, separator);
 	draw->AddLine({dateLeft - 6, start.y + 6}, {dateLeft - 6, start.y + height - 6}, separator);
 	const float dividerY = start.y + height + 2;
@@ -817,9 +831,9 @@ void ProjectWindow::DrawProjects()
 {
 	if (entries.empty())
 	{
-		const auto center = ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail() * 0.5f;
-		const auto message = "Create a new project or import project.lightsteam";
-		auto draw = ImGui::GetWindowDrawList();
+		const ImVec2 center = ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail() * 0.5f;
+		const char* const message = "Create a new project or import project.lightsteam";
+		ImDrawList* draw = ImGui::GetWindowDrawList();
 		Logo(projectLogo, center - ImVec2(28, 54), 56, true);
 		draw->AddText(center + ImVec2(-ImGui::CalcTextSize(message).x * 0.5f, 20), muted, message);
 		return;
@@ -872,9 +886,10 @@ void ProjectWindow::Actions()
 void ProjectWindow::DrawVault()
 {
 	ImGui::PushID("Vault");
-	const auto right = ImGui::GetWindowWidth() - 10;
+	const float right = ImGui::GetWindowWidth() - 10;
 	ImGui::SetCursorPos({right - 150, 9});
-	if (ImGui::IconButton("Icon.More")) ImGui::OpenPopup("Options");
+	if (ImGui::IconButton("Icon.More"))
+		ImGui::OpenPopup("Options");
 	if (ImGui::BeginPopup("Options"))
 	{
 		vault->panel.DrawOptions();
@@ -917,37 +932,38 @@ void ProjectWindow::Draw()
 	focused = hasFocus;
 	HandleBrowser();
 
-	const auto viewport = ImGui::GetMainViewport();
+	ImGuiViewport* const viewport = ImGui::GetMainViewport();
 	ImGui::SetNextWindowPos(viewport->Pos);
 	ImGui::SetNextWindowSize(viewport->Size);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10, 8});
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-	const auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+	const int flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
 	ImGui::Begin("Lightsteam", nullptr, flags);
 	ImGui::PopStyleVar(3);
 
-	const auto top = ImGui::GetCursorScreenPos();
-	auto draw = ImGui::GetWindowDrawList();
+	const ImVec2 top = ImGui::GetCursorScreenPos();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	draw->AddRectFilled(viewport->Pos, viewport->Pos + ImVec2(viewport->Size.x, 48), IM_COL32(21, 21, 23, 255));
 	if (wordmark)
 	{
-		const auto start = top - ImVec2(6, 4);
+		const ImVec2 start = top - ImVec2(6, 4);
 		draw->AddImage(Graphics::UiTexture(wordmark), start, start + ImVec2(162, 40));
 	}
 	else
 	{
 		draw->AddText(bold, 21, top + ImVec2(0, 5), normal, "Lightsteam");
 	}
-	const auto version = "v" + Projects::EngineVersion();
-	const auto versionPos = ImVec2(top.x + 164, viewport->Pos.y + (48 - ImGui::GetTextLineHeight()) * .5f + 5.f);
+	const std::string version = "v" + Projects::EngineVersion();
+	const ImVec2 versionPos = ImVec2(top.x + 164, viewport->Pos.y + (48 - ImGui::GetTextLineHeight()) * .5f + 5.f);
 	draw->AddText(versionPos, muted, version.c_str());
 
 	if (vault && vault->panel.enabled)
 	{
-		const auto icon = ImGui::GetLabelIcon("Vault");
-		const auto pos = ImVec2(top.x + 222, viewport->Pos.y + 15);
-		if (icon) draw->AddImage(icon, pos, pos + ImVec2(18, 18), {0, 0}, {1, 1}, normal);
+		const ImTextureID icon = ImGui::GetLabelIcon("Vault");
+		const ImVec2 pos = ImVec2(top.x + 222, viewport->Pos.y + 15);
+		if (icon)
+			draw->AddImage(icon, pos, pos + ImVec2(18, 18), {0, 0}, {1, 1}, normal);
 		draw->AddText(bold, 16, pos + ImVec2(24, 1), normal, "Vault");
 		DrawVault();
 		AudioEditor::FinishPreview(vault->audio);
@@ -970,7 +986,8 @@ void ProjectWindow::Draw()
 	ImGui::SameLine(viewport->Size.x - 10 - actionWidth);
 	if (ActionButton("Vault##projects", nullptr, actionWidth, ImGui::GetLabelIcon("Vault")))
 	{
-		if (!vault) vault = std::make_unique<VaultView>();
+		if (!vault)
+			vault = std::make_unique<VaultView>();
 		vault->panel.enabled = true;
 	}
 
@@ -1006,4 +1023,9 @@ void ProjectWindow::Draw()
 
 	DrawDialog();
 	ImGui::End();
+}
+
+const std::string& ProjectWindow::OpenedName() const
+{
+	return opened;
 }

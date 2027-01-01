@@ -31,7 +31,6 @@
 #include <memory>
 #include <cmath>
 #include "Renderer.h"
-#include "ImGui/imgui_internal.h"
 
 #pragma region SceneProperties
 SceneProperties::SceneProperties()
@@ -42,7 +41,8 @@ SceneProperties::SceneProperties()
 
 SceneProperties* SceneProperties::Instance()
 {
-	if (instance == nullptr) instance = new SceneProperties();
+	if (instance == nullptr)
+		instance = new SceneProperties();
 
 	return instance;
 }
@@ -52,36 +52,44 @@ GameObject* SceneProperties::GetSelectedGO(GameObject* go)
 	GameObject* first = nullptr;
 	auto find = [&](auto& self, GameObject* object) -> GameObject*
 	{
-		if (!object) return nullptr;
+		if (!object)
+			return nullptr;
 		if (object->selected)
 		{
-			if (selectionOrder.empty() || object->uuid == selectionOrder.back()) return object;
-			if (!first) first = object;
+			if (selectionOrder.empty() || object->uuid == selectionOrder.back())
+				return object;
+			if (!first)
+				first = object;
 		}
-		for (auto* child : object->children)
+		for (GameObject* child : object->children)
 		{
-			if (auto* selected = self(self, child)) return selected;
+			if (GameObject* selected = self(self, child))
+				return selected;
 		}
 		return nullptr;
 	};
-	auto* active = find(find, go ? go : root);
+	GameObject* active = find(find, go ? go : root);
 	return active ? active : first;
 }
 
 void SceneProperties::Select(GameObject* object, bool toggle)
 {
-	if (!object) return;
-	if (!toggle) UnselectGO();
+	if (!object)
+		return;
+	if (!toggle)
+		UnselectGO();
 	SetSelected(object, !toggle || !object->selected);
 }
 
 void SceneProperties::SetSelected(GameObject* object, bool selected)
 {
-	if (!object) return;
+	if (!object)
+		return;
 	++selectionRevision;
 	object->selected = selected;
 	std::erase(selectionOrder, object->uuid);
-	if (selected) selectionOrder.push_back(object->uuid);
+	if (selected)
+		selectionOrder.push_back(object->uuid);
 }
 
 void SceneProperties::UnselectGO()
@@ -91,45 +99,51 @@ void SceneProperties::UnselectGO()
 	auto clear = [&](auto& self, GameObject* node) -> void
 	{
 		node->selected = false;
-		for (auto* child : node->children)
+		for (GameObject* child : node->children)
 		{
 			self(self, child);
 		}
 	};
-	if (root) clear(clear, root);
+	if (root)
+		clear(clear, root);
 }
 
-bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
+bool SceneProperties::Intersect(GameObject* go, LineSegment ray, bool toggle)
 {
-	if (!ray.a.IsFinite() || !ray.b.IsFinite()) return false;
-	for (auto* p = go ? go->parent : nullptr; p; p = p->parent)
+	if (!ray.a.IsFinite() || !ray.b.IsFinite())
+		return false;
+	for (GameObject* p = go ? go->parent : nullptr; p; p = p->parent)
 	{
-		if (!p->active) return false;
+		if (!p->active)
+			return false;
 	}
 	GameObject* hit = nullptr;
 	float best = FLT_MAX;
 	auto visit = [&](auto& self, GameObject* node) -> void
 	{
-		if (!node || !node->active || (hidden && hidden(node))) return;
-		if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
+		if (!node || !node->active || (hidden && hidden(node)))
+			return;
+		if (ComponentMeshRenderer* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
 		{
 			AABB box;
 			float4x4 pose;
 			float entry = 0, exit = 0;
-			if (mesh->Bounds(pose, box) && box.Intersects(ray, entry, exit) && std::isfinite(entry) && std::isfinite(exit) && exit >= 0 && entry < best)
+			if (mesh->Bounds(pose, box) && box.Intersects(ray, entry, exit) && std::isfinite(entry) && std::isfinite(exit) && exit >= 0 &&
+				entry < best)
 			{
 				hit = node;
 				best = entry;
 			}
 		}
-		for (auto* child : node->children)
+		for (GameObject* child : node->children)
 		{
 			self(self, child);
 		}
 	};
 	visit(visit, go);
-	if (!hit) return false;
-	Select(hit, ImGui::GetCurrentContext() && ImGui::GetIO().KeyCtrl);
+	if (!hit)
+		return false;
+	Select(hit, toggle);
 	return true;
 }
 
@@ -144,7 +158,6 @@ void SceneProperties::Delete()
 SceneProperties* SceneProperties::instance = nullptr;
 
 #pragma endregion Scene Properties Singleton Struct
-
 
 ModuleScene::ModuleScene(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
@@ -165,7 +178,8 @@ bool ModuleScene::Init()
 
 bool ModuleScene::Start()
 {
-	if (sProps->root == nullptr) return UPDATE_CONTINUE;
+	if (sProps->root == nullptr)
+		return UPDATE_CONTINUE;
 	InitGameObjects(sProps->root);
 
 	if (app->game)
@@ -174,8 +188,9 @@ bool ModuleScene::Start()
 		app->audio->Begin(*app->game);
 		Physics::Configure(*app->game);
 		included = app->game->scenes;
-		auto assembly = GameFiles::Binaries() / "Managed/GameScripts.dll";
-		if (std::filesystem::exists(assembly)) Scripts::Start(*app, assembly);
+		std::filesystem::path assembly = GameFiles::Binaries() / "Managed/GameScripts.dll";
+		if (std::filesystem::exists(assembly))
+			Scripts::Start(*app, assembly);
 		return RequestBuildScene(0);
 	}
 	return true;
@@ -198,9 +213,10 @@ UpdateStatus ModuleScene::PreUpdate()
 	// Replace the scene before any renderer queues borrow its components.
 	if (sProps->loadSceneRequest && !GameTime::IsPaused())
 	{
-		auto path = std::exchange(sProps->scenePath, {});
+		std::string path = std::exchange(sProps->scenePath, {});
 		sProps->loadSceneRequest = false;
-		if (!LoadScene(path) && app->game) throw std::runtime_error(lastError);
+		if (!LoadScene(path) && app->game)
+			throw std::runtime_error(lastError);
 	}
 
 	// Interactive game controls must see the press before FixedUpdate and Update.
@@ -230,14 +246,16 @@ UpdateStatus ModuleScene::PreUpdate()
 		app->ui->Input(keys, buttons, wheel, x, y);
 		app->ui->FinishEvents();
 	}
-	if (!Scripts::HasGameGizmos()) Scripts::Step(*app->audio);
+	if (!Scripts::HasGameGizmos())
+		Scripts::Step(*app->audio);
 
 	return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleScene::Update()
 {
-	if (sProps->root == nullptr) return UPDATE_CONTINUE;
+	if (sProps->root == nullptr)
+		return UPDATE_CONTINUE;
 
 	if (Scripts::HasGameGizmos())
 	{
@@ -253,12 +271,6 @@ UpdateStatus ModuleScene::Update()
 	UpdateGameObjects(sProps->root);
 	app->audio->Frame(Time::Instance()->GetActiveDeltaTime());
 
-
-	return UPDATE_CONTINUE;
-}
-
-UpdateStatus ModuleScene::PostUpdate()
-{
 	return UPDATE_CONTINUE;
 }
 
@@ -274,15 +286,19 @@ void ModuleScene::Exchange(SceneDocument& document)
 
 void ModuleScene::NewScene()
 {
-	if (Playing() || Locked()) return;
+	if (Playing() || Locked())
+		return;
 	LoadSnapshot({}, SceneFormat::CreateDefault(ProjectGraphicsPipeline()).dump());
 }
 
 void ModuleScene::RelocateScene(const std::string& from, const std::string& to)
 {
-	if (currentPath == from) currentPath = to;
-	if (authoredPath == from) authoredPath = to;
-	if (sProps->scenePath == from) sProps->scenePath = to;
+	if (currentPath == from)
+		currentPath = to;
+	if (authoredPath == from)
+		authoredPath = to;
+	if (sProps->scenePath == from)
+		sProps->scenePath = to;
 }
 
 void ModuleScene::InitGameObjects(GameObject* go)
@@ -300,7 +316,8 @@ void ModuleScene::InitGameObjects(GameObject* go)
 
 void ModuleScene::UpdateGameObjects(GameObject* go)
 {
-	if (!go->active) return;
+	if (!go->active)
+		return;
 	go->Update();
 
 	if (go->HasChildren())
@@ -312,10 +329,10 @@ void ModuleScene::UpdateGameObjects(GameObject* go)
 	}
 }
 
-#pragma region Save/Load Settings
 bool ModuleScene::RequestBuildScene(size_t index)
 {
-	if (index >= included.size()) return false;
+	if (index >= included.size())
+		return false;
 	sProps->scenePath = included[index];
 	sProps->loadSceneRequest = true;
 	return true;
@@ -328,13 +345,15 @@ static std::string AssetDestination(const std::string& path)
 	const std::string destination = path.empty() ? "Assets/Scenes/Untitled.sc" : path;
 	if (!SceneFormat::IsAssetPath(destination) || !files->CanUserWrite(destination) || Ember::VaultPath(destination))
 		throw std::runtime_error("Choose a writable scene location for the new asset.");
-	if (!files->RootOf(destination)) throw std::runtime_error("The scene must belong to a project folder.");
+	if (!files->RootOf(destination))
+		throw std::runtime_error("The scene must belong to a project folder.");
 	return destination;
 }
 
 void ModuleScene::CreateLighting(const std::string& path)
 {
-	if (Playing() || Locked() || app->game) return;
+	if (Playing() || Locked() || app->game)
+		return;
 	const std::string destination = AssetDestination(path);
 	GameObject& root = *sProps->root;
 	const float3& color = root.ambient;
@@ -351,7 +370,8 @@ void ModuleScene::CreateLighting(const std::string& path)
 
 void ModuleScene::CreatePostProcessing(const std::string& path, const nlohmann::ordered_json& settings)
 {
-	if (Playing() || Locked() || app->game) return;
+	if (Playing() || Locked() || app->game)
+		return;
 	const std::string destination = AssetDestination(path);
 	const std::string id = PostProfile::CreateAsset({}, destination, settings);
 	app->resources->RefreshPackage(FileSystemProperties::Instance()->RootOf(destination));
@@ -370,7 +390,8 @@ bool ModuleScene::SaveScene(const std::string& path)
 		lastError = "Choose a writable .sc file in a project asset folder.";
 		return false;
 	}
-	if (app->game || Playing()) return false;
+	if (app->game || Playing())
+		return false;
 	try
 	{
 		if (currentPath.empty() && sProps->root->lighting.empty() && ProjectGraphicsPipeline() != GraphicsPipeline::Polyx)
@@ -379,10 +400,12 @@ bool ModuleScene::SaveScene(const std::string& path)
 		MeshImporter::SaveGameObjects(sProps->root, objects);
 		nlohmann::ordered_json scene = {{"GameObjects", objects}};
 		SceneFormat::Validate(scene, false);
-		if (beforeSave) beforeSave(path);
+		if (beforeSave)
+			beforeSave(path);
 		GameFiles::Replace(std::filesystem::path(std::u8string(path.begin(), path.end())), scene.dump(4));
 		currentPath = path;
-		if (afterSave) afterSave(path);
+		if (afterSave)
+			afterSave(path);
 		lastError.clear();
 		return true;
 	}
@@ -415,14 +438,18 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 	bool replaced = false;
 	try
 	{
-		auto scene = nlohmann::ordered_json::parse(content.empty() ? GameFiles::Load(path) : content);
-		if (!app->game && content.empty()) Prefabs::Refresh(scene.at("GameObjects"), Playing());
+		nlohmann::ordered_json scene = nlohmann::ordered_json::parse(content.empty() ? GameFiles::Load(path) : content);
+		if (!app->game && content.empty())
+			Prefabs::Refresh(scene.at("GameObjects"), Playing());
 		SceneFormat::Validate(scene, app->game != nullptr);
-		auto root = SceneFormat::Instantiate(scene.at("GameObjects"), false);
+		std::unique_ptr<GameObject> root = SceneFormat::Instantiate(scene.at("GameObjects"), false);
 		InitGameObjects(root.get());
-		if (Playing() && inspection) inspection->Capture();
-		if (app->game || Playing()) Scripts::Leave();
-		if (app->game || Playing()) app->audio->Leave();
+		if (Playing() && inspection)
+			inspection->Capture();
+		if (app->game || Playing())
+			Scripts::Leave();
+		if (app->game || Playing())
+			app->audio->Leave();
 		Physics::Clear();
 		RELEASE(sProps->root);
 		sProps->root = root.release();
@@ -433,9 +460,11 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 			++sProps->selectionRevision;
 		}
 		replaced = true;
-		if (!app->game && !Playing()) ++generation;
+		if (!app->game && !Playing())
+			++generation;
 		currentPath = path;
-		if (app->game || Playing()) Scripts::Bind();
+		if (app->game || Playing())
+			Scripts::Bind();
 		lastError.clear();
 		return true;
 	}
@@ -460,27 +489,19 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 	}
 }
 
-void ModuleScene::LoadSettingsData(pugi::xml_node& load)
-{
-}
-
-void ModuleScene::SaveSettingsData(pugi::xml_node& save)
-{
-}
-#pragma endregion Save& Load of Settings
-
 bool ModuleScene::RequestBuildScene(const std::string& name)
 {
 	for (size_t i = 0; i < included.size(); ++i)
 	{
-		if (std::filesystem::path(included[i]).stem() == name || included[i] == name) return RequestBuildScene(i);
+		if (std::filesystem::path(included[i]).stem() == name || included[i] == name)
+			return RequestBuildScene(i);
 	}
 	return false;
 }
 
 nlohmann::ordered_json ModuleScene::PlaySnapshot() const
 {
-	auto data = Scripts::Snapshot(Authored());
+	nlohmann::ordered_json data = Scripts::Snapshot(Authored());
 	Prefabs::Refresh(data, true);
 	Prefabs::StripLinks(data);
 	return data;
@@ -493,8 +514,10 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 
 void ModuleScene::Play(const nlohmann::ordered_json& data, std::vector<std::string> scenes, const std::string& assembly)
 {
-	if (editingPrefab) throw std::runtime_error("Return to the scene before entering Play.");
-	if (Playing() || sProps->loadSceneRequest) throw std::runtime_error("Wait for the scene to finish loading");
+	if (editingPrefab)
+		throw std::runtime_error("Return to the scene before entering Play.");
+	if (Playing() || sProps->loadSceneRequest)
+		throw std::runtime_error("Wait for the scene to finish loading");
 	SceneFormat::Validate({{"GameObjects", data}}, false);
 	authoredPath = currentPath;
 	authoredSelection = std::exchange(sProps->selectionOrder, {});
@@ -522,14 +545,16 @@ void ModuleScene::Play(const nlohmann::ordered_json& data, std::vector<std::stri
 
 void ModuleScene::Step(double delta, bool tick)
 {
-	if (GameTime::IsStopped()) return;
+	if (GameTime::IsStopped())
+		return;
 	if (tick)
 	{
 		GameTime::Tick();
 	}
 	else
 	{
-		if (GameTime::IsPaused()) return;
+		if (GameTime::IsPaused())
+			return;
 		GameTime::Update(delta);
 	}
 	Scripts::Step(*app->audio);
@@ -538,14 +563,16 @@ void ModuleScene::Step(double delta, bool tick)
 
 void ModuleScene::Stop()
 {
-	auto keep = std::move(inspection);
-	if (keep && authored) keep->Capture();
+	std::unique_ptr<PlayInspection> keep = std::move(inspection);
+	if (keep && authored)
+		keep->Capture();
 	Scripts::Stop();
 	app->audio->Stop();
 	GameTime::Stop();
 	PlayerAPI::EndPlay();
 	app->ui->ResetScene();
-	if (!authored) return;
+	if (!authored)
+		return;
 	delete sProps->root;
 	sProps->root = std::exchange(authored, nullptr);
 	sProps->selectionOrder = std::move(authoredSelection);
@@ -556,5 +583,36 @@ void ModuleScene::Stop()
 	sProps->loadSceneRequest = false;
 	sProps->scenePath.clear();
 	included.clear();
-	if (keep) keep->Apply();
+	if (keep)
+		keep->Apply();
+}
+
+bool ModuleScene::Locked() const
+{
+	return editingPrefab;
+}
+
+GameObject* ModuleScene::Authored() const
+{
+	return authored ? authored : sProps->root;
+}
+
+const std::string& ModuleScene::Path(bool edit) const
+{
+	return edit && authored ? authoredPath : currentPath;
+}
+
+bool ModuleScene::Playing() const
+{
+	return authored != nullptr;
+}
+
+const std::string& ModuleScene::CurrentPath() const
+{
+	return currentPath;
+}
+
+const std::string& ModuleScene::LastError() const
+{
+	return lastError;
 }

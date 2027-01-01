@@ -38,8 +38,8 @@ public:
 	double noticeUntil = 0;
 	std::string notice;
 	void Connect(Ember::Executor editor);
-	Ember::Vault& Vault() { return chatSession.vault; }
-	bool Drop(const char* path, float x, float y) { return enabled && browser.Drop(path, x, y); }
+	Ember::Vault& Vault();
+	bool Drop(const char* path, float x, float y);
 	void Shutdown();
 	void DrawOptions() override;
 
@@ -58,7 +58,7 @@ public:
 	bool YieldsSpace() const;
 	void LoadSettings(const pugi::xml_node& settings);
 	void SaveSettings(pugi::xml_node settings) const;
-	const char* SettingsKey() const override { return "Ember"; }
+	const char* SettingsKey() const override;
 
 private:
 	friend class Ember::TrialHost;

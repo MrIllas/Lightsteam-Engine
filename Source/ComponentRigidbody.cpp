@@ -1,4 +1,5 @@
 #include "ComponentRigidbody.h"
+#include "Tools/NlohmannUtilities.h"
 #include "NumberField.h"
 #include "GameObject.h"
 
@@ -16,21 +17,30 @@ nlohmann::ordered_json RigidbodySettings::Save() const
 void RigidbodySettings::Set(const std::string& name, const nlohmann::ordered_json& value)
 {
 	using namespace SettingValues;
-	if (name == "mass") mass = ToNumber(name, value, 0.0001f, 1e9f);
-	else if (name == "linearDamping") linearDamping = ToNumber(name, value, 0, 1000);
-	else if (name == "angularDamping") angularDamping = ToNumber(name, value, 0, 1000);
-	else if (name == "useGravity") useGravity = ToToggle(name, value);
-	else if (name == "isKinematic") isKinematic = ToToggle(name, value);
-	else if (name == "interpolate") interpolate = ToToggle(name, value);
-	else if (name == "continuous") continuous = ToToggle(name, value);
+	if (name == "mass")
+		mass = ToNumber(name, value, 0.0001f, 1e9f);
+	else if (name == "linearDamping")
+		linearDamping = ToNumber(name, value, 0, 1000);
+	else if (name == "angularDamping")
+		angularDamping = ToNumber(name, value, 0, 1000);
+	else if (name == "useGravity")
+		useGravity = ToToggle(name, value);
+	else if (name == "isKinematic")
+		isKinematic = ToToggle(name, value);
+	else if (name == "interpolate")
+		interpolate = ToToggle(name, value);
+	else if (name == "continuous")
+		continuous = ToToggle(name, value);
 	else if (name == "constraints")
 	{
-		if (!value.is_number_integer() || value < 0 || value > RigidbodyLocks::All) throw std::runtime_error("Rigidbody constraints must be 0 to 63.");
+		if (!value.is_number_integer() || value < 0 || value > RigidbodyLocks::All)
+			throw std::runtime_error("Rigidbody constraints must be 0 to 63.");
 		constraints = value;
 	}
 	else
 	{
-		throw std::runtime_error("Unknown rigidbody setting '" + name + "'. Use mass, linearDamping, angularDamping, useGravity, "
+		throw std::runtime_error("Unknown rigidbody setting '" + name +
+			"'. Use mass, linearDamping, angularDamping, useGravity, "
 			"isKinematic, interpolate, continuous or constraints.");
 	}
 }
@@ -38,8 +48,10 @@ void RigidbodySettings::Set(const std::string& name, const nlohmann::ordered_jso
 void RigidbodySettings::Load(const nlohmann::ordered_json& data)
 {
 	RigidbodySettings next;
-	for (auto& [name, value] : data.items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : data.items())
 	{
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& value = nameEntry.value();
 		next.Set(name, value);
 	}
 	*this = next;
@@ -58,8 +70,9 @@ ComponentRigidbody::ComponentRigidbody(GameObject* owner, std::string uuid) : Co
 
 void ComponentRigidbody::UpdateGUI()
 {
-	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
-	if (owner->GetComponent(CHARACTER_CONTROLLER)) ImGui::TextWrapped("The Character Controller moves this object, so its Rigidbody has no effect.");
+	constexpr ImGuiSliderFlags_ clamp = ImGuiSliderFlags_AlwaysClamp;
+	if (owner->GetComponent(CHARACTER_CONTROLLER))
+		ImGui::TextWrapped("The Character Controller moves this object, so its Rigidbody has no effect.");
 	ImGui::DragNumber("Mass", &settings.mass, 0.05f, 0.0001f, 1e9f, " kg", clamp);
 	ImGui::DragNumber("Linear damping", &settings.linearDamping, 0.01f, 0, 1000, "", clamp);
 	ImGui::DragNumber("Angular damping", &settings.angularDamping, 0.01f, 0, 1000, "", clamp);
@@ -73,7 +86,8 @@ void ComponentRigidbody::UpdateGUI()
 	ImGui::TextUnformatted("Freeze position");
 	for (int i = 0; i < 6; ++i)
 	{
-		if (i == 3) ImGui::TextUnformatted("Freeze rotation");
+		if (i == 3)
+			ImGui::TextUnformatted("Freeze rotation");
 		ImGui::SameLine();
 		ImGui::PushID(i);
 		ImGui::CheckboxFlags(i % 3 == 0 ? "X" : i % 3 == 1 ? "Y" : "Z", &settings.constraints, 1 << i);

@@ -83,8 +83,7 @@ void AssetGrid::DrawZoomSlider(float width)
 	DrawZoomIcon(true);
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(width);
-	ImGui::SliderFloat("##zoom", &zoom, 0.f, 1.f, "",
-		ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat);
+	ImGui::SliderFloat("##zoom", &zoom, 0.f, 1.f, "", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat);
 	ImGui::SameLine();
 	DrawZoomIcon(false);
 }
@@ -102,9 +101,7 @@ void AssetGrid::Layout(const std::function<int()>& selectedIndex)
 	const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
 	preview = list ? 20.f : std::min(GridPreviewSize(zoom), std::max(1.f, width - 4));
 	spacing = {4, list ? 2.f : 6.f};
-	tile = list
-		? ImVec2(width, std::max(preview, ImGui::GetFontSize()) + 4)
-		: ImVec2(preview + 4, preview + 8 + 2 * ImGui::GetFontSize());
+	tile = list ? ImVec2(width, std::max(preview, ImGui::GetFontSize()) + 4) : ImVec2(preview + 4, preview + 8 + 2 * ImGui::GetFontSize());
 	columns = std::max(1, static_cast<int>((width + spacing.x) / (tile.x + spacing.x)));
 	rowHeight = tile.y + spacing.y;
 
@@ -138,14 +135,16 @@ void AssetGrid::DrawTiles(int count, const std::function<void(int)>& draw, int i
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
 	ImGuiListClipper clipper;
 	clipper.Begin((count + columns - 1) / columns, rowHeight);
-	if (include >= 0) clipper.IncludeItemByIndex(include / columns);
+	if (include >= 0)
+		clipper.IncludeItemByIndex(include / columns);
 	while (clipper.Step())
 	{
 		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
 		{
 			for (int col = 0; col < columns && row * columns + col < count; ++col)
 			{
-				if (col) ImGui::SameLine();
+				if (col)
+					ImGui::SameLine();
 				draw(row * columns + col);
 			}
 		}

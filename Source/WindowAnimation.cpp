@@ -28,15 +28,18 @@ void WindowAnimation::Update()
 {
 	if (BeginWindow())
 	{
-		auto* scene = SceneProperties::Instance();
-		auto* object = scene->GetSelectedGO();
+		SceneProperties* scene = SceneProperties::Instance();
+		GameObject* object = scene->GetSelectedGO();
 		if (object && name != "Timeline")
 		{
-			auto* ancestor = object;
-			while (ancestor->parent && ancestor->parent != scene->root && !ancestor->GetComponent(ANIMATOR)) ancestor = ancestor->parent;
-			if (ancestor->GetComponent(ANIMATOR)) object = ancestor;
+			GameObject* ancestor = object;
+			while (ancestor->parent && ancestor->parent != scene->root && !ancestor->GetComponent(ANIMATOR))
+				ancestor = ancestor->parent;
+			if (ancestor->GetComponent(ANIMATOR))
+				object = ancestor;
 		}
-		if (!object || object == scene->root) ImGui::TextDisabled("Select a scene node to begin.");
+		if (!object || object == scene->root)
+			ImGui::TextDisabled("Select a scene node to begin.");
 		else if (EditorProperties::Instance()->hierarchy.Protected(object))
 		{
 			preview = record = false;
@@ -56,7 +59,8 @@ void WindowAnimation::Update()
 				recorded.clear();
 			}
 			Draw(*object);
-			if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());
+			if (!message.empty())
+				ImGui::TextWrapped("%s", message.c_str());
 		}
 	}
 	ImGui::End();
@@ -69,15 +73,18 @@ void WindowAnimation::Draw(GameObject& object)
 	ImGui::Separator();
 	if (name == "Timeline")
 	{
-		auto* director = object.GetComponent<ComponentDirector>(DIRECTOR);
-		if (director) Timeline(*director);
-		else if (ImGui::Button("Add Director")) object.CreateComponent(DIRECTOR);
+		ComponentDirector* director = object.GetComponent<ComponentDirector>(DIRECTOR);
+		if (director)
+			Timeline(*director);
+		else if (ImGui::Button("Add Director"))
+			object.CreateComponent(DIRECTOR);
 		return;
 	}
-	auto* animator = object.GetComponent<ComponentAnimator>(ANIMATOR);
+	ComponentAnimator* animator = object.GetComponent<ComponentAnimator>(ANIMATOR);
 	if (!animator)
 	{
-		if (object.GetComponent(TRANSFORM) && ImGui::Button("Add Animator")) object.CreateComponent(ANIMATOR);
+		if (object.GetComponent(TRANSFORM) && ImGui::Button("Add Animator"))
+			object.CreateComponent(ANIMATOR);
 		return;
 	}
 	animator->Resolve();
@@ -102,7 +109,8 @@ void WindowAnimation::Draw(GameObject& object)
 void WindowAnimation::LoadClip(ComponentAnimator& animator)
 {
 	const std::string id = Inspector::ClipButton("Add clip");
-	if (id.empty()) return;
+	if (id.empty())
+		return;
 	try
 	{
 		animator.LinkClip(id);
@@ -124,12 +132,16 @@ void WindowAnimation::Assets(Json& data, const char* extension, ComponentAnimato
 	{
 		if (ImGui::Button("Save as asset"))
 		{
-			if (assetName.empty() || !std::ranges::all_of(assetName, [](unsigned char ch)
-				{ return std::isalnum(ch) || ch == '_' || ch == '-' || ch == ' '; }))
+			if (assetName.empty() ||
+				!std::ranges::all_of(assetName, [](unsigned char ch)
+			{
+				return std::isalnum(ch) || ch == '_' || ch == '-' || ch == ' ';
+			}))
 				throw std::runtime_error("Choose a filename with letters, digits, spaces, underscores or dashes.");
 			std::string path = "Assets/" + assetName + extension;
-			if (std::filesystem::exists(path) || std::filesystem::exists(path + ".meta")) throw std::runtime_error("An asset already has that name.");
-			auto saved = animator ? animator->ExportAsset(extension, assetSlot - 1) : data;
+			if (std::filesystem::exists(path) || std::filesystem::exists(path + ".meta"))
+				throw std::runtime_error("An asset already has that name.");
+			nlohmann::ordered_json saved = animator ? animator->ExportAsset(extension, assetSlot - 1) : data;
 			saved.erase("sequence");
 			GameFiles::Write(path, saved.dump(2));
 			ProjectManager::FolderSystemUpdate(FileSystemProperties::Instance()->rootFolder);
@@ -139,23 +151,28 @@ void WindowAnimation::Assets(Json& data, const char* extension, ComponentAnimato
 		ImGui::SameLine();
 		Inspector::FieldOptions options;
 		options.title = std::string("Load ") + extension;
-		options.filter = [extension](Resource& resource) { return resource.GetAssetsFile().ends_with(extension); };
+		options.filter = [extension](Resource& resource)
+		{
+			return resource.GetAssetsFile().ends_with(extension);
+		};
 		const std::string id = Inspector::AssetButton("Load asset", RESOURCE_TYPE::ANIMATION_DATA, options);
 		if (!id.empty())
 		{
-			auto asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+			Resource* asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
 			if (!asset || asset->GetType() != RESOURCE_TYPE::ANIMATION_DATA || !asset->GetAssetsFile().ends_with(extension) ||
 				!FileSystemProperties::Instance()->CanUserRead(asset->GetAssetsFile()))
 				throw std::runtime_error(std::string("Expected ") + extension);
-			auto saved = Json::parse(GameFiles::Read(asset->GetAssetsFile()));
-			if (!saved.is_object()) throw std::runtime_error("Invalid animation asset");
-			auto original = data;
+			nlohmann::ordered_json saved = Json::parse(GameFiles::Read(asset->GetAssetsFile()));
+			if (!saved.is_object())
+				throw std::runtime_error("Invalid animation asset");
+			nlohmann::ordered_json original = data;
 			try
 			{
 				if (animator)
 				{
 					animator->ApplyAsset(extension, saved, assetSlot - 1);
-					if (std::string_view(extension) == ".animator") data["controller"] = id;
+					if (std::string_view(extension) == ".animator")
+						data["controller"] = id;
 				}
 				else
 				{
@@ -167,7 +184,8 @@ void WindowAnimation::Assets(Json& data, const char* extension, ComponentAnimato
 			catch (...)
 			{
 				data = original;
-				if (animator) animator->Reset();
+				if (animator)
+					animator->Reset();
 				throw;
 			}
 			message = "Loaded " + asset->GetName();
@@ -184,14 +202,14 @@ void WindowAnimation::Ruler(float& time, float length, const Json& marks)
 {
 	length = std::max(.001f, length);
 	float width = std::max(80.f, ImGui::GetContentRegionAvail().x);
-	auto top = ImGui::GetCursorScreenPos();
+	ImVec2 top = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton("##ruler", {width, 52});
 	if (ImGui::IsItemActive())
 	{
 		float x = (ImGui::GetMousePos().x - top.x) / width;
 		time = std::clamp(std::round(x * length * fps) / fps, 0.f, length);
 	}
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	draw->AddRectFilled(top, {top.x + width, top.y + 52}, IM_COL32(27, 30, 37, 255), 3);
 	float step = std::max(1.f, std::ceil(length * fps * 70 / width));
 	for (float frame = 0; frame <= length * fps; frame += step)
@@ -200,7 +218,7 @@ void WindowAnimation::Ruler(float& time, float length, const Json& marks)
 		draw->AddLine({x, top.y}, {x, top.y + 52}, IM_COL32(80, 85, 96, 165));
 		draw->AddText({x + 4, top.y + 3}, IM_COL32(176, 182, 198, 255), std::to_string(int(frame)).c_str());
 	}
-	for (auto& marker : marks)
+	for (const nlohmann::ordered_json& marker : marks)
 	{
 		float x = top.x + width * marker.value("time", marker.value("start", 0.f)) / length;
 		if (marker.contains("end"))

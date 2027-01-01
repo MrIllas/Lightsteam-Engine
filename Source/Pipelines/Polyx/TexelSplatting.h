@@ -6,7 +6,15 @@ class Shader;
 
 namespace TexelSplatting
 {
-	enum class Status { Disabled, NoDepth, Unsupported, NoStaticMeshes, Captured, Reused };
+	enum class Status
+	{
+		Disabled,
+		NoDepth,
+		Unsupported,
+		NoStaticMeshes,
+		Captured,
+		Reused
+	};
 	Status State(const Camera& camera);
 	// The last draw reprojected the probe.
 	bool Active(const Camera& camera);

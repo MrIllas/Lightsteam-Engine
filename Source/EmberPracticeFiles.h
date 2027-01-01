@@ -7,7 +7,7 @@
 namespace Ember::PracticeFiles
 {
 	namespace fs = std::filesystem;
-	inline constexpr auto folder = "Evolve Ember"; // Project root folder. Left out of every practice copy.
+	inline constexpr const char* folder = "Evolve Ember"; // Project root folder. Left out of every practice copy.
 
 	struct Work
 	{

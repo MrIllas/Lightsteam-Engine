@@ -36,6 +36,10 @@ asset that already has them shows them as unused.
 | Lens | **Vignette** | **Depth of Field**, **Motion Blur**, **Lens Distortion**, **Chromatic Aberration**, **Film Grain** |
 | Style | **Outline**, **Color Reduction** (levels or a palette, with dithering) | |
 
+To outline only certain objects, open **Outline > Layer Mask**, choose **Nothing**, then select
+one or more layers. **Everything** restores the default. The mask uses each object's **Layer**.
+Other objects stay visible and can block lines behind them. **Ink > Off** on a mesh still wins.
+
 Fog is part of [Lighting](Lighting.md). Anti-aliasing, ambient occlusion and screen reflections are
 quality settings in [Project Settings](Project-Settings.md#standard-3d-quality). Aperture, shutter
 and ISO stay on the camera.

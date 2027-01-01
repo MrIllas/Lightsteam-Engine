@@ -1,5 +1,5 @@
 #pragma once
-#include "JoltUtilities.h"
+#include "Tools/JoltUtilities.h"
 #include "Physics.h"
 #include "PhysicsBody.h"
 #include "PhysicsCharacters.h"
@@ -30,15 +30,15 @@ public:
 	static bool IsMixed(JPH::ObjectLayer layer);
 	static int EngineLayer(JPH::ObjectLayer layer);
 
-	JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
+	JPH::uint GetNumBroadPhaseLayers() const override;
 	JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override;
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
 	const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override;
 #endif
 	bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer group) const override;
 	bool ShouldCollide(JPH::ObjectLayer first, JPH::ObjectLayer second) const override;
-	bool ShouldCollide(const JPH::Body& first, const JPH::Shape* firstShape, const JPH::SubShapeID& firstPart,
-		const JPH::Body& second, const JPH::Shape* secondShape, const JPH::SubShapeID& secondPart) const override;
+	bool ShouldCollide(const JPH::Body& first, const JPH::Shape* firstShape, const JPH::SubShapeID& firstPart, const JPH::Body& second,
+		const JPH::Shape* secondShape, const JPH::SubShapeID& secondPart) const override;
 };
 
 // The Jolt world of one scene. It mirrors the scene's physics components and moves their objects.
@@ -50,8 +50,8 @@ public:
 	PhysicsWorld(const PhysicsWorld&) = delete;
 	PhysicsWorld& operator=(const PhysicsWorld&) = delete;
 
-	GameObject* GetRoot() const { return root; }
-	void Invalidate() { dirty = true; }
+	GameObject* GetRoot() const;
+	void Invalidate();
 	// Copies scene changes into the world. Cheap when nothing was invalidated.
 	void Sync();
 
@@ -70,10 +70,10 @@ public:
 	PhysicsCharacter* FindCharacter(const GameObject* object);
 	void MoveCharacter(PhysicsCharacter& character, const float3& displacement, float delta);
 
-	JPH::PhysicsSystem& GetSystem() { return system; }
-	JPH::BodyInterface& GetBodies() { return system.GetBodyInterfaceNoLock(); }
+	JPH::PhysicsSystem& GetSystem();
+	JPH::BodyInterface& GetBodies();
 	JPH::TempAllocator& GetAllocator();
-	PhysicsContacts& GetContacts() { return contacts; }
+	PhysicsContacts& GetContacts();
 
 private:
 	// What an object inherits from its parents while the scene is visited.

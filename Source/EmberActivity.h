@@ -11,9 +11,41 @@ namespace Ember
 	// The order matches the animation atlas and the saved conversation counters.
 	enum class Activity : unsigned
 	{
-		Think, Plan, Write, Program, ReadCode, Debug, Compile, Research, Search, Construct, Place,
-		Physics, Animate, Materials, Shaders, Lighting, Camera, Audio, Interface, Paint, Assets, Import,
-		Save, Play, Review, Configure, Build, Delegate, Communicate, Wait, Approval, Error, Success, Web, Count
+		Think,
+		Plan,
+		Write,
+		Program,
+		ReadCode,
+		Debug,
+		Compile,
+		Research,
+		Search,
+		Construct,
+		Place,
+		Physics,
+		Animate,
+		Materials,
+		Shaders,
+		Lighting,
+		Camera,
+		Audio,
+		Interface,
+		Paint,
+		Assets,
+		Import,
+		Save,
+		Play,
+		Review,
+		Configure,
+		Build,
+		Delegate,
+		Communicate,
+		Wait,
+		Approval,
+		Error,
+		Success,
+		Web,
+		Count
 	};
 
 	using ActivityTimes = std::array<uint64_t, static_cast<size_t>(Activity::Count)>; // Microseconds

@@ -25,12 +25,14 @@ void ResourceMaterial::ImportToProject()
 		const std::string source = GameFiles::Read(assetsFile);
 		Material staged(name, Material::InitialShader());
 		// An empty file becomes a default material.
-		if (!source.empty()) staged.Load(nlohmann::ordered_json::parse(source));
+		if (!source.empty())
+			staged.Load(nlohmann::ordered_json::parse(source));
 		staged.uuid = uuid;
 		staged.name = name;
 		const std::string text = staged.Save().dump(4);
 		GameFiles::Write(path, text);
-		if (source.empty()) GameFiles::Replace(assetsFile, text);
+		if (source.empty())
+			GameFiles::Replace(assetsFile, text);
 		SetProjectFile(path);
 		importedShader = staged.ShaderId();
 		problem.clear();
@@ -44,15 +46,18 @@ void ResourceMaterial::ImportToProject()
 
 void ResourceMaterial::Read(Material& target) const
 {
-	if (projectFile.empty()) throw std::runtime_error(problem.empty() ? "The material is not imported." : problem);
+	if (projectFile.empty())
+		throw std::runtime_error(problem.empty() ? "The material is not imported." : problem);
 	target.Load(nlohmann::ordered_json::parse(GameFiles::Load(projectFile)));
 	target.uuid = uuid;
-	if (!name.empty()) target.name = name;
+	if (!name.empty())
+		target.name = name;
 }
 
 std::shared_ptr<Material> ResourceMaterial::Get()
 {
-	if (std::shared_ptr<Material> loaded = material.lock()) return loaded;
+	if (std::shared_ptr<Material> loaded = material.lock())
+		return loaded;
 	try
 	{
 		std::shared_ptr<Material> next = std::make_shared<Material>();
@@ -73,7 +78,8 @@ std::shared_ptr<Material> ResourceMaterial::Get()
 
 Shader* ResourceMaterial::GetShader()
 {
-	if (std::shared_ptr<Material> loaded = Loaded()) return loaded->GetShader();
+	if (std::shared_ptr<Material> loaded = Loaded())
+		return loaded->GetShader();
 	if (importedShader.empty())
 	{
 		const std::shared_ptr<Material> loaded = Get();
@@ -84,14 +90,14 @@ Shader* ResourceMaterial::GetShader()
 
 bool ResourceMaterial::Editable() const
 {
-	return FileSystemProperties::Instance()->IsAssetPath(assetsFile) &&
-		FileSystemProperties::Instance()->CanUserWrite(assetsFile);
+	return FileSystemProperties::Instance()->IsAssetPath(assetsFile) && FileSystemProperties::Instance()->CanUserWrite(assetsFile);
 }
 
 void ResourceMaterial::Store()
 {
 	const std::shared_ptr<Material> loaded = material.lock();
-	if (!loaded) return;
+	if (!loaded)
+		return;
 	if (!Editable())
 	{
 		throw std::runtime_error("Materials in Packages are read-only. Create a material in a project asset folder.");
@@ -106,7 +112,8 @@ void ResourceMaterial::Store()
 bool ResourceMaterial::Stored() const
 {
 	const std::shared_ptr<Material> loaded = material.lock();
-	if (!loaded) return true;
+	if (!loaded)
+		return true;
 	Material saved;
 	Read(saved);
 	return saved.Save() == loaded->Save();
@@ -117,7 +124,8 @@ void ResourceMaterial::Reload()
 	NotifyEdited();
 	importedShader.clear();
 	const std::shared_ptr<Material> loaded = material.lock();
-	if (!loaded) return;
+	if (!loaded)
+		return;
 	try
 	{
 		Read(*loaded);
@@ -127,4 +135,24 @@ void ResourceMaterial::Reload()
 	{
 		LOG(LOG_TYPE::ERRO, "Could not reload material '%s': %s", name.c_str(), e.what());
 	}
+}
+
+std::shared_ptr<Material> ResourceMaterial::Loaded() const
+{
+	return material.lock();
+}
+
+const std::string& ResourceMaterial::Problem() const
+{
+	return problem;
+}
+
+uint64_t ResourceMaterial::Revision() const
+{
+	return revision;
+}
+
+void ResourceMaterial::NotifyEdited()
+{
+	++revision;
 }

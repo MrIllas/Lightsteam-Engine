@@ -43,7 +43,7 @@ public:
 
 	Result Draw(ImVec2 size, const View& view);
 	// Scrolls to the track on the next frame.
-	void Reveal(const std::string& track) { reveal = track; }
+	void Reveal(const std::string& track);
 	void Reset();
 
 	float time = 0;
@@ -69,8 +69,8 @@ private:
 	void SelectBox(const std::vector<const ClipTrack*>& rows, ImVec2 origin);
 	void Zoom(const View& view);
 	const ClipKey* KeyAt(const ClipTrack& track, float x) const;
-	float X(float seconds) const { return left + (seconds - scroll) * pixels; }
-	float Time(float x) const { return scroll + (x - left) / pixels; }
+	float X(float seconds) const;
+	float Time(float x) const;
 	float Snap(float seconds, const View& view) const;
 
 	ImGuiTextFilter filter;

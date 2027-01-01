@@ -5,6 +5,7 @@
 
 namespace MathGeoLibUtilities
 {
+	bool EqualExact(const float3& a, const float3& b);
 	Quat FromEulerDegrees(const float3& degrees);
 	float3 ToEulerDegrees(const Quat& orientation);
 	// Reflect across the YZ plane. This converts between right-handed model files and the left-handed engine.

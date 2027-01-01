@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Graphics.h"
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 #include "MathGeoLib/include/Math/float3.h"
 #include "MathGeoLib/include/Math/float4x4.h"
 #include "TextureLease.h"
@@ -25,10 +25,10 @@ public:
 	bool Sample(float3 world, float3& result) const;
 	Graphics::LightmapBinding Bind(Graphics::ObjectData& object) const;
 	void CheckInputs(const std::string& id);
-	bool Stale() const { return stale; }
-	const std::string& BakeId() const { return bakeId; }
-	size_t Count() const { return samples.size(); }
-	uint64_t Revision() const { return revision; }
+	bool Stale() const;
+	const std::string& BakeId() const;
+	size_t Count() const;
+	uint64_t Revision() const;
 
 private:
 	uint64_t revision = 0;
@@ -50,17 +50,16 @@ public:
 	void Stamp(const MeshRenderer& mesh, const float4x4& world);
 	Graphics::LightmapBinding Prepare(const MeshRenderer& mesh, const float4x4& world);
 	void Apply(Graphics::ObjectData& object) const;
-	bool SplitVertices() const { return corners; }
+	bool SplitVertices() const;
 	void CheckInputs(const std::string& id);
-	bool Stale() const { return stale; }
-	const std::string& BakeId() const { return bakeId; }
+	bool Stale() const;
+	const std::string& BakeId() const;
 	static std::string Signature(const MeshRenderer& mesh);
-	static Graphics::LightmapBinding Bind(const LightProbeGrid* probes, const RenderItem& item,
-		Graphics::ObjectData& object, Graphics::Handle* geometry = nullptr);
-	const std::string& Problem() const { return problem; }
-	uint64_t Revision() const { return revision; }
-	static void ValidateCharts(const Meshe& mesh, int uv, std::span<const float> coordinates,
-		float width, float height);
+	static Graphics::LightmapBinding Bind(
+		const LightProbeGrid* probes, const RenderItem& item, Graphics::ObjectData& object, Graphics::Handle* geometry = nullptr);
+	const std::string& Problem() const;
+	uint64_t Revision() const;
+	static void ValidateCharts(const Meshe& mesh, int uv, std::span<const float> coordinates, float width, float height);
 
 private:
 	uint64_t revision = 0;

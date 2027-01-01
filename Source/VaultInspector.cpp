@@ -25,7 +25,8 @@ namespace
 
 	void Property(const char* label, const std::string& value)
 	{
-		if (value.empty()) return;
+		if (value.empty())
+			return;
 		PropertyRow(label);
 		ImGui::TextWrapped("%s", value.c_str());
 	}
@@ -43,7 +44,8 @@ namespace
 		{
 			const std::string name = path.substr(start, slash - start);
 			const float width = separator + ImGui::CalcTextSize(name.c_str()).x + 2 * gap;
-			if (ImGui::GetItemRectMax().x + width <= end) ImGui::SameLine(0, gap);
+			if (ImGui::GetItemRectMax().x + width <= end)
+				ImGui::SameLine(0, gap);
 			ImGui::TextDisabled(">");
 			ImGui::SameLine(0, gap);
 			ImGui::TextWrapped("%s", name.c_str());
@@ -58,7 +60,8 @@ namespace
 		const double seconds = info.value("seconds", 0.);
 		const int rate = info.value("rate", 0);
 		const int channels = info.value("channels", 0);
-		if (seconds <= 0 || !rate || !channels) return;
+		if (seconds <= 0 || !rate || !channels)
+			return;
 		Property("Duration", std::format("{:.2f} s", seconds));
 		Property("Sample rate", std::format("{} Hz", TokenCount(rate)));
 		Property("Channels", std::to_string(channels));
@@ -70,13 +73,15 @@ namespace
 		Property("Family", font.family);
 		Property("Style", font.style);
 		Property("Author", font.author);
-		if (font.copyright.empty() && font.license.empty() && font.url.empty()) return;
+		if (font.copyright.empty() && font.license.empty() && font.url.empty())
+			return;
 		PropertyRow("Rights");
 		if (ImGui::TreeNodeEx("Font license", ImGuiTreeNodeFlags_NoTreePushOnOpen))
 		{
 			for (const std::string* field : {&font.copyright, &font.license, &font.url})
 			{
-				if (!field->empty()) ImGui::TextWrapped("%s", field->c_str());
+				if (!field->empty())
+					ImGui::TextWrapped("%s", field->c_str());
 			}
 		}
 	}
@@ -102,7 +107,8 @@ namespace
 			ImGui::SameLine(0, gap);
 			used += gap;
 		}
-		else used = 0;
+		else
+			used = 0;
 		used += size;
 		ImGui::PushID(tag.c_str());
 		const ImVec2 start = ImGui::GetCursorScreenPos();
@@ -110,7 +116,8 @@ namespace
 		const float label = editable ? std::max(1.f, size - height) : size;
 		const bool clicked = ImGui::InvisibleButton("##searchTag", {label, height}, ImGuiButtonFlags_EnableNav);
 		const bool search = ImGui::IsItemHovered();
-		if (search) ImGui::SetItemTooltip("Search for %s (%s)", tag.c_str(), assigned ? "assigned" : "automatic");
+		if (search)
+			ImGui::SetItemTooltip("Search for %s (%s)", tag.c_str(), assigned ? "assigned" : "automatic");
 		bool removed = false;
 		bool remove = false;
 		if (editable)
@@ -118,9 +125,11 @@ namespace
 			ImGui::SameLine(0, 0);
 			removed = ImGui::InvisibleButton("##removeTag", {height, height}, ImGuiButtonFlags_EnableNav);
 			remove = ImGui::IsItemHovered();
-			if (remove) ImGui::SetItemTooltip("Remove %s", tag.c_str());
+			if (remove)
+				ImGui::SetItemTooltip("Remove %s", tag.c_str());
 		}
-		if (search || remove) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+		if (search || remove)
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
 		const ImGuiCol fill = search || remove ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
 		draw->AddRectFilled(start, end, ImGui::GetColorU32(fill), style.FrameRounding);
@@ -138,8 +147,10 @@ namespace
 			draw->AddLine(center - ImVec2(-r, r), center + ImVec2(-r, r), tint, 1.4f);
 		}
 		ImGui::PopID();
-		if (clicked) return TagAction::Search;
-		if (removed) return TagAction::Remove;
+		if (clicked)
+			return TagAction::Search;
+		if (removed)
+			return TagAction::Remove;
 		return TagAction::None;
 	}
 }
@@ -156,7 +167,8 @@ void WindowVault::Properties(const Asset& item)
 		ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed, label);
 		ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 		Folder(SourcePath(item.path));
-		if (clipEntries.files.contains(item.path)) Property("Source", Utf8(Native(SourcePath(item.path)).filename()));
+		if (clipEntries.files.contains(item.path))
+			Property("Source", Utf8(Native(SourcePath(item.path)).filename()));
 		Property("File size", SizeLabel(item.bytes));
 		if (mesh)
 		{
@@ -165,20 +177,31 @@ void WindowVault::Properties(const Asset& item)
 				Property("Duration", std::format("{:.2f} s", take->length));
 				Property("Tracks", TokenCount(take->tracks.size()));
 			}
-			if (!mesh->target->model.parts.empty()) Property("Triangles", TokenCount(mesh->Triangles()));
-			if (item.skinned || mesh->Current()) Property("Bones", TokenCount(mesh->source->model.rig.bones.size()));
+			if (!mesh->target->model.parts.empty())
+				Property("Triangles", TokenCount(mesh->Triangles()));
+			if (item.skinned || mesh->Current())
+				Property("Bones", TokenCount(mesh->source->model.rig.bones.size()));
 		}
-		else if (ModelFile(item.name) && !item.details.empty()) Property("Geometry", item.details);
-		else if (!item.details.empty()) Property("Dimensions", item.details + " px");
-		else if (previewSize.x > 0) Property("Preview size", std::format("{} x {} px", int(previewSize.x), int(previewSize.y)));
-		if (pages > 1) Property("Pages", std::to_string(pages));
-		if (audioPreview) ClipProperties(*audioPreview);
-		if (font) FontProperties(*font);
+		else if (ModelFile(item.name) && !item.details.empty())
+			Property("Geometry", item.details);
+		else if (!item.details.empty())
+			Property("Dimensions", item.details + " px");
+		else if (previewSize.x > 0)
+			Property("Preview size", std::format("{} x {} px", int(previewSize.x), int(previewSize.y)));
+		if (pages > 1)
+			Property("Pages", std::to_string(pages));
+		if (audioPreview)
+			ClipProperties(*audioPreview);
+		if (font)
+			FontProperties(*font);
 		if (library && !discoveries.files.contains(SourcePath(item.path)))
 		{
-			if (changed) Property("Project", "Vault source has changed.");
-			else if (!path.empty()) Property("Project", "Imported");
-			else if (CanImport(item)) Property("Project", "Not imported");
+			if (changed)
+				Property("Project", "Vault source has changed.");
+			else if (!path.empty())
+				Property("Project", "Imported");
+			else if (CanImport(item))
+				Property("Project", "Not imported");
 		}
 		ImGui::EndTable();
 	}
@@ -188,11 +211,18 @@ void WindowVault::Properties(const Asset& item)
 	{
 		if (ImGui::Button("Show in Library"))
 		{
-			try { library->reveal(path); }
-			catch (const std::exception& e) { message = e.what(); }
+			try
+			{
+				library->reveal(path);
+			}
+			catch (const std::exception& e)
+			{
+				message = e.what();
+			}
 		}
 		const float licenseWidth = ImGui::CalcTextSize("Open License").x + 2 * ImGui::GetFrameHeight();
-		if (!item.licenses.empty() && ImGui::GetItemRectSize().x + licenseWidth <= width) ImGui::SameLine();
+		if (!item.licenses.empty() && ImGui::GetItemRectSize().x + licenseWidth <= width)
+			ImGui::SameLine();
 	}
 	LicenseButton(item.licenses);
 	if (library && !path.empty())
@@ -200,7 +230,8 @@ void WindowVault::Properties(const Asset& item)
 		if (item.metadata.contains("textureSettings") || item.metadata.contains("audioSettings") ||
 			(item.metadata.contains("dependencies") && !item.metadata.at("dependencies").empty()))
 		{
-			if (ImGui::Button("Restore import settings...")) StartSettingsImport(item.path);
+			if (ImGui::Button("Restore import settings..."))
+				StartSettingsImport(item.path);
 		}
 		if (changed)
 		{
@@ -220,13 +251,18 @@ void WindowVault::TagsPanel(const Asset& item)
 		{
 			EditTags(add, remove);
 		}
-		catch (const std::exception& e) { message = e.what(); }
+		catch (const std::exception& e)
+		{
+			message = e.what();
+		}
 	};
 	const size_t count = item.automatic.size() + item.tags.size();
 	const std::string title = std::format("Tags  {}###VaultTags", count);
-	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
+	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
 	const bool editable = SelectionReady();
-	if (editable && selected.size() > 1) ImGui::TextWrapped("Apply changes to %zu selected assets", selected.size());
+	if (editable && selected.size() > 1)
+		ImGui::TextWrapped("Apply changes to %zu selected assets", selected.size());
 	const float width = ImGui::GetContentRegionAvail().x;
 	float used = 0;
 	for (const Paths* tags : {&item.automatic, &item.tags})
@@ -239,7 +275,8 @@ void WindowVault::TagsPanel(const Asset& item)
 				filter.search = tag;
 				dirty = true;
 			}
-			else if (action == TagAction::Remove) change({}, {tag});
+			else if (action == TagAction::Remove)
+				change({}, {tag});
 		}
 	}
 	if (!editable)
@@ -263,9 +300,12 @@ void WindowVault::TagsPanel(const Asset& item)
 		for (const std::pair<const std::string, size_t>& suggestion : catalog.Data().vocabulary)
 		{
 			const std::string& tag = suggestion.first;
-			if (!tag.starts_with(LowerCase(tagText))) continue;
-			if (ImGui::SmallButton(tag.c_str())) tagText = tag;
-			if (++count == 6) break;
+			if (!tag.starts_with(LowerCase(tagText)))
+				continue;
+			if (ImGui::SmallButton(tag.c_str()))
+				tagText = tag;
+			if (++count == 6)
+				break;
 		}
 		if (ImGui::SmallButton("Remove tags from selection"))
 		{

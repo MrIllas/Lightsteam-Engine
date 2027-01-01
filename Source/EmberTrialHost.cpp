@@ -28,15 +28,17 @@ namespace Ember
 		std::map<std::string, std::string> ReadFiles()
 		{
 			std::map<std::string, std::string> files;
-			for (const auto& entry : fs::recursive_directory_iterator("Assets"))
+			for (const std::filesystem::directory_entry& entry : fs::recursive_directory_iterator("Assets"))
 			{
-				const auto name = Utf8(entry.path().generic_wstring());
-				if (!entry.is_regular_file() || Skipped(name)) continue;
+				const std::string name = Utf8(entry.path().generic_wstring());
+				if (!entry.is_regular_file() || Skipped(name))
+					continue;
 				const bool readable = (SourceCode(name) || TextFile(name)) && entry.file_size() <= fileLimit;
 				files[name] = readable ? GameFiles::Read(entry.path())
 									   : std::format("({} bytes, {})", entry.file_size(), entry.last_write_time().time_since_epoch().count());
 			}
-			if (fs::exists("BuildSettings.json")) files["BuildSettings.json"] = GameFiles::Read("BuildSettings.json");
+			if (fs::exists("BuildSettings.json"))
+				files["BuildSettings.json"] = GameFiles::Read("BuildSettings.json");
 			return files;
 		}
 
@@ -46,17 +48,24 @@ namespace Ember
 			auto add = [&](const std::string& change, const std::string& name, const std::string& content)
 			{
 				text += change + " " + name + "\n";
-				if (text.size() < changeLimit && !SensitiveText(content)) text += content.substr(0, changeLimit - text.size()) + "\n";
+				if (text.size() < changeLimit && !SensitiveText(content))
+					text += content.substr(0, changeLimit - text.size()) + "\n";
 			};
-			for (const auto& [name, content] : after)
+			for (const std::pair<const std::string, std::string>& nameEntry : after)
 			{
-				const auto old = before.find(name);
-				if (old == before.end()) add("Created", name, content);
-				else if (old->second != content) add("Changed", name, content);
+				const std::string& name = nameEntry.first;
+				const std::string& content = nameEntry.second;
+				const std::map<std::string, std::string>::const_iterator old = before.find(name);
+				if (old == before.end())
+					add("Created", name, content);
+				else if (old->second != content)
+					add("Changed", name, content);
 			}
-			for (const auto& [name, content] : before)
+			for (const std::pair<const std::string, std::string>& nameEntry : before)
 			{
-				if (!after.contains(name)) text += "Removed " + name + "\n";
+				const std::string& name = nameEntry.first;
+				if (!after.contains(name))
+					text += "Removed " + name + "\n";
 			}
 			return text;
 		}
@@ -67,7 +76,7 @@ namespace Ember
 			plan.autoTesting = true;
 			const Json step = {{"action", action}, {"args", std::move(args)}};
 			AppendPlan(plan, {{"practice", "engine_plan", {{"steps", Json::array({step})}, {"windows", Json::array()}, {"follow_up", false}}}});
-			auto result = std::move(plan.steps.front());
+			Ember::Step result = std::move(plan.steps.front());
 			result.actor = actor;
 			result.state = Step::Approved;
 			return result;
@@ -86,16 +95,21 @@ namespace Ember
 
 	bool TrialHost::Update(Application& app)
 	{
-		if (stage == Stage::Finished) return false;
+		if (stage == Stage::Finished)
+			return false;
 		try
 		{
 			if (stage == Stage::Loading)
 			{
-				if (++frames >= loadingFrames) Begin(app);
+				if (++frames >= loadingFrames)
+					Begin(app);
 			}
-			else if (stage == Stage::Setup) SetUp();
-			else if (stage == Stage::Working) Work();
-			else if (stage == Stage::Checking) CheckNext(app);
+			else if (stage == Stage::Setup)
+				SetUp();
+			else if (stage == Stage::Working)
+				Work();
+			else if (stage == Stage::Checking)
+				CheckNext(app);
 		}
 		catch (const std::exception& e)
 		{
@@ -107,7 +121,7 @@ namespace Ember
 
 	void TrialHost::Begin(Application& app)
 	{
-		auto* time = Time::Instance();
+		Time* time = Time::Instance();
 		time->capEnabled = true;
 		time->frameCap = 40; // Enough for one plan step per frame without competing with the visible editor.
 		window = app.editor->ember;
@@ -115,23 +129,34 @@ namespace Ember
 		started = std::chrono::steady_clock::now();
 		if (fs::exists(Projects::lastSceneFile))
 		{
-			const auto expected = GameFiles::Read(Projects::lastSceneFile);
-			if (app.scene->CurrentPath() != expected) throw std::runtime_error("The starting scene could not be opened. " + app.scene->LastError());
+			const std::string expected = GameFiles::Read(Projects::lastSceneFile);
+			if (app.scene->CurrentPath() != expected)
+				throw std::runtime_error("The starting scene could not be opened. " + app.scene->LastError());
 		}
-		auto& ai = *app.editor->ai;
+		ModuleAI& ai = *app.editor->ai;
 		ai.workerCapacity.JoinPractice(request.workerSession);
-		if (!ai.Active()) throw std::runtime_error("The practice profile could not be loaded.");
-		if (!chat->vault.Enabled()) throw std::runtime_error("The practice conversation could not be loaded.");
-		if (request.trustInstructions) ai.skills.TrustProject(ai.skills.agents);
+		if (!ai.Active())
+			throw std::runtime_error("The practice profile could not be loaded.");
+		if (!chat->vault.Enabled())
+			throw std::runtime_error("The practice conversation could not be loaded.");
+		if (request.trustInstructions)
+			ai.skills.TrustProject(ai.skills.agents);
 		// The original project was not trusted either, so the request runs as it would there.
-		else if (!ai.skills.agents.empty()) throw std::runtime_error("AGENTS.md is not trusted. Review it before practising.");
-		if (auto error = ai.SetHarness(*ai.Active(), &request.harness); !error.empty()) throw std::runtime_error(error);
-		if (auto error = ai.SetAutoTesting(request.task.autoTesting); !error.empty()) throw std::runtime_error(error);
+		else if (!ai.skills.agents.empty())
+			throw std::runtime_error("AGENTS.md is not trusted. Review it before practising.");
+		if (std::string error = ai.SetHarness(*ai.Active(), &request.harness); !error.empty())
+			throw std::runtime_error(error);
+		if (std::string error = ai.SetAutoTesting(request.task.autoTesting); !error.empty())
+			throw std::runtime_error(error);
 
-		const auto files = ReadFiles();
-		const bool scripts = std::ranges::any_of(files, [](const auto& file) { return file.first.ends_with(".cs"); });
-		if (scripts) setup.push_back(MakeStep("publish_scripts", Json::object()));
-		for (const auto& step : request.task.setup)
+		const std::map<std::string, std::string> files = ReadFiles();
+		const bool scripts = std::ranges::any_of(files, [](const std::pair<const std::string, std::string>& file)
+		{
+			return file.first.ends_with(".cs");
+		});
+		if (scripts)
+			setup.push_back(MakeStep("publish_scripts", Json::object()));
+		for (const nlohmann::json& step : request.task.setup)
 		{
 			setup.push_back(MakeStep(step.at("action"), step.at("args")));
 		}
@@ -140,7 +165,7 @@ namespace Ember
 
 	bool TrialHost::RunStep(Step& step, Json& output)
 	{
-		auto& editor = chat->editor;
+		Ember::Executor& editor = chat->editor;
 		if (!RunsInBackground(step.action))
 		{
 			output = editor.execute(step);
@@ -157,48 +182,62 @@ namespace Ember
 			return;
 		}
 		Json ignored;
-		auto& step = setup.front();
+		Ember::Step& step = setup.front();
 		try
 		{
-			if (!RunStep(step, ignored)) return;
+			if (!RunStep(step, ignored))
+				return;
 		}
 		catch (const std::exception&)
 		{
 			// The user's scripts may not compile yet. Fixing them can be the request.
-			if (step.action != "publish_scripts") throw;
+			if (step.action != "publish_scripts")
+				throw;
 		}
 		setup.pop_front();
 	}
 
 	void TrialHost::Send()
 	{
-		auto& editor = chat->editor;
+		Ember::Executor& editor = chat->editor;
 		evidence.before = Json::parse(editor.authoredScene());
 		filesBefore = ReadFiles();
-		const auto selected = request.task.selectedObject;
+		const std::string selected = request.task.selectedObject;
 		if (!selected.empty())
 		{
-			const bool found = std::ranges::any_of(evidence.before, [&](const Json& object) { return object.at("UUID") == selected; });
-			if (!found) throw std::runtime_error("The node selected in the original message no longer exists.");
+			const bool found = std::ranges::any_of(evidence.before, [&](const Json& object)
+			{
+				return object.at("UUID") == selected;
+			});
+			if (!found)
+				throw std::runtime_error("The node selected in the original message no longer exists.");
 		}
-		editor.selection = [selected] { return selected; };
-		auto& conversation = chat->Current();
+		editor.selection = [selected]
+		{
+			return selected;
+		};
+		Ember::Conversation& conversation = chat->Current();
 		firstTurn = conversation.turns.size();
 		conversation.draft = request.task.request;
-		if (!chat->Send()) throw std::runtime_error("The request could not be sent.");
-		const auto& turn = conversation.turns.back();
-		if (turn.plan.blocked) throw std::runtime_error("This request needs window permissions that are off.");
-		if (turn.image || turn.localCapture) throw std::runtime_error("This request does not use the tuned model.");
+		if (!chat->Send())
+			throw std::runtime_error("The request could not be sent.");
+		const Ember::Turn& turn = conversation.turns.back();
+		if (turn.plan.blocked)
+			throw std::runtime_error("This request needs window permissions that are off.");
+		if (turn.image || turn.localCapture)
+			throw std::runtime_error("This request does not use the tuned model.");
 		stage = Stage::Working;
 	}
 
 	uint64_t TrialHost::UsedTokens() const
 	{
 		uint64_t total = 0;
-		for (const auto& [day, models] : window->ai.GetUsage().Days())
+		for (const std::pair<const Ember::Day, Ember::ModelUsage>& dayEntry : window->ai.GetUsage().Days())
 		{
-			for (const auto& [model, usage] : models)
+			const Ember::ModelUsage& models = dayEntry.second;
+			for (const std::pair<const Ember::UsageKey, Ember::Usage>& modelEntry : models)
 			{
+				const Ember::Usage& usage = modelEntry.second;
 				total += usage.total;
 			}
 		}
@@ -208,8 +247,10 @@ namespace Ember
 	std::string TrialHost::CheckLimits()
 	{
 		cancelled = true;
-		if (fs::exists(folder / TrialFiles::stop)) return "Stopped.";
-		if (request.tokenLimit && UsedTokens() >= request.tokenLimit) return "Token limit reached.";
+		if (fs::exists(folder / TrialFiles::stop))
+			return "Stopped.";
+		if (request.tokenLimit && UsedTokens() >= request.tokenLimit)
+			return "Token limit reached.";
 		cancelled = false;
 		if (std::chrono::steady_clock::now() - started > std::chrono::minutes(request.minutes))
 		{
@@ -220,28 +261,34 @@ namespace Ember
 
 	void TrialHost::Work()
 	{
-		auto& conversation = chat->Current();
-		if (interruption.empty()) interruption = CheckLimits();
-		if (!interruption.empty()) chat->Stop();
+		Ember::Conversation& conversation = chat->Current();
+		if (interruption.empty())
+			interruption = CheckLimits();
+		if (!interruption.empty())
+			chat->Stop();
 		else
 		{
 			// Nobody can answer here. Everything allowed was approved in advance.
-			auto* team = chat->ActiveTeam();
+			Ember::Team* team = chat->ActiveTeam();
 			if (team && !team->closed)
 			{
-				for (const auto& worker : team->workers)
+				for (const std::unique_ptr<Ember::Worker>& worker : team->workers)
 				{
-					if (!worker->Active()) continue;
+					if (!worker->Active())
+						continue;
 					if (worker->chat.task && worker->chat.task->state == Checklist::Waiting)
 					{
 						chat->ControlWorker(worker->name, "cancel");
 					}
-					else if (worker->chat.Waiting()) chat->WorkerApproval(worker->name, false);
+					else if (worker->chat.Waiting())
+						chat->WorkerApproval(worker->name, false);
 				}
 			}
-			auto& plan = conversation.turns.back().plan;
-			if (!conversation.job && plan.Pending() && plan.steps[plan.next].state == Step::Waiting) chat->Approve(false);
-			if (conversation.Busy() || chat->dispatchRequested || chat->resumeRequested) return;
+			Ember::Plan& plan = conversation.turns.back().plan;
+			if (!conversation.job && plan.Pending() && plan.steps[plan.next].state == Step::Waiting)
+				chat->Approve(false);
+			if (conversation.Busy() || chat->dispatchRequested || chat->resumeRequested)
+				return;
 			if (team && !team->closed && team->Pending() && conversation.task && conversation.task->state == Checklist::Running)
 			{
 				return;
@@ -253,7 +300,7 @@ namespace Ember
 			Finish(TrialResult::Stopped, interruption);
 			return;
 		}
-		if (const auto& reason = conversation.turns.back().providerError; !reason.empty())
+		if (const std::string& reason = conversation.turns.back().providerError; !reason.empty())
 		{
 			// This editor's Console disappears with it, so the result carries the reason.
 			Finish(TrialResult::ProviderFailed, reason);
@@ -264,15 +311,16 @@ namespace Ember
 
 	void TrialHost::CollectConversation()
 	{
-		const auto& conversation = chat->Current();
+		const Ember::Conversation& conversation = chat->Current();
 		std::vector<Step> steps;
 		bool shared = false;
 		auto collect = [&](const Turn& turn, const std::string& worker)
 		{
-			auto time = turn.started;
-			for (const auto& step : turn.plan.steps)
+			std::chrono::steady_clock::time_point time = turn.started;
+			for (const Ember::Step& step : turn.plan.steps)
 			{
-				if (step.activeSince > time) time = step.activeSince;
+				if (step.activeSince > time)
+					time = step.activeSince;
 				steps.push_back(step);
 				steps.back().activeSince = time;
 				steps.back().workerName = worker;
@@ -280,31 +328,36 @@ namespace Ember
 		};
 		for (size_t i = firstTurn; i < conversation.turns.size(); ++i)
 		{
-			const auto& turn = conversation.turns[i];
+			const Ember::Turn& turn = conversation.turns[i];
 			result.requests += turn.requests;
 			collect(turn, {});
 			if (turn.team)
 			{
 				shared = true;
-				for (const auto& worker : turn.team->workers)
+				for (const std::unique_ptr<Ember::Worker>& worker : turn.team->workers)
 				{
-					for (const auto& child : worker->chat.turns) collect(child, worker->name);
+					for (const Ember::Turn& child : worker->chat.turns)
+						collect(child, worker->name);
 				}
 			}
-			for (const auto* text : {&turn.progress, &turn.messages.assistant})
+			for (const std::string* text : {&turn.progress, &turn.messages.assistant})
 			{
-				if (text->empty()) continue;
-				if (!result.answer.empty()) result.answer += "\n\n";
+				if (text->empty())
+					continue;
+				if (!result.answer.empty())
+					result.answer += "\n\n";
 				result.answer += *text;
 			}
 		}
 		// A later successful check can resolve an earlier failure by a different worker.
-		if (shared) std::ranges::stable_sort(steps, {}, &Step::activeSince);
-		for (const auto& step : steps)
+		if (shared)
+			std::ranges::stable_sort(steps, {}, &Step::activeSince);
+		for (const Ember::Step& step : steps)
 		{
-			Json entry = {{"action", step.action}, {"args", step.args}, {"result", step.result},
-				{"failed", step.state == Step::Failed}, {"skipped", step.state == Step::Skipped}};
-			if (!step.workerName.empty()) entry["worker"] = step.workerName;
+			Json entry = {{"action", step.action}, {"args", step.args}, {"result", step.result}, {"failed", step.state == Step::Failed},
+				{"skipped", step.state == Step::Skipped}};
+			if (!step.workerName.empty())
+				entry["worker"] = step.workerName;
 			result.steps.push_back(std::move(entry));
 		}
 		result.failures = TrialChecks::RemainingFailures(steps);
@@ -313,7 +366,8 @@ namespace Ember
 		{
 			result.error = "Unfinished checklist. " + conversation.task->reason;
 		}
-		if (!result.error.empty()) result.failures.insert(result.failures.begin(), result.error);
+		if (!result.error.empty())
+			result.failures.insert(result.failures.begin(), result.error);
 		result.elapsedMs = int(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
 	}
 
@@ -321,30 +375,37 @@ namespace Ember
 	{
 		evidence.after = Json::parse(chat->editor.authoredScene());
 		evidence.answer = result.answer;
-		evidence.read = [](const std::string& path) { return GameFiles::Read(Native(path)); };
+		evidence.read = [](const std::string& path)
+		{
+			return GameFiles::Read(Native(path));
+		};
 		result.sceneChanges = TrialChecks::DescribeChanges(evidence.before, evidence.after, sceneLimit);
 		result.fileChanges = DescribeFiles(filesBefore, ReadFiles());
-		for (const auto& check : request.task.checks)
+		for (const nlohmann::json& check : request.task.checks)
 		{
-			if (TrialChecks::NeedsEditor(check)) checks.push_back(check);
-			else result.checks.push_back(TrialChecks::Evaluate(check, evidence));
+			if (TrialChecks::NeedsEditor(check))
+				checks.push_back(check);
+			else
+				result.checks.push_back(TrialChecks::Evaluate(check, evidence));
 		}
 		stage = Stage::Checking;
 	}
 
 	Step TrialHost::CheckStep(const Json& check) const
 	{
-		if (check.at("type") == "compiles") return MakeStep("compile", Json::object());
-		auto args = check;
+		if (check.at("type") == "compiles")
+			return MakeStep("compile", Json::object());
+		nlohmann::json args = check;
 		args.erase("type");
 		args.erase("name");
-		for (auto& measurement : args.at("checks"))
+		for (nlohmann::json& measurement : args.at("checks"))
 		{
 			// Practice tasks name their nodes. Play needs the ID.
 			NormalizeNodeArgument(measurement);
-			const auto name = measurement.at("node").get<std::string>();
-			const auto found = TrialChecks::Find(evidence.after, name);
-			if (found.size() != 1) throw std::runtime_error(std::format("{} nodes are named {}.", found.size(), name));
+			const std::string name = measurement.at("node").get<std::string>();
+			const std::vector<nlohmann::json> found = TrialChecks::Find(evidence.after, name);
+			if (found.size() != 1)
+				throw std::runtime_error(std::format("{} nodes are named {}.", found.size(), name));
 			measurement["node"] = found.front().at("UUID");
 		}
 		return MakeStep("play", std::move(args));
@@ -358,19 +419,22 @@ namespace Ember
 			outcome.passed = true;
 			return outcome;
 		}
-		const auto& report = measured.at("verification");
+		const nlohmann::json& report = measured.at("verification");
 		outcome.passed = report.at("status") == "passed" && report.at("scriptErrors") == 0;
-		for (const auto& item : report.at("checks"))
+		for (const nlohmann::json& item : report.at("checks"))
 		{
-			if (item.at("status") != "passed") outcome.detail += std::format("{} was {}. ", item.at("property").get<std::string>(), item.at("actual").dump());
+			if (item.at("status") != "passed")
+				outcome.detail += std::format("{} was {}. ", item.at("property").get<std::string>(), item.at("actual").dump());
 		}
 		return outcome;
 	}
 
 	void TrialHost::SaveScene(std::string path)
 	{
-		if (evidence.before == evidence.after && filesBefore == ReadFiles()) return;
-		if (!SceneFormat::IsAssetPath(path)) path = TrialFiles::defaultScene;
+		if (evidence.before == evidence.after && filesBefore == ReadFiles())
+			return;
+		if (!SceneFormat::IsAssetPath(path))
+			path = TrialFiles::defaultScene;
 		GameFiles::Write(Native(path), Json{{"GameObjects", evidence.after}}.dump(4));
 		result.scenePath = path;
 	}
@@ -383,13 +447,15 @@ namespace Ember
 			Finish(TrialResult::Finished, result.error);
 			return;
 		}
-		const auto& check = checks.front();
+		const nlohmann::json& check = checks.front();
 		TrialChecks::Outcome outcome{TrialChecks::Name(check)};
 		try
 		{
-			if (!checking) checking = CheckStep(check);
+			if (!checking)
+				checking = CheckStep(check);
 			Json measured;
-			if (!RunStep(*checking, measured)) return;
+			if (!RunStep(*checking, measured))
+				return;
 			outcome = CheckPlay(check, measured);
 		}
 		catch (const std::exception& e)
@@ -408,17 +474,34 @@ namespace Ember
 		result.error = error;
 		if (window)
 		{
-			if (chat->Current().Busy()) chat->Stop();
+			if (chat->Current().Busy())
+				chat->Stop();
 			window->ai.Update(); // Counts a request that ended in this frame.
 			result.usage.clear();
-			for (const auto& [day, models] : window->ai.GetUsage().Days())
+			for (const std::pair<const Ember::Day, Ember::ModelUsage>& dayEntry : window->ai.GetUsage().Days())
 			{
-				for (const auto& [model, usage] : models)
+				const Ember::ModelUsage& models = dayEntry.second;
+				for (const std::pair<const Ember::UsageKey, Ember::Usage>& modelEntry : models)
 				{
+					const Ember::UsageKey& model = modelEntry.first;
+					const Ember::Usage& usage = modelEntry.second;
 					result.usage[model].Add(usage);
 				}
 			}
 		}
 		GameFiles::Write(folder / TrialFiles::result, SaveTrialResult(result).dump(-1, ' ', false, Json::error_handler_t::replace));
+	}
+}
+
+namespace Ember
+{
+	fs::path TrialHost::Preferences() const
+	{
+		return folder / TrialFiles::preferences;
+	}
+
+	fs::path TrialHost::Project() const
+	{
+		return folder / TrialFiles::project;
 	}
 }

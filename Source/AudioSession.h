@@ -71,7 +71,8 @@ namespace Audio
 		void EndVoice(Voice& voice, bool finished);
 		void Emit(const Voice& voice, const char* event);
 		Voice* Find(const std::string& id);
-		Voice* Play(const Json& data, const std::string& owner, bool shot = false, bool isMusic = false, const ResourceAudioClip* audition = nullptr);
+		Voice* Play(
+			const Json& data, const std::string& owner, bool shot = false, bool isMusic = false, const ResourceAudioClip* audition = nullptr);
 		void LoopMusic(Voice& voice, bool loop);
 		void PlayMusic(const Json& data, bool restart);
 		void Next(int step, float fade, bool manual);

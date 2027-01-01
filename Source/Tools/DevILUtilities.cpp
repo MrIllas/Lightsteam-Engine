@@ -39,7 +39,8 @@ namespace
 		if (!ilLoadL(IL_TYPE_UNKNOWN, encoded.data(), ILuint(encoded.size())))
 			throw std::runtime_error("Cannot decode material texture");
 		CheckSize(ilGetInteger(IL_IMAGE_WIDTH), ilGetInteger(IL_IMAGE_HEIGHT));
-		if (!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE)) throw std::runtime_error("Cannot convert material texture");
+		if (!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+			throw std::runtime_error("Cannot convert material texture");
 	}
 
 	std::string SavePNG(bool raw)
@@ -50,13 +51,14 @@ namespace
 		{
 			const int stride = ilGetInteger(IL_IMAGE_WIDTH) * 4;
 			const int height = ilGetInteger(IL_IMAGE_HEIGHT);
-			auto* data = ilGetData();
+			unsigned char* data = ilGetData();
 			for (int y = 0; y < height / 2; ++y)
 				std::swap_ranges(data + y * stride, data + (y + 1) * stride, data + (height - 1 - y) * stride);
 		}
-		const auto count = ilSaveL(IL_PNG, nullptr, 0);
+		const ILuint count = ilSaveL(IL_PNG, nullptr, 0);
 		std::string bytes(count, '\0');
-		if (!count || ilSaveL(IL_PNG, bytes.data(), count) != count) throw std::runtime_error("Cannot encode material PNG");
+		if (!count || ilSaveL(IL_PNG, bytes.data(), count) != count)
+			throw std::runtime_error("Cannot encode material PNG");
 		return bytes;
 	}
 
@@ -68,20 +70,24 @@ namespace
 
 		explicit Channel(const std::string& encoded)
 		{
-			if (encoded.empty()) return;
+			if (encoded.empty())
+				return;
 			Image image;
 			Load(encoded);
 			width = ilGetInteger(IL_IMAGE_WIDTH);
 			height = ilGetInteger(IL_IMAGE_HEIGHT);
-			auto* data = ilGetData();
+			unsigned char* data = ilGetData();
 			values.resize(size_t(width) * height);
-			for (size_t i = 0; i < values.size(); ++i) values[i] = data[4 * i];
+			for (size_t i = 0; i < values.size(); ++i)
+				values[i] = data[4 * i];
 		}
 
 		ILubyte Sample(int x, int y, int targetWidth, int targetHeight) const
 		{
-			if (values.empty()) return 255;
-			if (width == targetWidth && height == targetHeight) return values[y * width + x];
+			if (values.empty())
+				return 255;
+			if (width == targetWidth && height == targetHeight)
+				return values[y * width + x];
 			const float u = std::clamp((x + .5f) * width / targetWidth - .5f, 0.f, float(width - 1));
 			const float v = std::clamp((y + .5f) * height / targetHeight - .5f, 0.f, float(height - 1));
 			const int x0 = int(u), y0 = int(v);
@@ -98,7 +104,8 @@ std::string DevILUtilities::BaseColorPNG(const std::string& encoded)
 {
 	Image image;
 	Load(encoded);
-	if (encoded.starts_with("\x89PNG\r\n\x1a\n")) return encoded;
+	if (encoded.starts_with("\x89PNG\r\n\x1a\n"))
+		return encoded;
 	return SavePNG(false);
 }
 
@@ -107,7 +114,8 @@ std::string DevILUtilities::BgraPNG(unsigned width, unsigned height, const void*
 	CheckSize(width, height);
 	Image image;
 	if (!texels || !ilTexImage(width, height, 1, 4, IL_BGRA, IL_UNSIGNED_BYTE, const_cast<void*>(texels)) ||
-		!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE)) throw std::runtime_error("Invalid embedded texture");
+		!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+		throw std::runtime_error("Invalid embedded texture");
 	return SavePNG(true);
 }
 

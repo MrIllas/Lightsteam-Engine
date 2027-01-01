@@ -14,7 +14,7 @@ class WindowProjectSettings : public WindowSettings
 
 public:
 	explicit WindowProjectSettings(ModuleScene& scene);
-	const char* SettingsKey() const override { return "ProjectSettings"; }
+	const char* SettingsKey() const override;
 	void FileMenu();
 	void Shortcuts();
 	void Dialogs();
@@ -45,7 +45,7 @@ private:
 	void DrawWorldTime();
 	void Load(bool startup = false);
 	bool DrawStatus() override;
-	bool PageEnabled(const Category& page) const override { return loaded || (page.group && strcmp(page.group, "Ember") == 0); }
+	bool PageEnabled(const Category& page) const override;
 	void DrawText(std::string& value, const char* picker = nullptr);
 	void DrawScenes();
 	void DrawResources();

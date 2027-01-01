@@ -1,4 +1,5 @@
 #include "AudioTypes.h"
+#include "Tools/NlohmannUtilities.h"
 #include "InspectorPlay.h"
 #include "Authoring.h"
 #include "ProjectHistory.h"
@@ -23,7 +24,7 @@ namespace
 	void Index(GameObject* node, std::map<std::string, GameObject*>& objects)
 	{
 		objects[node->uuid] = node;
-		for (auto* child : node->children)
+		for (GameObject* child : node->children)
 			Index(child, objects);
 	}
 
@@ -34,14 +35,16 @@ namespace
 
 	void Append(std::string& text, const std::string& detail)
 	{
-		if (!text.empty()) text += ", ";
+		if (!text.empty())
+			text += ", ";
 		text += detail;
 	}
 
 	Json NodeValues(const GameObject& node)
 	{
 		Json values = {{"name", node.name}, {"active", node.active}, {"layer", node.layer}};
-		if (!node.parent) values["ambient"] = SettingValues::FromVector(node.ambient);
+		if (!node.parent)
+			values["ambient"] = SettingValues::FromVector(node.ambient);
 		return values;
 	}
 
@@ -49,9 +52,9 @@ namespace
 	std::vector<std::string> Entries(Component& component)
 	{
 		std::vector<std::string> result;
-		auto collect = [&](const auto& entries)
+		auto collect = [&]<class Entries>(const Entries& entries)
 		{
-			for (const auto& entry : entries)
+			for (const typename Entries::value_type& entry : entries)
 				result.push_back(entry.instanceId);
 		};
 		switch (component.type)
@@ -60,7 +63,8 @@ namespace
 				collect(static_cast<ComponentScript&>(component).entries);
 				break;
 			case AUDIO_SOURCE:
-				for (auto& item : static_cast<ComponentAudio&>(component).settings) result.push_back(item.at("instanceId"));
+				for (nlohmann::ordered_json& item : static_cast<ComponentAudio&>(component).settings)
+					result.push_back(item.at("instanceId"));
 				break;
 			case COLLIDERS:
 				collect(static_cast<ComponentColliders&>(component).entries);
@@ -76,18 +80,26 @@ namespace
 
 	std::string Label(GameObject& object, const std::string& key)
 	{
-		if (key == object.uuid) return "Node properties";
-		for (auto& [type, component] : object.components)
+		if (key == object.uuid)
+			return "Node properties";
+		for (std::pair<const CO_TYPE, Component*>& typeEntry : object.components)
 		{
+			const CO_TYPE& type = typeEntry.first;
+			Component*& component = typeEntry.second;
 			std::string label = ComponentTypeToString(type);
-			const auto entries = Entries(*component);
-			if (key == component->uuid) return entries.empty() ? label : label + " enabled";
-			auto found = std::ranges::find(entries, key);
-			if (found == entries.end()) continue;
-			const auto index = found - entries.begin();
-			if (type == SCRIPT) label = static_cast<ComponentScript*>(component)->entries.at(index).className;
-			if (type == COLLIDERS) label = static_cast<ComponentColliders*>(component)->entries.at(index).shape;
-			if (type == JOINTS) label = static_cast<ComponentJoints*>(component)->entries.at(index).shape;
+			const std::vector<std::string> entries = Entries(*component);
+			if (key == component->uuid)
+				return entries.empty() ? label : label + " enabled";
+			std::vector<std::string>::const_iterator found = std::ranges::find(entries, key);
+			if (found == entries.end())
+				continue;
+			const std::ptrdiff_t index = found - entries.begin();
+			if (type == SCRIPT)
+				label = static_cast<ComponentScript*>(component)->entries.at(index).className;
+			if (type == COLLIDERS)
+				label = static_cast<ComponentColliders*>(component)->entries.at(index).shape;
+			if (type == JOINTS)
+				label = static_cast<ComponentJoints*>(component)->entries.at(index).shape;
 			return label + " #" + std::to_string(index + 1);
 		}
 		return "Component";
@@ -122,28 +134,40 @@ void InspectorPlay::Remove(const std::string& key)
 
 void InspectorPlay::RemoveObject(const std::string& object)
 {
-	std::erase_if(keep, [&](const auto& pair) { return pair.second.object == object; });
+	std::erase_if(keep, [&](const std::pair<const std::string, Authoring::KeepItem>& pair)
+	{
+		return pair.second.object == object;
+	});
 }
 
 std::vector<std::string> InspectorPlay::Keys(GameObject& object, CO_TYPE type, const std::string& entry) const
 {
 	std::vector<std::string> keys;
-	auto found = original.find(object.uuid);
-	if (captured || found == original.end()) return keys;
-	auto* source = found->second;
-	auto& locked = SceneProperties::Instance()->locked;
-	if (locked && locked(source)) return keys;
-	if (type == NONE) keys.push_back(object.uuid);
-	for (auto& [kind, component] : object.components)
+	std::map<std::string, GameObject*>::const_iterator found = original.find(object.uuid);
+	if (captured || found == original.end())
+		return keys;
+	GameObject* source = found->second;
+	std::function<bool(GameObject*)>& locked = SceneProperties::Instance()->locked;
+	if (locked && locked(source))
+		return keys;
+	if (type == NONE)
+		keys.push_back(object.uuid);
+	for (std::pair<const CO_TYPE, Component*>& kindEntry : object.components)
 	{
-		if (type != NONE && type != kind) continue;
-		auto* old = source->GetComponent(kind);
-		if (!old || old->uuid != component->uuid) continue;
-		if (entry.empty()) keys.push_back(component->uuid);
-		auto valid = Entries(*old);
-		for (auto& id : Entries(*component))
+		const CO_TYPE& kind = kindEntry.first;
+		Component*& component = kindEntry.second;
+		if (type != NONE && type != kind)
+			continue;
+		Component* old = source->GetComponent(kind);
+		if (!old || old->uuid != component->uuid)
+			continue;
+		if (entry.empty())
+			keys.push_back(component->uuid);
+		std::vector<std::string> valid = Entries(*old);
+		for (std::string& id : Entries(*component))
 		{
-			if ((entry.empty() || entry == id) && std::ranges::find(valid, id) != valid.end()) keys.push_back(id);
+			if ((entry.empty() || entry == id) && std::ranges::find(valid, id) != valid.end())
+				keys.push_back(id);
 		}
 	}
 	return keys;
@@ -151,25 +175,30 @@ std::vector<std::string> InspectorPlay::Keys(GameObject& object, CO_TYPE type, c
 
 InspectorPlay::State InspectorPlay::Get(GameObject& object, CO_TYPE type, const std::string& entry) const
 {
-	auto keys = Keys(object, type, entry);
-	if (keys.empty()) return State::Unavailable;
-	auto count = std::ranges::count_if(keys, [&](auto& key) { return keep.contains(key); });
-	if (count == 0) return State::Off;
+	std::vector<std::string> keys = Keys(object, type, entry);
+	if (keys.empty())
+		return State::Unavailable;
+	std::ptrdiff_t count = std::ranges::count_if(keys, [&](std::string& key)
+	{
+		return keep.contains(key);
+	});
+	if (count == 0)
+		return State::Off;
 	return count == keys.size() ? State::On : State::Mixed;
 }
 
 void InspectorPlay::Set(GameObject& object, CO_TYPE type, const std::string& entry, bool enabled)
 {
-	for (auto& key : Keys(object, type, entry))
+	for (std::string& key : Keys(object, type, entry))
 	{
 		if (!enabled)
 		{
 			Remove(key);
 			continue;
 		}
-		auto& source = *original.at(object.uuid);
-		auto name = source.name;
-		for (auto* parent = source.parent; parent && parent->parent; parent = parent->parent)
+		GameObject& source = *original.at(object.uuid);
+		std::string name = source.name;
+		for (GameObject* parent = source.parent; parent && parent->parent; parent = parent->parent)
 		{
 			name = parent->name + " / " + name;
 		}
@@ -179,18 +208,22 @@ void InspectorPlay::Set(GameObject& object, CO_TYPE type, const std::string& ent
 
 void InspectorPlay::Skip(const std::string& key, const std::string& reason)
 {
-	auto found = keep.find(key);
-	if (found == keep.end()) return;
-	auto& item = found->second;
+	std::map<std::string, Authoring::KeepItem>::iterator found = keep.find(key);
+	if (found == keep.end())
+		return;
+	Authoring::KeepItem& item = found->second;
 	Append(item.skipped, reason);
 	Warning(item.name + " / " + item.label + ": " + reason);
 }
 
 void InspectorPlay::SkipObject(const std::string& object, const std::string& reason)
 {
-	for (const auto& [key, item] : keep)
+	for (const std::pair<const std::string, Authoring::KeepItem>& keyEntry : keep)
 	{
-		if (item.object == object) Skip(key, reason);
+		const std::string& key = keyEntry.first;
+		const Authoring::KeepItem& item = keyEntry.second;
+		if (item.object == object)
+			Skip(key, reason);
 	}
 }
 
@@ -202,7 +235,7 @@ void InspectorPlay::CaptureScript(const std::string& object, Json& entry, const 
 		Skip(key, "Script values were unavailable");
 		return;
 	}
-	const auto& state = values.at(key);
+	const nlohmann::ordered_json& state = values.at(key);
 	entry["enabled"] = state.at("enabled");
 
 	const std::string name = entry.at("className");
@@ -211,19 +244,23 @@ void InspectorPlay::CaptureScript(const std::string& object, Json& entry, const 
 		Skip(key, "Script definition was unavailable");
 		return;
 	}
-	const auto& fields = state.at("values");
-	const auto& saved = entry.at("fields");
-	for (const auto& [field, shape] : types.at(name).at("fields").items())
+	const nlohmann::ordered_json& fields = state.at("values");
+	const nlohmann::ordered_json& saved = entry.at("fields");
+	for (const NlohmannUtilities::Item<nlohmann::ordered_json>& fieldEntry : types.at(name).at("fields").items())
 	{
-		if (shape.at("hidden")) continue;
+		const std::string& field = fieldEntry.key();
+		nlohmann::ordered_json& shape = fieldEntry.value();
+		if (shape.at("hidden"))
+			continue;
 		if (!fields.contains(field))
 		{
 			Skip(key, field + " was unavailable");
 			continue;
 		}
-		const auto& value = fields.at(field);
-		const auto& initial = saved.contains(field) ? saved.at(field).at("value") : shape.at("default");
-		if (value.contains("error")) Skip(key, field + " could not be read");
+		const nlohmann::ordered_json& value = fields.at(field);
+		const nlohmann::ordered_json& initial = saved.contains(field) ? saved.at(field).at("value") : shape.at("default");
+		if (value.contains("error"))
+			Skip(key, field + " could not be read");
 		else if (value != initial)
 		{
 			changes[object]["scripts"][key][field] = {{"type", shape.at("type")}, {"value", value}};
@@ -233,11 +270,15 @@ void InspectorPlay::CaptureScript(const std::string& object, Json& entry, const 
 
 void InspectorPlay::CaptureEntries(GameObject& object, CO_TYPE type, Json& entries, const Json& live, const Json& values)
 {
-	for (auto& entry : entries)
+	for (nlohmann::ordered_json& entry : entries)
 	{
 		const std::string key = entry.at("instanceId");
-		if (!keep.contains(key)) continue;
-		auto match = std::ranges::find_if(live, [&](const Json& row) { return row.at("instanceId") == key; });
+		if (!keep.contains(key))
+			continue;
+		nlohmann::ordered_json::const_iterator match = std::ranges::find_if(live, [&](const Json& row)
+		{
+			return row.at("instanceId") == key;
+		});
 		if (match == live.end())
 		{
 			Skip(key, "Entry removed during Play");
@@ -254,8 +295,8 @@ void InspectorPlay::CaptureEntries(GameObject& object, CO_TYPE type, Json& entri
 			continue;
 		}
 
-		auto target = match->value("connected", "");
-		auto updated = *match;
+		std::string target = match->value("connected", "");
+		nlohmann::ordered_json updated = *match;
 		if (!target.empty() && !original.contains(target))
 		{
 			Skip(key, "Joint target exists only in Play");
@@ -267,17 +308,19 @@ void InspectorPlay::CaptureEntries(GameObject& object, CO_TYPE type, Json& entri
 
 void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Component& current, const Json& values)
 {
-	const auto type = source.type;
+	const CO_TYPE type = source.type;
 	const bool all = keep.contains(source.uuid);
-	if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS && type != AUDIO_SOURCE) return;
+	if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS && type != AUDIO_SOURCE)
+		return;
 
-	const auto previous = source.Save();
-	auto data = current.Save();
+	const nlohmann::ordered_json previous = source.Save();
+	nlohmann::ordered_json data = current.Save();
 	if (previous.contains("Entries"))
 	{
-		auto entries = std::move(data.at("Entries"));
+		nlohmann::ordered_json entries = std::move(data.at("Entries"));
 		data = previous;
-		if (all) data["Active"] = current.active;
+		if (all)
+			data["Active"] = current.active;
 		CaptureEntries(object, type, data.at("Entries"), entries, values);
 	}
 	else if (type == CAMERA)
@@ -293,8 +336,8 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 	}
 	else if (type == PARTICLE_EMITTER)
 	{
-		auto& slot = static_cast<ComponentParticleEmitter&>(current).materialSlot;
-		if (auto material = slot.GetSharedMaterial())
+		MaterialSlot& slot = static_cast<ComponentParticleEmitter&>(current).materialSlot;
+		if (std::shared_ptr<Material> material = slot.GetSharedMaterial())
 		{
 			changes[object.uuid]["particleMaterial"] = material->Save();
 			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(slot.MaterialId().c_str()))
@@ -303,16 +346,17 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 	}
 	else if (type == MESH_RENDERER)
 	{
-		auto& renderer = static_cast<ComponentMeshRenderer&>(current);
-		auto* pool = ResourceProperties::Instance();
-		auto mesh = data.value("Mesh Uuid", "");
+		ComponentMeshRenderer& renderer = static_cast<ComponentMeshRenderer&>(current);
+		ResourceProperties* pool = ResourceProperties::Instance();
+		std::string mesh = data.value("Mesh Uuid", "");
 		if (!mesh.empty() && !pool->Find<ResourceMesh>(mesh.c_str()))
 		{
-			if (mesh != previous.value("Mesh Uuid", "")) Skip(source.uuid, "Mesh is unavailable outside Play");
+			if (mesh != previous.value("Mesh Uuid", ""))
+				Skip(source.uuid, "Mesh is unavailable outside Play");
 			data["Mesh Uuid"] = previous.value("Mesh Uuid", "");
 			data["Model Uuid"] = previous.value("Model Uuid", "");
 		}
-		auto material = renderer.GetSharedMaterial();
+		std::shared_ptr<Material> material = renderer.GetSharedMaterial();
 		if (material)
 		{
 			changes[object.uuid]["material"] = material->Save();
@@ -321,27 +365,34 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 		}
 	}
 
-	if (data != previous) changes[object.uuid]["components"].push_back(std::move(data));
+	if (data != previous)
+		changes[object.uuid]["components"].push_back(std::move(data));
 }
 
 // Capture immediately before teardown (including the first scene switch).
 // Do not run OnDestroy, release transient materials or step physics first.
 void InspectorPlay::Capture() noexcept
 {
-	if (captured) return;
+	if (captured)
+		return;
 	captured = true;
-	if (keep.empty()) return;
+	if (keep.empty())
+		return;
 	try
 	{
 		std::map<std::string, GameObject*> live;
 		Index(SceneProperties::Instance()->root, live);
-		auto ids = Json::array();
-		for (auto& [id, node] : live)
+		nlohmann::ordered_json ids = Json::array();
+		for (std::pair<const std::string, GameObject*>& idEntry : live)
 		{
-			if (!original.contains(id)) continue;
-			if (auto scripts = node->GetComponent<ComponentScript>(SCRIPT))
-				for (auto& entry : scripts->entries)
-					if (keep.contains(entry.instanceId)) ids.push_back(entry.instanceId);
+			const std::string& id = idEntry.first;
+			GameObject*& node = idEntry.second;
+			if (!original.contains(id))
+				continue;
+			if (ComponentScript* scripts = node->GetComponent<ComponentScript>(SCRIPT))
+				for (ScriptEntry& entry : scripts->entries)
+					if (keep.contains(entry.instanceId))
+						ids.push_back(entry.instanceId);
 		}
 		Json values;
 		if (!ids.empty() && Scripts::Running())
@@ -357,34 +408,38 @@ void InspectorPlay::Capture() noexcept
 		}
 
 		std::set<std::string> objects;
-		for (const auto& [key, item] : keep)
+		for (const std::pair<const std::string, Authoring::KeepItem>& keyEntry : keep)
 		{
+			const Authoring::KeepItem& item = keyEntry.second;
 			objects.insert(item.object);
 		}
-		for (const auto& id : objects)
+		for (const std::string& id : objects)
 		{
-			auto* old = original.at(id);
-			auto found = live.find(id);
+			GameObject* old = original.at(id);
+			std::map<std::string, GameObject*>::iterator found = live.find(id);
 			if (found == live.end())
 			{
 				SkipObject(id, "Object removed during Play");
 				continue;
 			}
-			auto* node = found->second;
-			auto& locked = SceneProperties::Instance()->locked;
+			GameObject* node = found->second;
+			std::function<bool(GameObject*)>& locked = SceneProperties::Instance()->locked;
 			if (locked && locked(old))
 			{
 				SkipObject(id, "Object is locked");
 				continue;
 			}
-			if (keep.contains(id)) changes[id]["node"] = NodeValues(*node);
-			for (auto& [type, source] : old->components)
+			if (keep.contains(id))
+				changes[id]["node"] = NodeValues(*node);
+			for (std::pair<const CO_TYPE, Component*>& typeEntry : old->components)
 			{
-				auto* current = node->GetComponent(type);
+				const CO_TYPE& type = typeEntry.first;
+				Component*& source = typeEntry.second;
+				Component* current = node->GetComponent(type);
 				if (!current || current->uuid != source->uuid)
 				{
 					Skip(source->uuid, "Component removed or replaced during Play");
-					for (const auto& key : Entries(*source))
+					for (const std::string& key : Entries(*source))
 					{
 						Skip(key, "Component removed or replaced during Play");
 					}
@@ -401,8 +456,9 @@ void InspectorPlay::Capture() noexcept
 	}
 	catch (const std::exception& e)
 	{
-		for (const auto& [key, item] : keep)
+		for (const std::pair<const std::string, Authoring::KeepItem>& keyEntry : keep)
 		{
+			const std::string& key = keyEntry.first;
 			Skip(key, e.what());
 		}
 	}
@@ -410,55 +466,65 @@ void InspectorPlay::Capture() noexcept
 
 void InspectorPlay::Changed(const std::string& key, const Json& before, const Json& after)
 {
-	auto item = keep.find(key);
-	if (item == keep.end()) return;
-	auto& fields = item->second.changed;
-	for (const auto& [field, value] : before.items())
+	std::map<std::string, Authoring::KeepItem>::iterator item = keep.find(key);
+	if (item == keep.end())
+		return;
+	std::string& fields = item->second.changed;
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& fieldEntry : before.items())
 	{
-		if (field == "Entries") continue;
+		const std::string& field = fieldEntry.key();
+		const nlohmann::ordered_json& value = fieldEntry.value();
+		if (field == "Entries")
+			continue;
 		if (value.is_object() && after.contains(field) && after.at(field).is_object())
 		{
 			Changed(key, value, after.at(field));
 		}
-		else if (!after.contains(field) || value != after.at(field)) Append(fields, field);
+		else if (!after.contains(field) || value != after.at(field))
+			Append(fields, field);
 	}
-	for (const auto& [field, value] : after.items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& fieldEntry : after.items())
 	{
-		if (!before.contains(field) && field != "Entries") Append(fields, field);
+		const std::string& field = fieldEntry.key();
+		if (!before.contains(field) && field != "Entries")
+			Append(fields, field);
 	}
 }
 
 void InspectorPlay::ApplyComponent(GameObject& object, Json& data)
 {
-	const auto type = data.at("Type").get<CO_TYPE>();
-	auto* component = object.GetComponent(type);
+	const CO_TYPE type = data.at("Type").get<CO_TYPE>();
+	Component* component = object.GetComponent(type);
 	const bool whole = keep.contains(component->uuid);
-	if (!whole && !data.contains("Entries")) return;
-	const auto before = component->Save();
+	if (!whole && !data.contains("Entries"))
+		return;
+	const nlohmann::ordered_json before = component->Save();
 	// A game scene switch may have captured the original scene before the
 	// user removed a choice. Only apply entries that are still checked.
 	if (data.contains("Entries"))
 	{
-		if (!whole) data["Active"] = before.at("Active");
-		auto& entries = data.at("Entries");
+		if (!whole)
+			data["Active"] = before.at("Active");
+		nlohmann::ordered_json& entries = data.at("Entries");
 		for (size_t i = 0; i < entries.size(); ++i)
 		{
 			if (!keep.contains(entries.at(i).at("instanceId").get<std::string>()))
 				entries.at(i) = before.at("Entries").at(i);
 		}
-		if (data == before) return;
+		if (data == before)
+			return;
 	}
 	if (type == MESH_RENDERER && data.value("Mesh Uuid", "").empty())
 		static_cast<ComponentMeshRenderer*>(component)->AssignMesh("");
 	component->Load({data});
-	const auto after = component->Save();
+	const nlohmann::ordered_json after = component->Save();
 	Changed(component->uuid, before, after);
 	if (after.contains("Entries"))
 	{
-		const auto& entries = after.at("Entries");
+		const nlohmann::ordered_json& entries = after.at("Entries");
 		for (size_t i = 0; i < entries.size(); ++i)
 		{
-			const auto& entry = entries.at(i);
+			const nlohmann::ordered_json& entry = entries.at(i);
 			Changed(entry.at("instanceId"), before.at("Entries").at(i), entry);
 		}
 	}
@@ -466,40 +532,45 @@ void InspectorPlay::ApplyComponent(GameObject& object, Json& data)
 
 void InspectorPlay::Apply() noexcept
 {
-	if (keep.empty()) return;
+	if (keep.empty())
+		return;
 	// Mutate the restored objects in place. The normal history capture sees a
 	// single scene edit and existing selection, UUIDs and prefab links survive.
-	for (auto& [id, row] : changes)
+	for (std::pair<const std::string, nlohmann::ordered_json>& idEntry : changes)
 	{
+		const std::string& id = idEntry.first;
+		nlohmann::ordered_json& row = idEntry.second;
 		try
 		{
-			auto* node = original.at(id);
+			GameObject* node = original.at(id);
 			if (row.contains("node") && keep.contains(id))
 			{
-				const auto before = NodeValues(*node);
-				auto& state = row.at("node");
+				const nlohmann::ordered_json before = NodeValues(*node);
+				nlohmann::ordered_json& state = row.at("node");
 				node->name = state.at("name");
 				node->active = state.at("active");
 				node->layer = state.at("layer");
 				if (!node->parent)
 				{
-					auto& color = state.at("ambient");
+					nlohmann::ordered_json& color = state.at("ambient");
 					node->ambient = float3(color.at("X"), color.at("Y"), color.at("Z"));
 				}
 				Changed(id, before, NodeValues(*node));
 			}
-			for (auto& data : row["components"])
+			for (nlohmann::ordered_json& data : row["components"])
 			{
 				ApplyComponent(*node, data);
 			}
 			auto applyMaterial = [&](const std::string& key, MaterialSlot& slot, const Json& saved)
 			{
-				if (!keep.contains(key)) return;
-				const auto before = slot.MaterialId();
+				if (!keep.contains(key))
+					return;
+				const std::string before = slot.MaterialId();
 				try
 				{
 					MaterialEditor::ApplySnapshot(slot, saved);
-					if (slot.MaterialId() != before) Append(keep.at(key).changed, "private material");
+					if (slot.MaterialId() != before)
+						Append(keep.at(key).changed, "private material");
 				}
 				catch (const std::exception& e)
 				{
@@ -508,12 +579,12 @@ void InspectorPlay::Apply() noexcept
 			};
 			if (row.contains("material"))
 			{
-				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				ComponentMeshRenderer* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 				applyMaterial(renderer->uuid, renderer->Slot(), row.at("material"));
 			}
 			if (row.contains("particleMaterial"))
 			{
-				auto* emitter = node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+				ComponentParticleEmitter* emitter = node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
 				applyMaterial(emitter->uuid, emitter->materialSlot, row.at("particleMaterial"));
 			}
 		}
@@ -525,18 +596,25 @@ void InspectorPlay::Apply() noexcept
 
 	// SetField resolves references against the restored scene. Never leak
 	// transient objects or references to a discarded instance into an asset.
-	for (auto& [id, row] : changes)
+	for (std::pair<const std::string, nlohmann::ordered_json>& idEntry : changes)
 	{
+		const std::string& id = idEntry.first;
+		nlohmann::ordered_json& row = idEntry.second;
 		try
 		{
-			if (!row.contains("scripts")) continue;
-			auto* scripts = original.at(id)->GetComponent<ComponentScript>(SCRIPT);
-			if (!scripts) continue;
-			auto& current = project.Types();
-			for (auto& [key, edits] : row.at("scripts").items())
+			if (!row.contains("scripts"))
+				continue;
+			ComponentScript* scripts = original.at(id)->GetComponent<ComponentScript>(SCRIPT);
+			if (!scripts)
+				continue;
+			const nlohmann::ordered_json& current = project.Types();
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : row.at("scripts").items())
 			{
-				if (!keep.contains(key)) continue;
-				auto entry = std::ranges::find(scripts->entries, key, &ScriptEntry::instanceId);
+				const std::string& key = keyEntry.key();
+				nlohmann::ordered_json& edits = keyEntry.value();
+				if (!keep.contains(key))
+					continue;
+				std::vector<ScriptEntry>::iterator entry = std::ranges::find(scripts->entries, key, &ScriptEntry::instanceId);
 				if (entry == scripts->entries.end())
 				{
 					Skip(key, "Script entry no longer exists");
@@ -547,17 +625,21 @@ void InspectorPlay::Apply() noexcept
 					Skip(key, "Script definition changed during Play");
 					continue;
 				}
-				const auto& fields = current.at(entry->className).at("fields");
-				for (auto& [field, edit] : edits.items())
+				const nlohmann::ordered_json& fields = current.at(entry->className).at("fields");
+				for (const NlohmannUtilities::Item<nlohmann::ordered_json>& fieldEntry : edits.items())
 				{
+					const std::string& field = fieldEntry.key();
+					nlohmann::ordered_json& edit = fieldEntry.value();
 					if (!fields.contains(field) || fields.at(field).at("type") != edit.at("type"))
 					{
 						Skip(key, field + " changed definition during Play");
 						continue;
 					}
-					auto result = project.SetField(scene, key, field, edit.at("value"));
-					if (result.ok) Append(keep.at(key).changed, field);
-					else Skip(key, field + " (" + result.Message() + ")");
+					Authoring::Result result = project.SetField(scene, key, field, edit.at("value"));
+					if (result.ok)
+						Append(keep.at(key).changed, field);
+					else
+						Skip(key, field + " (" + result.Message() + ")");
 				}
 			}
 		}
@@ -567,5 +649,16 @@ void InspectorPlay::Apply() noexcept
 		}
 	}
 	project.lastKeep = {scene.generation, std::move(keep)};
-	if (!changes.empty() && ProjectHistory::current) ProjectHistory::current->PlayBoundary(scene);
+	if (!changes.empty() && ProjectHistory::current)
+		ProjectHistory::current->PlayBoundary(scene);
+}
+
+const std::map<std::string, Authoring::KeepItem>& InspectorPlay::Items() const
+{
+	return keep;
+}
+
+bool InspectorPlay::Captured() const
+{
+	return captured;
 }

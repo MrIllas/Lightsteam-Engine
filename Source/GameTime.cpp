@@ -25,7 +25,8 @@ const WorldTime& WorldTime::Get()
 
 void WorldTime::SetScale(float scale)
 {
-	if (!std::isfinite(scale)) return;
+	if (!std::isfinite(scale))
+		return;
 
 	world.requestedScale = std::clamp(scale, 0.f, maxScale);
 	if (world.requestedScale > 0)
@@ -57,7 +58,8 @@ void WorldTime::Advance(double seconds, bool tick)
 	}
 	else
 	{
-		if (seconds <= 0 || scale == 0) return;
+		if (seconds <= 0 || scale == 0)
+			return;
 
 		// Cap new work only. A partial step was already credited to the previous frame.
 		const double scaled = std::min(seconds, 0.1) * scale;
@@ -125,7 +127,8 @@ void GameTime::Unpause()
 
 void GameTime::Tick()
 {
-	if (!stopped) Advance(WorldTime::fixedDeltaTime, true);
+	if (!stopped)
+		Advance(WorldTime::fixedDeltaTime, true);
 }
 
 void GameTime::SampleFrame(double seconds)
@@ -140,8 +143,10 @@ void GameTime::SampleFrame(double seconds)
 
 void GameTime::Update(double seconds)
 {
-	if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
-	if (stopped) editorSeconds += float(seconds);
+	if (!std::isfinite(seconds) || seconds < 0)
+		seconds = 0;
+	if (stopped)
+		editorSeconds += float(seconds);
 	if (stopped || paused)
 	{
 		framePending = false;

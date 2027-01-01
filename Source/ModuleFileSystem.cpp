@@ -17,7 +17,6 @@
 #include "ModuleScene.h"
 #include "GameObject.h"
 
-
 #pragma region FileSystemProperties
 std::unique_ptr<FileSystemProperties> FileSystemProperties::instance;
 
@@ -63,7 +62,7 @@ const std::vector<std::unique_ptr<ProjectFolder>>& FileSystemProperties::Roots()
 std::vector<ProjectFolder*> FileSystemProperties::AssetRoots() const
 {
 	std::vector<ProjectFolder*> assets;
-	for (const auto& root : roots)
+	for (const std::unique_ptr<ProjectFolder>& root : roots)
 	{
 		if (root.get() != packagesFolder)
 		{
@@ -75,7 +74,7 @@ std::vector<ProjectFolder*> FileSystemProperties::AssetRoots() const
 
 ProjectFolder* FileSystemProperties::RootOf(const std::string& path) const
 {
-	for (const auto& root : roots)
+	for (const std::unique_ptr<ProjectFolder>& root : roots)
 	{
 		if (ContainsFolder(root->path, path))
 		{
@@ -94,7 +93,7 @@ unsigned FileSystemProperties::AccessOf(const std::string& path) const
 	}
 	while (folder->path != path)
 	{
-		const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
+		const std::vector<ProjectFolder*>::iterator next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
 		{
 			return ContainsFolder(child->path, path);
 		});
@@ -153,11 +152,11 @@ bool ModuleFileSystem::Init()
 	if (app->game || app->Offscreen())
 	{
 		textImp = new TextureImporter();
-		if (app->Offscreen()) return PHYSFS_init(nullptr) && ProjectManager::AddPath("../Game_Data");
+		if (app->Offscreen())
+			return PHYSFS_init(nullptr) && ProjectManager::AddPath("../Game_Data");
 		return PHYSFS_init(nullptr) && ProjectManager::AddPath(app->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
 	}
 	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
-
 
 	textImp = new TextureImporter();
 
@@ -177,9 +176,9 @@ void ModuleFileSystem::RegisterLibraryRoot(const LibraryRoot& root)
 	{
 		throw std::runtime_error("The project filesystem is not ready.");
 	}
-	if (root.name.empty() || root.path.empty() || root.path.find_first_of("/\\:") != std::string::npos ||
-		root.path == "." || root.path == ".." || root.path == "Assets" || root.path == "Packages" ||
-		root.path == ".lightsteam" || root.path == "Ember's Vault" || root.path == "Project")
+	if (root.name.empty() || root.path.empty() || root.path.find_first_of("/\\:") != std::string::npos || root.path == "." ||
+		root.path == ".." || root.path == "Assets" || root.path == "Packages" || root.path == ".lightsteam" || root.path == "Ember's Vault" ||
+		root.path == "Project")
 	{
 		throw std::runtime_error("Invalid module Library root.");
 	}
@@ -206,43 +205,24 @@ bool ModuleFileSystem::CleanUp()
 	return true;
 }
 
-UpdateStatus ModuleFileSystem::PreUpdate()
-{
-
-	return UPDATE_CONTINUE;
-}
-
-UpdateStatus ModuleFileSystem::Update()
-{
-
-
-	return UPDATE_CONTINUE;
-}
-
-UpdateStatus ModuleFileSystem::PostUpdate()
-{
-
-
-	return UPDATE_CONTINUE;
-}
-
 void ModuleFileSystem::DragAndDrop(const std::string& path)
 {
-	if (!onDrop || !fsProps->currentFolder || fsProps->currentFolder->ReadOnly()) return;
+	if (!onDrop || !fsProps->currentFolder || fsProps->currentFolder->ReadOnly())
+		return;
 	if (Ember::VaultPath(path))
 	{
 		LOG(LOG_TYPE::ATTENTION, "Use Import to Library in Ember's Vault.");
 		return;
 	}
-	const auto dot = path.find_last_of('.');
-	if (dot == std::string::npos) return;
-	const auto extension = path.substr(dot + 1);
-	const auto type = ModuleResources::GetResourceType(extension);
+	const size_t dot = path.find_last_of('.');
+	if (dot == std::string::npos)
+		return;
+	const std::string extension = path.substr(dot + 1);
+	const RESOURCE_TYPE type = ModuleResources::GetResourceType(extension);
 	const bool texture = type == RESOURCE_TYPE::TEXTURE && _stricmp(extension.c_str(), "tga") != 0;
 	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
 		type == RESOURCE_TYPE::ANIMATION_DATA || type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::RENDER_PROFILE ||
-		type == RESOURCE_TYPE::LIGHTING ||
-		type == RESOURCE_TYPE::SCRIPT || type == RESOURCE_TYPE::SHADER || texture)
+		type == RESOURCE_TYPE::LIGHTING || type == RESOURCE_TYPE::SCRIPT || type == RESOURCE_TYPE::SHADER || texture)
 	{
 		onDrop(path, fsProps->currentFolder->path);
 	}
@@ -251,13 +231,3 @@ void ModuleFileSystem::DragAndDrop(const std::string& path)
 		LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
 	}
 }
-
-#pragma region Save/Load Settings
-void ModuleFileSystem::LoadSettingsData(pugi::xml_node& load)
-{
-}
-
-void ModuleFileSystem::SaveSettingsData(pugi::xml_node& save)
-{
-}
-#pragma endregion Save& Load of Settings

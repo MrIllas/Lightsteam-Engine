@@ -1,4 +1,5 @@
 #include "ProjectCatalog.h"
+#include "Tools/NlohmannUtilities.h"
 #include "SceneSettings.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include "ModuleCamera3D.h"
@@ -27,35 +28,29 @@ Quat SceneGrid::Rotation() const
 
 ScenePlane SceneGrid::Plane(const Camera& camera) const
 {
-	if (camera.frustum.type != OrthographicFrustum || !angles.Equals(float3::zero)) return plane;
+	if (camera.frustum.type != OrthographicFrustum || !angles.Equals(float3::zero))
+		return plane;
 	const float3& front = camera.frustum.front;
-	if (fabsf(front.x) > .99999f) return ScenePlane::YZ;
-	if (fabsf(front.y) > .99999f) return ScenePlane::XZ;
-	if (fabsf(front.z) > .99999f) return ScenePlane::XY;
+	if (fabsf(front.x) > .99999f)
+		return ScenePlane::YZ;
+	if (fabsf(front.y) > .99999f)
+		return ScenePlane::XZ;
+	if (fabsf(front.z) > .99999f)
+		return ScenePlane::XY;
 	return plane;
 }
 
 namespace
 {
-	const std::map<std::string, SceneLayer> defaultLayers = {
-		{"Camera", {"Camera", "Hierarchy.camera", true, SceneVisibility::Always}},
-		{"Directional", {"Directional Light", "Hierarchy.sun", true}},
-		{"Point", {"Point Light", "Hierarchy.bulb", true}},
-		{"Spot", {"Spot Light", "Hierarchy.bulb", true}},
-		{"Area", {"Area Light", "Hierarchy.bulb", true}},
-		{"MeshRenderer", {"Mesh Renderer", "Hierarchy.cube", true, SceneVisibility::Off}},
-		{"Rigidbody", {"Rigidbody", "Scene.weight"}},
-		{"CharacterController", {"Character Controller", "Scene.capsule"}},
-		{"BoxCollider", {"Box Collider", "Hierarchy.box"}},
-		{"SphereCollider", {"Sphere Collider", "Scene.sphere"}},
-		{"CapsuleCollider", {"Capsule Collider", "Scene.capsule"}},
-		{"MeshCollider", {"Mesh Collider", "Scene.vector-triangle"}},
-		{"FixedJoint", {"Fixed Joint", "Scene.link"}},
-		{"HingeJoint", {"Hinge Joint", "Scene.link"}},
-		{"SliderJoint", {"Slider Joint", "Scene.link"}},
-		{"DistanceJoint", {"Distance Joint", "Scene.link"}},
-		{"BallJoint", {"Ball Joint", "Scene.link"}}
-	};
+	const std::map<std::string, SceneLayer> defaultLayers = {{"Camera", {"Camera", "Hierarchy.camera", true, SceneVisibility::Always}},
+		{"Directional", {"Directional Light", "Hierarchy.sun", true}}, {"Point", {"Point Light", "Hierarchy.bulb", true}},
+		{"Spot", {"Spot Light", "Hierarchy.bulb", true}}, {"Area", {"Area Light", "Hierarchy.bulb", true}},
+		{"MeshRenderer", {"Mesh Renderer", "Hierarchy.cube", true, SceneVisibility::Off}}, {"Rigidbody", {"Rigidbody", "Scene.weight"}},
+		{"CharacterController", {"Character Controller", "Scene.capsule"}}, {"BoxCollider", {"Box Collider", "Hierarchy.box"}},
+		{"SphereCollider", {"Sphere Collider", "Scene.sphere"}}, {"CapsuleCollider", {"Capsule Collider", "Scene.capsule"}},
+		{"MeshCollider", {"Mesh Collider", "Scene.vector-triangle"}}, {"FixedJoint", {"Fixed Joint", "Scene.link"}},
+		{"HingeJoint", {"Hinge Joint", "Scene.link"}}, {"SliderJoint", {"Slider Joint", "Scene.link"}},
+		{"DistanceJoint", {"Distance Joint", "Scene.link"}}, {"BallJoint", {"Ball Joint", "Scene.link"}}};
 }
 
 SceneSettings::SceneSettings() : operation(ImGuizmo::TRANSLATE), layers(defaultLayers)
@@ -69,22 +64,33 @@ const char* SceneSettings::LightName(GameObject* object)
 
 const char* SceneSettings::ObjectIcon(GameObject* object)
 {
-	if (!object->parent) return "Hierarchy.hierarchy";
-	if (!object->prefab.is_null()) return "Hierarchy.packages";
-	if (!object->GetComponent(TRANSFORM)) return "Hierarchy.square-dashed";
-	if (object->GetComponent(CAMERA)) return defaultLayers.at("Camera").icon;
-	if (object->GetComponent(LIGHT)) return defaultLayers.at(LightName(object)).icon;
-	if (object->GetComponent(MESH_RENDERER)) return defaultLayers.at("MeshRenderer").icon;
-	if (object->GetComponent(SCRIPT)) return "Hierarchy.file-code";
-	if (object->GetComponent(RIGIDBODY)) return defaultLayers.at("Rigidbody").icon;
-	if (object->GetComponent(CHARACTER_CONTROLLER)) return defaultLayers.at("CharacterController").icon;
+	if (!object->parent)
+		return "Hierarchy.hierarchy";
+	if (!object->prefab.is_null())
+		return "Hierarchy.packages";
+	if (!object->GetComponent(TRANSFORM))
+		return "Hierarchy.square-dashed";
+	if (object->GetComponent(CAMERA))
+		return defaultLayers.at("Camera").icon;
+	if (object->GetComponent(LIGHT))
+		return defaultLayers.at(LightName(object)).icon;
+	if (object->GetComponent(MESH_RENDERER))
+		return defaultLayers.at("MeshRenderer").icon;
+	if (object->GetComponent(SCRIPT))
+		return "Hierarchy.file-code";
+	if (object->GetComponent(RIGIDBODY))
+		return defaultLayers.at("Rigidbody").icon;
+	if (object->GetComponent(CHARACTER_CONTROLLER))
+		return defaultLayers.at("CharacterController").icon;
 	if (ComponentColliders* colliders = object->GetComponent<ComponentColliders>(COLLIDERS))
 	{
-		if (!colliders->entries.empty()) return defaultLayers.at(colliders->entries.front().shape).icon;
+		if (!colliders->entries.empty())
+			return defaultLayers.at(colliders->entries.front().shape).icon;
 	}
 	if (ComponentJoints* joints = object->GetComponent<ComponentJoints>(JOINTS))
 	{
-		if (!joints->entries.empty()) return defaultLayers.at(joints->entries.front().shape).icon;
+		if (!joints->entries.empty())
+			return defaultLayers.at(joints->entries.front().shape).icon;
 	}
 	return "Hierarchy.point";
 }
@@ -92,13 +98,15 @@ const char* SceneSettings::ObjectIcon(GameObject* object)
 float SceneSettings::GizmoOpacity(bool selected, float pixels) const
 {
 	const float opacity = selected ? 1.f : .35f;
-	if (!fade) return opacity;
+	if (!fade)
+		return opacity;
 	return opacity * std::clamp(pixels / fadeSize, 0.f, 1.f);
 }
 
 SceneHighlight SceneSettings::Highlight(GameObject* object) const
 {
-	if (object->selected) return SceneHighlight::Selected;
+	if (object->selected)
+		return SceneHighlight::Selected;
 	SceneHighlight highlight = SceneHighlight::None;
 	for (GameObject* node = object; node; node = node->parent)
 	{
@@ -106,7 +114,8 @@ SceneHighlight SceneSettings::Highlight(GameObject* object) const
 		{
 			return SceneHighlight::Preview;
 		}
-		if (node->selected) highlight = SceneHighlight::Child;
+		if (node->selected)
+			highlight = SceneHighlight::Child;
 	}
 	return highlight;
 }
@@ -115,10 +124,14 @@ unsigned SceneSettings::HighlightColor(SceneHighlight highlight)
 {
 	switch (highlight)
 	{
-	case SceneHighlight::Selected: return IM_COL32(255, 155, 44, 240);
-	case SceneHighlight::Child: return IM_COL32(72, 157, 255, 228);
-	case SceneHighlight::Preview: return IM_COL32(240, 244, 250, 230);
-	default: return 0;
+		case SceneHighlight::Selected:
+			return IM_COL32(255, 155, 44, 240);
+		case SceneHighlight::Child:
+			return IM_COL32(72, 157, 255, 228);
+		case SceneHighlight::Preview:
+			return IM_COL32(240, 244, 250, 230);
+		default:
+			return 0;
 	}
 }
 
@@ -126,10 +139,14 @@ const char* SceneSettings::ModeName(DrawMode mode)
 {
 	switch (mode)
 	{
-	case DrawMode::Wireframe: return "Wireframe";
-	case DrawMode::ShadedWireframe: return "Shaded Wireframe";
-	case DrawMode::Unlit: return "Unlit";
-	default: return "Shaded";
+		case DrawMode::Wireframe:
+			return "Wireframe";
+		case DrawMode::ShadedWireframe:
+			return "Shaded Wireframe";
+		case DrawMode::Unlit:
+			return "Unlit";
+		default:
+			return "Shaded";
 	}
 }
 
@@ -137,7 +154,8 @@ DrawMode SceneSettings::ParseMode(const std::string& value)
 {
 	for (DrawMode mode : {DrawMode::Shaded, DrawMode::Wireframe, DrawMode::ShadedWireframe, DrawMode::Unlit})
 	{
-		if (value == ModeName(mode)) return mode;
+		if (value == ModeName(mode))
+			return mode;
 	}
 	throw std::invalid_argument("Unknown Scene draw mode");
 }
@@ -146,15 +164,19 @@ void SceneSettings::RefreshScripts()
 {
 	const Authoring::Project& project = Authoring::GetProject();
 	const std::string assembly = project.Assembly();
-	if (assembly == scriptAssembly) return;
+	if (assembly == scriptAssembly)
+		return;
 	scriptAssembly = assembly;
-	for (auto& [name, layer] : scripts)
+	for (std::pair<const std::string, SceneSettings::ScriptLayer>& nameEntry : scripts)
 	{
+		SceneSettings::ScriptLayer& layer = nameEntry.second;
 		layer.draws = false;
 		layer.icon.clear();
 	}
-	for (const auto& [name, type] : project.Types().items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : project.Types().items())
 	{
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& type = nameEntry.value();
 		ScriptLayer& layer = scripts[name];
 		layer.draws = type.value("gizmos", false);
 		layer.icon = type.value("sceneIcon", "");
@@ -176,14 +198,17 @@ void SceneSettings::Load()
 	try
 	{
 		std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
-		if (!path) return;
+		if (!path)
+			return;
 		const size_t key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
 		file = Projects::FromUtf8(path.get()) / "Scene" / (std::to_string(key) + ".json");
-		if (!std::filesystem::exists(file)) return;
+		if (!std::filesystem::exists(file))
+			return;
 		saved = GameFiles::Read(file);
 		Json data = Json::parse(saved);
 		const int tool = data.value("tool", operation);
-		if (tool == ImGuizmo::TRANSLATE || tool == ImGuizmo::ROTATE || tool == ImGuizmo::SCALE) operation = tool;
+		if (tool == ImGuizmo::TRANSLATE || tool == ImGuizmo::ROTATE || tool == ImGuizmo::SCALE)
+			operation = tool;
 		center = data.value("center", center);
 		space = SceneSpace(std::clamp(data.value("space", int(space)), 0, 2));
 		mode = ParseMode(data.value("mode", ModeName(mode)));
@@ -219,18 +244,23 @@ void SceneSettings::Load()
 		faceNormals = data.value("face", faceNormals);
 		iconSize = std::clamp(data.value("icons", iconSize), .1f, 4.f);
 		fadeSize = std::clamp(data.value("threshold", fadeSize), 1.f, 64.f);
-		for (auto& [name, entry] : data["layers"].items())
+		for (const NlohmannUtilities::Item<nlohmann::ordered_json>& nameEntry : data["layers"].items())
 		{
-			if (!layers.contains(name)) continue;
+			const std::string& name = nameEntry.key();
+			nlohmann::ordered_json& entry = nameEntry.value();
+			if (!layers.contains(name))
+				continue;
 			SceneLayer& layer = layers.at(name);
 			// Old preferences wrote every icon flag, including the default off for physics and meshes.
-			const bool oldOptIn = !data.contains("spatialIcons") && name != "Camera" && name != "Directional" &&
-				name != "Point" && name != "Spot" && name != "Area";
+			const bool oldOptIn = !data.contains("spatialIcons") && name != "Camera" && name != "Directional" && name != "Point" &&
+				name != "Spot" && name != "Area";
 			layer.showIcon = oldOptIn || entry.value("icon", layer.showIcon);
 			layer.visibility = SceneVisibility(std::clamp(entry.value("state", int(layer.visibility)), 0, 2));
 		}
-		for (auto& [name, entry] : data["scripts"].items())
+		for (const NlohmannUtilities::Item<nlohmann::ordered_json>& nameEntry : data["scripts"].items())
 		{
+			const std::string& name = nameEntry.key();
+			nlohmann::ordered_json& entry = nameEntry.value();
 			scripts[name].showIcon = entry.value("icon", true);
 			scripts[name].visible = entry.value("visible", true);
 		}
@@ -243,34 +273,38 @@ void SceneSettings::Load()
 
 void SceneSettings::Save()
 {
-	if (file.empty()) return;
+	if (file.empty())
+		return;
 	try
 	{
-		auto vector = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
-		Json data = {
-			{"tool", operation}, {"center", center}, {"space", int(space)}, {"mode", ModeName(mode)},
-			{"effects", effects}, {"hiddenEffects", hiddenEffects},
-			{"grid", gridVisible}, {"gridOnTop", grid.drawOnTop}, {"plane", int(grid.plane)},
-			{"size", grid.size}, {"opacity", grid.opacity},
-			{"position", vector(grid.position)}, {"angles", vector(grid.angles)}, {"locked", locked},
-			{"flySpeed", flySpeed},
-			{"move", snaps.move}, {"rotate", snaps.rotate}, {"scale", snaps.scale}, {"absolute", snaps.absolute},
-			{"distance", snaps.distance}, {"angle", snaps.angle}, {"amount", snaps.amount},
-			{"gizmos", gizmos}, {"3D", icons3D}, {"fade", fade}, {"outline", outline}, {"wire", selectionWire},
-			{"debug", debugLines}, {"vertex", vertexNormals}, {"face", faceNormals},
-			{"icons", iconSize}, {"threshold", fadeSize}, {"spatialIcons", spatialIcons}
-		};
-		for (const auto& [name, layer] : layers)
+		auto vector = [](float3 v)
 		{
+			return Json::array({v.x, v.y, v.z});
+		};
+		Json data = {{"tool", operation}, {"center", center}, {"space", int(space)}, {"mode", ModeName(mode)}, {"effects", effects},
+			{"hiddenEffects", hiddenEffects}, {"grid", gridVisible}, {"gridOnTop", grid.drawOnTop}, {"plane", int(grid.plane)},
+			{"size", grid.size}, {"opacity", grid.opacity}, {"position", vector(grid.position)}, {"angles", vector(grid.angles)},
+			{"locked", locked}, {"flySpeed", flySpeed}, {"move", snaps.move}, {"rotate", snaps.rotate}, {"scale", snaps.scale},
+			{"absolute", snaps.absolute}, {"distance", snaps.distance}, {"angle", snaps.angle}, {"amount", snaps.amount}, {"gizmos", gizmos},
+			{"3D", icons3D}, {"fade", fade}, {"outline", outline}, {"wire", selectionWire}, {"debug", debugLines}, {"vertex", vertexNormals},
+			{"face", faceNormals}, {"icons", iconSize}, {"threshold", fadeSize}, {"spatialIcons", spatialIcons}};
+		for (const std::pair<const std::string, SceneLayer>& nameEntry : layers)
+		{
+			const std::string& name = nameEntry.first;
+			const SceneLayer& layer = nameEntry.second;
 			data["layers"][name] = {{"icon", layer.showIcon}, {"state", int(layer.visibility)}};
 		}
-		for (const auto& [name, layer] : scripts)
+		for (const std::pair<const std::string, SceneSettings::ScriptLayer>& nameEntry : scripts)
 		{
-			if (layer.showIcon && layer.visible) continue;
+			const std::string& name = nameEntry.first;
+			const SceneSettings::ScriptLayer& layer = nameEntry.second;
+			if (layer.showIcon && layer.visible)
+				continue;
 			data["scripts"][name] = {{"icon", layer.showIcon}, {"visible", layer.visible}};
 		}
 		const std::string text = data.dump(2);
-		if (saved == text) return;
+		if (saved == text)
+			return;
 		std::filesystem::create_directories(file.parent_path());
 		GameFiles::Replace(file, text);
 		saved = text;

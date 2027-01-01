@@ -4,9 +4,10 @@
 WindowSettings::Setting WindowSettings::Toggle(const char* label, bool& value, std::function<void()> changed)
 {
 	return {label, [&value, changed]
-			{
-				if (ImGui::Checkbox("##value", &value)) changed();
-			}};
+	{
+		if (ImGui::Checkbox("##value", &value))
+			changed();
+	}};
 }
 
 void WindowSettings::OpenCategory(const char* label)
@@ -14,7 +15,8 @@ void WindowSettings::OpenCategory(const char* label)
 	revealSetting.clear();
 	for (int i = 0; i < int(categories.size()); ++i)
 	{
-		if (strcmp(categories[i].label, label) == 0) selected = i;
+		if (strcmp(categories[i].label, label) == 0)
+			selected = i;
 	}
 	enabled = focus = true;
 }
@@ -27,7 +29,8 @@ bool WindowSettings::Matches(const char* text) const
 void WindowSettings::Update()
 {
 	ImGui::SetNextWindowSize({820, 560}, ImGuiCond_FirstUseEver);
-	if (focus) ImGui::SetNextWindowFocus();
+	if (focus)
+		ImGui::SetNextWindowFocus();
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		DrawSettings();
@@ -42,20 +45,20 @@ void WindowSettings::DrawSettings()
 	const float searchWidth = ImMin(width, 21 * font);
 	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + width - searchWidth);
 	ImGui::SetNextItemWidth(searchWidth);
-	const bool changed = ImGui::InputTextWithHint("##search", "Search settings", search, sizeof(search),
-		ImGuiInputTextFlags_EscapeClearsAll);
+	const bool changed = ImGui::InputTextWithHint("##search", "Search settings", search, sizeof(search), ImGuiInputTextFlags_EscapeClearsAll);
 	if (focus)
 	{
 		// An active InputText owns an edit buffer that would restore the previous query.
 		focus = false;
 		search[0] = 0;
-		if (auto* state = ImGui::GetInputTextState(ImGui::GetID("##search")))
+		if (ImGuiInputTextState* state = ImGui::GetInputTextState(ImGui::GetID("##search")))
 		{
 			state->ReloadUserBufAndMoveToEnd();
 		}
 	}
 	ImGui::Separator();
-	if (!DrawStatus()) return;
+	if (!DrawStatus())
+		return;
 
 	// Searching has its own selection. Clearing the query restores the previous page.
 	int& current = search[0] ? filtered : selected;
@@ -65,8 +68,7 @@ void WindowSettings::DrawSettings()
 		current = -1;
 		for (int i = 0; i < int(categories.size()); ++i)
 		{
-			if (ImStricmp(search, categories[i].label) == 0 ||
-				(categories[i].group && ImStricmp(search, categories[i].group) == 0))
+			if (ImStricmp(search, categories[i].label) == 0 || (categories[i].group && ImStricmp(search, categories[i].group) == 0))
 			{
 				current = i;
 				break;
@@ -77,7 +79,10 @@ void WindowSettings::DrawSettings()
 	{
 		return Matches(page.label) || (page.group && Matches(page.group));
 	};
-	auto matchesSetting = [&](const Setting& row) { return Matches(row.label) || Matches(row.keywords); };
+	auto matchesSetting = [&](const Setting& row)
+	{
+		return Matches(row.label) || Matches(row.keywords);
+	};
 
 	const float maxSidebar = ImMax(1.0f, width * 0.45f);
 	ImGui::SetNextWindowSizeConstraints({ImMin(8 * font, maxSidebar), 0}, {maxSidebar, FLT_MAX});
@@ -92,38 +97,45 @@ void WindowSettings::DrawSettings()
 		bool expanded = true;
 		for (int i = 0; i < int(categories.size()); ++i)
 		{
-			const auto& page = categories[i];
+			const WindowSettings::Category& page = categories[i];
 			if (!matchesCategory(page) && !std::any_of(page.settings.begin(), page.settings.end(), matchesSetting))
 			{
 				continue;
 			}
-			if (current < 0) current = i;
+			if (current < 0)
+				current = i;
 			if (page.group != group)
 			{
 				group = page.group;
 				expanded = true;
 				if (group)
 				{
-					if (search[0]) ImGui::SetNextItemOpen(true);
+					if (search[0])
+						ImGui::SetNextItemOpen(true);
 					ImGui::PushID(search[0] ? "Filtered" : "All");
-					expanded = ImGui::TreeNodeEx(group, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
+					expanded = ImGui::TreeNodeEx(
+						group, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
 					ImGui::PopID();
 				}
 			}
-			if (!expanded) continue;
-			if (group) ImGui::Indent();
-			if (ImGui::Selectable(page.label, i == current)) current = i;
-			if (group) ImGui::Unindent();
+			if (!expanded)
+				continue;
+			if (group)
+				ImGui::Indent();
+			if (ImGui::Selectable(page.label, i == current))
+				current = i;
+			if (group)
+				ImGui::Unindent();
 		}
 	}
-	const auto* sidebar = ImGui::GetCurrentWindow();
-	const ImGuiCol color = sidebar->ResizeBorderHeld >= 0 ? ImGuiCol_SeparatorActive : sidebar->ResizeBorderHovered >= 0 ? ImGuiCol_SeparatorHovered
-																														 : ImGuiCol_Separator;
+	const ImGuiWindow* sidebar = ImGui::GetCurrentWindow();
+	const ImGuiCol color = sidebar->ResizeBorderHeld >= 0 ? ImGuiCol_SeparatorActive
+		: sidebar->ResizeBorderHovered >= 0				  ? ImGuiCol_SeparatorHovered
+														  : ImGuiCol_Separator;
 	ImGui::EndChild();
 	// Keep the entire divider outside the sidebar's row highlights.
 	const ImVec2 edge = ImGui::GetItemRectMax();
-	ImGui::GetWindowDrawList()->AddRectFilled({edge.x, ImGui::GetItemRectMin().y},
-		{edge.x + 2.0f, edge.y}, ImGui::GetColorU32(color));
+	ImGui::GetWindowDrawList()->AddRectFilled({edge.x, ImGui::GetItemRectMin().y}, {edge.x + 2.0f, edge.y}, ImGui::GetColorU32(color));
 	ImGui::SameLine();
 	if (current < 0)
 	{
@@ -131,9 +143,10 @@ void WindowSettings::DrawSettings()
 		return;
 	}
 
-	const auto& page = categories[current];
+	const WindowSettings::Category& page = categories[current];
 	ImGui::PushID(search[0] ? "Results" : "Settings");
-	if (changed && search[0]) ImGui::SetNextWindowScroll({-1, 0});
+	if (changed && search[0])
+		ImGui::SetNextWindowScroll({-1, 0});
 	if (ImGui::BeginChild(page.label, {}, ImGuiChildFlags_AlwaysUseWindowPadding))
 	{
 		ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.35f);
@@ -143,9 +156,10 @@ void WindowSettings::DrawSettings()
 		const float available = ImGui::GetContentRegionAvail().x;
 		const float offset = ImMin(17 * font, available * 0.44f);
 		ImGui::BeginDisabled(!PageEnabled(page));
-		for (const auto& row : page.settings)
+		for (const WindowSettings::Setting& row : page.settings)
 		{
-			if (!matchesCategory(page) && !matchesSetting(row)) continue;
+			if (!matchesCategory(page) && !matchesSetting(row))
+				continue;
 			if (revealSetting == row.label)
 			{
 				ImGui::SetScrollHereY(0.1f);
@@ -161,7 +175,8 @@ void WindowSettings::DrawSettings()
 					ImGui::TextUnformatted(row.label);
 					ImGui::SameLine(start + offset);
 				}
-				else ImGui::TextWrapped("%s", row.label);
+				else
+					ImGui::TextWrapped("%s", row.label);
 			}
 			ImGui::PushItemWidth(-1);
 			row.draw();
@@ -172,4 +187,14 @@ void WindowSettings::DrawSettings()
 	}
 	ImGui::EndChild();
 	ImGui::PopID();
+}
+
+bool WindowSettings::DrawStatus()
+{
+	return true;
+}
+
+bool WindowSettings::PageEnabled(const Category&) const
+{
+	return true;
 }

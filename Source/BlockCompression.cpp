@@ -44,7 +44,8 @@ namespace
 			++result.levels;
 			result.rgbaBytes += size_t(width) * height * 4;
 			result.blockBytes += BlockBytes(width, height, bc3);
-			if (width == 1 && height == 1) break;
+			if (width == 1 && height == 1)
+				break;
 			width = Next(width);
 			height = Next(height);
 		}
@@ -55,10 +56,8 @@ namespace
 
 	Header MakeHeader(int width, int height, bool bc3, bool linear, uint32_t levels)
 	{
-		return {0x20534444, 124, 0xa1007, uint32_t(height), uint32_t(width),
-			uint32_t(BlockBytes(width, height, bc3)), 0, levels, tag, uint32_t(linear),
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 4, bc3 ? dxt5 : dxt1,
-			0, 0, 0, 0, 0, 0x401008, 0, 0, 0, 0};
+		return {0x20534444, 124, 0xa1007, uint32_t(height), uint32_t(width), uint32_t(BlockBytes(width, height, bc3)), 0, levels, tag,
+			uint32_t(linear), 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 4, bc3 ? dxt5 : dxt1, 0, 0, 0, 0, 0, 0x401008, 0, 0, 0, 0};
 	}
 
 	uint16_t Pack(const Pixel& pixel)
@@ -77,8 +76,8 @@ namespace
 
 	std::array<Pixel, 4> Colors(uint16_t first, uint16_t second)
 	{
-		auto a = Expand(first), b = Expand(second);
-		auto c = a, d = b;
+		std::array<unsigned char, 4> a = Expand(first), b = Expand(second);
+		std::array<unsigned char, 4> c = a, d = b;
 		for (int k = 0; k < 3; ++k)
 		{
 			c[k] = uint8_t((2 * a[k] + b[k]) / 3);
@@ -92,11 +91,13 @@ namespace
 		std::array<uint8_t, 8> values{high, low};
 		if (high > low)
 		{
-			for (int i = 1; i < 7; ++i) values[i + 1] = uint8_t(((7 - i) * high + i * low) / 7);
+			for (int i = 1; i < 7; ++i)
+				values[i + 1] = uint8_t(((7 - i) * high + i * low) / 7);
 		}
 		else
 		{
-			for (int i = 1; i < 5; ++i) values[i + 1] = uint8_t(((5 - i) * high + i * low) / 5);
+			for (int i = 1; i < 5; ++i)
+				values[i + 1] = uint8_t(((5 - i) * high + i * low) / 5);
 			values[7] = 255;
 		}
 		return values;
@@ -119,26 +120,31 @@ namespace
 			for (int j = 0; j < i; ++j)
 			{
 				int length = Distance(pixels[i], pixels[j]);
-				if (length <= longest) continue;
+				if (length <= longest)
+					continue;
 				longest = length;
 				a = Pack(pixels[i]);
 				b = Pack(pixels[j]);
 			}
 		}
-		if (a < b) std::swap(a, b);
+		if (a < b)
+			std::swap(a, b);
 		// Force the opaque four-color mode even on a flat 1 x 1 mip.
 		if (a == b)
 		{
-			if (a < UINT16_MAX) ++a;
-			else --b;
+			if (a < UINT16_MAX)
+				++a;
+			else
+				--b;
 		}
-		const auto colors = Colors(a, b);
+		const std::array<std::array<unsigned char, 4>, 4> colors = Colors(a, b);
 		uint64_t bits = a | uint64_t(b) << 16;
 		for (int i = 0; i < 16; ++i)
 		{
 			int best = 0;
 			for (int j = 1; j < 4; ++j)
-				if (Distance(pixels[i], colors[j]) < Distance(pixels[i], colors[best])) best = j;
+				if (Distance(pixels[i], colors[j]) < Distance(pixels[i], colors[best]))
+					best = j;
 			bits |= uint64_t(best) << (32 + 2 * i);
 		}
 		return bits;
@@ -147,12 +153,12 @@ namespace
 	uint64_t EncodeAlphas(const Block& pixels, int cutoff)
 	{
 		uint8_t high = 0, low = 255;
-		for (const auto& pixel : pixels)
+		for (const std::array<unsigned char, 4>& pixel : pixels)
 		{
 			high = std::max(high, pixel[3]);
 			low = std::min(low, pixel[3]);
 		}
-		const auto values = Alphas(high, low);
+		const std::array<unsigned char, 8> values = Alphas(high, low);
 		uint64_t bits = high | uint64_t(low) << 8;
 		for (int i = 0; i < 16; ++i)
 		{
@@ -162,9 +168,12 @@ namespace
 			{
 				// Keep cutout coverage from the baked mip, allowing for the
 				// hardware's rounding of interpolated alpha values.
-				if ((alpha >= cutoff) != (values[j] >= cutoff)) continue;
-				if (cutoff && j >= 2 && std::abs(int(values[j]) - cutoff) <= 1) continue;
-				if (std::abs(values[j] - alpha) < std::abs(values[best] - alpha)) best = j;
+				if ((alpha >= cutoff) != (values[j] >= cutoff))
+					continue;
+				if (cutoff && j >= 2 && std::abs(int(values[j]) - cutoff) <= 1)
+					continue;
+				if (std::abs(values[j] - alpha) < std::abs(values[best] - alpha))
+					best = j;
 			}
 			bits |= uint64_t(best) << (16 + 3 * i);
 		}
@@ -187,7 +196,7 @@ namespace
 					int y = std::max(0, height - 1 - row * 4 - i / 4);
 					memcpy(pixels[i].data(), rgba + (size_t(y) * width + x) * 4, 4);
 				}
-				auto* dst = output + (size_t(row) * columns + column) * (bc3 ? 16 : 8);
+				char* dst = output + (size_t(row) * columns + column) * (bc3 ? 16 : 8);
 				if (bc3)
 				{
 					uint64_t alpha = EncodeAlphas(pixels, cutoff);
@@ -210,11 +219,11 @@ namespace
 		}
 		uint64_t color;
 		memcpy(&color, block, 8);
-		auto colors = Colors(uint16_t(color), uint16_t(color >> 16));
-		auto values = Alphas(uint8_t(alpha), uint8_t(alpha >> 8));
+		std::array<std::array<unsigned char, 4>, 4> colors = Colors(uint16_t(color), uint16_t(color >> 16));
+		std::array<unsigned char, 8> values = Alphas(uint8_t(alpha), uint8_t(alpha >> 8));
 		color >>= 32;
 		alpha >>= 16;
-		for (auto& pixel : pixels)
+		for (std::array<unsigned char, 4>& pixel : pixels)
 		{
 			pixel = colors[color & 3];
 			pixel[3] = values[alpha & 7];
@@ -231,13 +240,14 @@ bool BlockCompression::IsCompressed(std::string_view bytes)
 
 BlockCompression::Image BlockCompression::Validate(std::string_view bytes)
 {
-	if (!IsCompressed(bytes) || bytes.size() < sizeof(Header)) throw std::runtime_error("Invalid BC texture header");
+	if (!IsCompressed(bytes) || bytes.size() < sizeof(Header))
+		throw std::runtime_error("Invalid BC texture header");
 	Header header;
 	memcpy(header.data(), bytes.data(), sizeof(header));
 	const int width = int(header[4]), height = int(header[3]);
 	const bool bc3 = header[21] == dxt5;
 	const bool linear = header[9] != 0;
-	const auto layout = Measure(width, height, bc3);
+	const Layout layout = Measure(width, height, bc3);
 	if (header != MakeHeader(width, height, bc3, linear, layout.levels) || bytes.size() != sizeof(Header) + layout.blockBytes)
 		throw std::runtime_error("Invalid BC format, extent or mip chain length");
 	return {width, height, bc3, linear, BlockBytes(width, height, bc3), bytes.substr(sizeof(Header))};
@@ -245,12 +255,15 @@ BlockCompression::Image BlockCompression::Validate(std::string_view bytes)
 
 std::string BlockCompression::Encode(int width, int height, std::string_view rgba, bool linear, float cutoff)
 {
-	if (!(cutoff >= 0 && cutoff <= 1)) throw std::runtime_error("Invalid BC alpha cutoff");
-	if (Measure(width, height, false).rgbaBytes != rgba.size()) throw std::runtime_error("Incomplete RGBA mip chain");
+	if (!(cutoff >= 0 && cutoff <= 1))
+		throw std::runtime_error("Invalid BC alpha cutoff");
+	if (Measure(width, height, false).rgbaBytes != rgba.size())
+		throw std::runtime_error("Incomplete RGBA mip chain");
 	bool bc3 = cutoff > 0;
-	for (size_t i = 3; !bc3 && i < rgba.size(); i += 4) bc3 = uint8_t(rgba[i]) != 255;
-	const auto layout = Measure(width, height, bc3);
-	const auto header = MakeHeader(width, height, bc3, linear, layout.levels);
+	for (size_t i = 3; !bc3 && i < rgba.size(); i += 4)
+		bc3 = uint8_t(rgba[i]) != 255;
+	const Layout layout = Measure(width, height, bc3);
+	const std::array<unsigned int, 32> header = MakeHeader(width, height, bc3, linear, layout.levels);
 	std::string bytes(sizeof(header) + layout.blockBytes, 0);
 	memcpy(bytes.data(), header.data(), sizeof(header));
 	size_t cursor = sizeof(header);
@@ -268,11 +281,12 @@ std::string BlockCompression::Encode(int width, int height, std::string_view rgb
 std::vector<uint8_t> BlockCompression::Decode(const Image& image, bool mipmaps, bool topDown)
 {
 	int width = image.width, height = image.height;
-	const auto layout = Measure(width, height, image.bc3);
-	if (layout.blockBytes != image.blocks.size()) throw std::runtime_error("Incomplete BC mip chain");
+	const Layout layout = Measure(width, height, image.bc3);
+	if (layout.blockBytes != image.blocks.size())
+		throw std::runtime_error("Incomplete BC mip chain");
 	std::vector<uint8_t> rgba(mipmaps ? layout.rgbaBytes : size_t(width) * height * 4);
 	size_t cursor = 0;
-	auto* dst = rgba.data();
+	unsigned char* dst = rgba.data();
 	for (uint32_t mip = 0; mip < (mipmaps ? layout.levels : 1u); ++mip)
 	{
 		for (int row = 0; row < height; row += 4)
@@ -285,8 +299,10 @@ std::vector<uint8_t> BlockCompression::Decode(const Image& image, bool mipmaps, 
 				for (int i = 0; i < 16; ++i)
 				{
 					int x = column + i % 4, y = row + i / 4;
-					if (x >= width || y >= height) continue;
-					if (topDown) y = height - 1 - y;
+					if (x >= width || y >= height)
+						continue;
+					if (topDown)
+						y = height - 1 - y;
 					memcpy(dst + (size_t(y) * width + x) * 4, pixels[i].data(), 4);
 				}
 			}

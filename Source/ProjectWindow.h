@@ -24,7 +24,7 @@ public:
 	void DropFile(const char* path);
 
 	void Draw();
-	const std::string& OpenedName() const { return opened; }
+	const std::string& OpenedName() const;
 	void SaveSorting(pugi::xml_node settings) const;
 
 private:

@@ -5,8 +5,7 @@
 
 #include <Windows.h>
 #include <string>
-#include "RenderProfile.h"
-
+#include "../RenderProfile.h"
 
 namespace ImGui
 {
@@ -23,6 +22,8 @@ namespace ImGui
 
 	bool IconButton(const char* label, const char* tooltip = nullptr);
 	// A text field with a search icon inside it.
+	void DrawCaption(const std::string& value, ImVec2 pos, float width, ImGuiCol color);
+
 	bool SearchField(const char* label, std::string* text, ImGuiInputTextFlags flags = 0);
 	float HierarchyIndent();
 	void DrawHierarchyGuides(ImVec2 pos, int depth);
@@ -42,11 +43,4 @@ namespace ImGui
 	void AddUnderLine(ImColor col);
 
 	void TextURL(const char* name, const char* url, uint8_t sameLineBefore = 0, uint8_t sameLineAfter = 0);
-
-
-	/*
-		Method from the own ImGui creator
-		https://github.com/ocornut/imgui/issues/319#issuecomment-147364392
-	*/
-	void DrawSplitter(int splitVertically, float thickness, float* size0, float* size1, float minSize0, float minSize1);
 }

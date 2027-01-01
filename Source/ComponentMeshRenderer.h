@@ -44,28 +44,32 @@ public:
 
 	// Null when no material is assigned or its file is unavailable.
 	std::shared_ptr<Material> GetSharedMaterial();
-	MaterialSlot& Slot() { return slot; }
+	MaterialSlot& Slot();
 	bool UsesVertexColor(const Material* source) const;
 	// Read a material role as this renderer draws it, including named overrides.
-	template<class T>
-	T Property(const Material* source, std::string_view semantic, T fallback) const
+	template<class T> T Property(const Material* source, std::string_view semantic, T fallback) const
 	{
-		if (!source) return fallback;
-		const auto* property = source->FindSemantic(semantic);
-		if (!property) return fallback;
-		const auto own = properties.values.find(property->name);
-		const auto shared = source->Values().find(property->name);
+		if (!source)
+			return fallback;
+		const ShaderProperty* property = source->FindSemantic(semantic);
+		if (!property)
+			return fallback;
+		const std::map<std::string, ShaderValue>::const_iterator own = properties.values.find(property->name);
+		const std::map<std::string, ShaderValue>::const_iterator shared = source->Values().find(property->name);
 		const ShaderValue* stored = &property->initial;
 		if (shared != source->Values().end() && ShaderValues::Accepts(property->type, shared->second))
 			stored = &shared->second;
 		if (own != properties.values.end())
 		{
-			if (ShaderValues::Accepts(property->type, own->second)) stored = &own->second;
+			if (ShaderValues::Accepts(property->type, own->second))
+				stored = &own->second;
 		}
-		if (const auto* value = std::get_if<T>(stored)) return *value;
+		if (const T* value = std::get_if<T>(stored))
+			return *value;
 		if constexpr (std::is_same_v<T, float>)
 		{
-			if (auto* integer = std::get_if<int>(stored)) return float(*integer);
+			if (const int* integer = std::get_if<int>(stored))
+				return float(*integer);
 		}
 		return fallback;
 	}
@@ -74,16 +78,16 @@ public:
 	void SetMaterial(std::shared_ptr<Material> next);
 	void AssignMaterial(const std::string& id);
 	// Asset UUID, or the ID of a material created by a script.
-	const std::string& MaterialId() const { return slot.MaterialId(); }
+	const std::string& MaterialId() const;
 	// Give this renderer the same private values as another one.
 	void CopyMaterial(ComponentMeshRenderer& source);
-	Debug_Normals Normals() const { return normals; }
+	Debug_Normals Normals() const;
 	void SetNormals(Debug_Normals mode, float magnitude);
 
-	ResourceMesh* Resource() const { return resource; }
+	ResourceMesh* Resource() const;
 	void SetResourceMesh(ResourceMesh* mesh);
 	void AssignMesh(const std::string& id);
-	bool HasLods() const { return skinIndex < 0 && !lods.empty(); }
+	bool HasLods() const;
 	nlohmann::ordered_json Lods() const;
 	void SetLods(const nlohmann::ordered_json& levels);
 	MeshRenderer* SelectLod(float pixels, size_t& level) const;

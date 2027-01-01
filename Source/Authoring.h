@@ -25,13 +25,13 @@ namespace Authoring
 		std::string path, id, text, disk;
 		uint64_t revision = 0;
 		bool conflict = false;
-		bool Dirty() const { return conflict || text != disk; }
+		bool Dirty() const;
 	};
 	struct Result
 	{
 		bool ok;
 		Json data;
-		std::string Message() const { return data.value("message", ""); }
+		std::string Message() const;
 	};
 	struct KeepItem
 	{
@@ -82,7 +82,7 @@ namespace Authoring
 		Result Reload(std::string path, uint64_t revision);
 		Result SaveAll();
 		Json Documents() const;
-		const auto& Buffers() const { return files; }
+		const std::map<std::string, Document>& Buffers() const;
 		static const Json& ApiTypes();
 		Json GetApi() const;
 		Json Search(std::string term) const;
@@ -92,14 +92,14 @@ namespace Authoring
 		void Poll();
 		Result Verify();
 		Json Status() const;
-		const auto& Types() const { return classes; }
-		std::string Assembly() const { return dll; }
-		uint64_t Version() const { return revision; }
-		bool Busy() const { return job.Valid(); }
+		const Json& Types() const;
+		std::string Assembly() const;
+		uint64_t Version() const;
+		bool Busy() const;
 		// Project code never runs in a contained process. A sandboxed worker compiles
 		// the scripts and Publish installs only the type descriptions it returns.
 		void Contain();
-		bool Contained() const { return contained; }
+		bool Contained() const;
 		Result Publish(uint64_t compiledRevision, const Json& compiled);
 		Result QueryLanguage(Language action, std::string path, size_t line, size_t column, std::string name = {});
 		void DrawGizmos(Application&, const std::string& selected, const Json& filters = Json::object());
@@ -131,7 +131,7 @@ namespace Authoring
 		bool analyze = false, pending = false, initialized = false, contained = false;
 		std::string output, state = "Idle";
 		const std::thread::id thread = std::this_thread::get_id();
-		bool Main() const { return std::this_thread::get_id() == thread; }
+		bool Main() const;
 		Result Finish(Json result);
 		void GenerateProject();
 	};

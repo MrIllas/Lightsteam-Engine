@@ -49,11 +49,16 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 	Json& tracks = data.at("tracks");
 	float t = director.time;
 	addMenu.Button("Add track");
-	addMenu.Draw([this, &tracks, t, length] { return Addable(tracks, t, length); });
+	addMenu.Draw([this, &tracks, t, length]
+	{
+		return Addable(tracks, t, length);
+	});
 	ImGui::SameLine();
-	if (ImGui::Button(preview ? "Pause" : "Preview")) preview = !preview;
+	if (ImGui::Button(preview ? "Pause" : "Preview"))
+		preview = !preview;
 	ImGui::SameLine();
-	if (ImGui::Button("Rewind")) t = 0;
+	if (ImGui::Button("Rewind"))
+		t = 0;
 	ImGui::SameLine();
 	ImGui::Checkbox("Record", &record);
 	if (preview && GameTime::IsStopped())
@@ -61,8 +66,10 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 		t += ImGui::GetIO().DeltaTime;
 		if (t >= length)
 		{
-			if (data.at("loop")) t = Animation::Wrap(t, length);
-			else preview = false;
+			if (data.at("loop"))
+				t = Animation::Wrap(t, length);
+			else
+				preview = false;
 		}
 	}
 	ImGui::SliderNumber("Seconds", &t, 0, length);
@@ -70,10 +77,12 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 	if (t != director.time)
 	{
 		director.time = std::clamp(t, 0.f, length);
-		if (!GameTime::IsStopped()) director.Command("seek", director.time);
+		if (!GameTime::IsStopped())
+			director.Command("seek", director.time);
 	}
 	TrackList(tracks, director.time, length);
-	if (tracks.empty()) return;
+	if (tracks.empty())
+		return;
 	if (GameTime::IsStopped() && ImGui::CollapsingHeader("Camera preview", ImGuiTreeNodeFlags_DefaultOpen))
 		PreviewTimeline(director);
 	activeTrack = std::clamp(activeTrack, 0, int(tracks.size()) - 1);
@@ -154,9 +163,12 @@ void WindowAnimation::TrackSettings(ComponentDirector& director, Json& row)
 	if (kind == "Animation")
 	{
 		ComponentAnimator* animator = target ? target->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
-		if (animator) animator->Resolve();
-		if (animator && animator->rig) Option(row, "clip", "Motion", Names(*animator->rig));
-		else Text(row, "clip", "Motion");
+		if (animator)
+			animator->Resolve();
+		if (animator && animator->rig)
+			Option(row, "clip", "Motion", Names(*animator->rig));
+		else
+			Text(row, "clip", "Motion");
 		Number(row, "fade", "Blend in", 0, 10);
 		Toggle(row, "loop", "Repeat");
 	}
@@ -165,44 +177,58 @@ void WindowAnimation::TrackSettings(ComponentDirector& director, Json& row)
 		Binding(row, "source", "From camera", "Nodes");
 		Binding(row, "destination", "To camera", "Nodes");
 	}
-	else if (kind == "Subtitle") Text(row, "text", "Subtitle");
-	else if (kind == "Audio") Binding(row, "audio", "Audio", "ContentBrowserItem");
+	else if (kind == "Subtitle")
+		Text(row, "text", "Subtitle");
+	else if (kind == "Audio")
+		Binding(row, "audio", "Audio", "ContentBrowserItem");
 	else if (kind == "Event")
 	{
 		Text(row, "name", "Name");
 		Text(row, "data", "Payload");
 		int count = row.value("burst", 0);
-		if (ImGui::DragInt("Particles", &count, 1, 0, 4096)) row["burst"] = count;
+		if (ImGui::DragInt("Particles", &count, 1, 0, 4096))
+			row["burst"] = count;
 		Binding(row, "prefab", "Spawn prefab", "ContentBrowserItem");
 	}
-	else if (kind != "Sequence") TrackKeys(director, row, target);
+	else if (kind != "Sequence")
+		TrackKeys(director, row, target);
 }
 
 void WindowAnimation::TrackKeys(const ComponentDirector& director, Json& row, GameObject* target)
 {
 	const std::string kind = row.value("kind", "");
-	if (kind == "Material" || kind == "Morph") Text(row, "property", "Property");
+	if (kind == "Material" || kind == "Morph")
+		Text(row, "property", "Property");
 	Json value = kind == "FOV" ? 60.f : 0.f;
 	ComponentTransform* tr = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-	if (kind == "Position") value = Vector(tr ? tr->position : float3::zero);
-	if (kind == "Rotation") value = Vector(tr ? tr->rotation : float3::zero);
-	if (kind == "Scale") value = Vector(tr ? tr->localScale : float3::one);
-	if (kind == "Active") value = target && target->active ? 1.f : 0.f;
+	if (kind == "Position")
+		value = Vector(tr ? tr->position : float3::zero);
+	if (kind == "Rotation")
+		value = Vector(tr ? tr->rotation : float3::zero);
+	if (kind == "Scale")
+		value = Vector(tr ? tr->localScale : float3::one);
+	if (kind == "Active")
+		value = target && target->active ? 1.f : 0.f;
 	if (kind == "Material")
 	{
-		if (!row.contains("keys") || row.at("keys").empty()) Toggle(row, "color", "RGBA");
-		if (row.value("color", false)) value = {1, 1, 1, 1};
+		if (!row.contains("keys") || row.at("keys").empty())
+			Toggle(row, "color", "RGBA");
+		if (row.value("color", false))
+			value = {1, 1, 1, 1};
 	}
 	float local = std::max(0.f, (director.time - row.value("start", 0.f)) * row.value("speed", 1.f) + row.value("offset", 0.f));
-	if (!row.contains("keys")) row["keys"] = Json::array();
+	if (!row.contains("keys"))
+		row["keys"] = Json::array();
 	bool capture = ImGui::Button("Key current value");
 	if (record && tr && GameTime::IsStopped())
 	{
 		const std::string key = std::to_string(activeTrack) + target->uuid + kind;
-		if (recorded.contains(key) && recorded.at(key) != value) capture = true;
+		if (recorded.contains(key) && recorded.at(key) != value)
+			capture = true;
 		recorded[key] = value;
 	}
-	if (capture) Keyframe(row.at("keys"), {{"time", local}, {"value", value}, {"mode", "Linear"}});
+	if (capture)
+		Keyframe(row.at("keys"), {{"time", local}, {"value", value}, {"mode", "Linear"}});
 	Json::array_t& keys = row.at("keys").get_ref<Json::array_t&>();
 	Rows(row, "keys", "Key", [&](Json& key)
 	{
@@ -212,12 +238,16 @@ void WindowAnimation::TrackKeys(const ComponentDirector& director, Json& row, Ga
 		Number(key, "in", "In tangent", -10000, 10000);
 		Number(key, "out", "Out tangent", -10000, 10000);
 	});
-	std::ranges::stable_sort(keys, [](const Json& a, const Json& b) { return a.at("time") < b.at("time"); });
+	std::ranges::stable_sort(keys, [](const Json& a, const Json& b)
+	{
+		return a.at("time") < b.at("time");
+	});
 }
 
 void WindowAnimation::PreviewTimeline(ComponentDirector& director)
 {
-	if (!Graphics::Recording()) return;
+	if (!Graphics::Recording())
+		return;
 	CameraProperties* cameras = CameraProperties::Instance();
 	struct CameraScope
 	{
@@ -240,7 +270,8 @@ void WindowAnimation::PreviewTimeline(ComponentDirector& director)
 		std::unique_ptr<GameObject> copy = SceneFormat::Instantiate(snapshot, false);
 		GameObject* node = Scripts::Find(copy.get(), director.owner->uuid);
 		ComponentDirector* sequence = node ? node->GetComponent<ComponentDirector>(DIRECTOR) : nullptr;
-		if (!sequence) return;
+		if (!sequence)
+			return;
 		sequence->Sample(copy.get(), director.time, director.time, nullptr);
 		Camera view;
 		if (ComponentCamera* selected = cameras->Main())
@@ -248,7 +279,8 @@ void WindowAnimation::PreviewTimeline(ComponentDirector& director)
 			selected->SyncTransform();
 			view.CopyView(selected->camera);
 		}
-		else view.CopyView(cameras->editorCamera);
+		else
+			view.CopyView(cameras->editorCamera);
 		view.options.rect = float4(0, 0, 1, 1);
 		view.options.aspect = 0;
 		int w = std::clamp(int(ImGui::GetContentRegionAvail().x), 96, 720);

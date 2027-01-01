@@ -189,8 +189,8 @@ namespace Ember
 		bool References(const std::string& id) const;
 		bool CanRead(const std::string& id, Permissions allowed) const;
 
-		bool Busy() const { return job || (!turns.empty() && turns.back().plan.Pending() && turns.back().error.empty()); }
-		const char* Label() const { return title.empty() ? "Ember" : title.c_str(); }
+		bool Busy() const;
+		const char* Label() const;
 	};
 
 	struct TeamEvent
@@ -203,7 +203,7 @@ namespace Ember
 
 	struct Worker
 	{
-		static constexpr auto reserved = "Remaining request reserved for Ember.";
+		static constexpr const char* reserved = "Remaining request reserved for Ember.";
 		Conversation chat;
 		std::string name, role, specialty, assignment, criteria;
 		std::string status = "Queued", report, model, waitingFor;
@@ -242,8 +242,8 @@ namespace Ember
 	class ReferenceCache
 	{
 	public:
-		void Append(Request& request, Conversation& chat, const Docs::Manual* manual, const Executor& editor,
-			Permissions allowed, size_t budget);
+		void Append(
+			Request& request, Conversation& chat, const Docs::Manual* manual, const Executor& editor, Permissions allowed, size_t budget);
 
 	private:
 		struct Entry
@@ -263,8 +263,8 @@ namespace Ember
 	{
 	public:
 		explicit ChatSession(ModuleAI& module);
-		Conversation& Current() { return session; }
-		const Conversation& Current() const { return session; }
+		Conversation& Current();
+		const Conversation& Current() const;
 		void Sync();
 		Team* ActiveTeam() const;
 		bool ControlWorker(const std::string& name, const std::string& action, const std::string& message = {});

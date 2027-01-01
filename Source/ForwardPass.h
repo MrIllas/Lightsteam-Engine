@@ -29,7 +29,12 @@ private:
 		float distance;
 		size_t index; // Visible item or particle in this emitter.
 	};
-	enum class SurfaceDraw { Material, Receiver, Projector };
+	enum class SurfaceDraw
+	{
+		Material,
+		Receiver,
+		Projector
+	};
 
 	void PrepareSky();
 	void PrepareWorld();

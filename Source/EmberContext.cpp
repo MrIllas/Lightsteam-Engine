@@ -106,7 +106,7 @@ namespace Ember
 	uint64_t CompactionThreshold(const Profile& profile)
 	{
 		const uint64_t automatic = AutomaticThreshold(profile);
-		const auto saved = profile.compactAt.find(profile.model);
+		const std::map<std::string, uint64_t>::const_iterator saved = profile.compactAt.find(profile.model);
 		return saved == profile.compactAt.end() ? automatic : std::min(automatic, saved->second);
 	}
 
@@ -136,9 +136,7 @@ namespace Ember
 			(guidance ? instructions : input) += item.tokens;
 		}
 
-		uint64_t messages = Remaining(EstimateTokens(request.input.size()) +
-				request.attachments.size() * attachmentTokens,
-			input);
+		uint64_t messages = Remaining(EstimateTokens(request.input.size()) + request.attachments.size() * attachmentTokens, input);
 		for (const Exchange& exchange : request.history)
 		{
 			messages += EstimateTokens(exchange.user.size() + exchange.assistant.size());
@@ -146,11 +144,9 @@ namespace Ember
 
 		for (const Tool& tool : request.tools)
 		{
-			RecordContext(request, ContextKind::Tools, tool.name,
-				tool.name.size() + tool.description.size() + tool.parameters.dump().size());
+			RecordContext(request, ContextKind::Tools, tool.name, tool.name.size() + tool.description.size() + tool.parameters.dump().size());
 		}
-		request.context.push_back({ContextKind::System, "",
-			Remaining(EstimateTokens(request.instructions.size()), instructions)});
+		request.context.push_back({ContextKind::System, "", Remaining(EstimateTokens(request.instructions.size()), instructions)});
 		// CompleteContext adds the reply and rounding to the first item.
 		request.context.insert(request.context.begin(), {ContextKind::Messages, "", messages});
 	}
@@ -183,15 +179,24 @@ namespace Ember
 	{
 		switch (kind)
 		{
-			case ContextKind::Messages: return "Messages";
-			case ContextKind::Results: return "Editor results and task state";
-			case ContextKind::Tools: return "Tools";
-			case ContextKind::System: return "System prompt";
-			case ContextKind::Skills: return "Skills";
-			case ContextKind::Project: return "Project instructions";
-			case ContextKind::References: return "References and documentation";
-			case ContextKind::Attachments: return "Attachments and screenshots";
-			default: return "Other";
+			case ContextKind::Messages:
+				return "Messages";
+			case ContextKind::Results:
+				return "Editor results and task state";
+			case ContextKind::Tools:
+				return "Tools";
+			case ContextKind::System:
+				return "System prompt";
+			case ContextKind::Skills:
+				return "Skills";
+			case ContextKind::Project:
+				return "Project instructions";
+			case ContextKind::References:
+				return "References and documentation";
+			case ContextKind::Attachments:
+				return "Attachments and screenshots";
+			default:
+				return "Other";
 		}
 	}
 

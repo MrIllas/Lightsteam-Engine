@@ -33,6 +33,5 @@ namespace AssetVault
 		void Frame(float yaw, float pitch, float3 halfSize);
 	};
 
-	void DrawViewportBackground(ImDrawList& draw, ImVec2 origin, ImVec2 size,
-		const ViewportCamera& camera, const ViewportSettings& settings);
+	void DrawViewportBackground(ImDrawList& draw, ImVec2 origin, ImVec2 size, const ViewportCamera& camera, const ViewportSettings& settings);
 }

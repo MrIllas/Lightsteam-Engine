@@ -1,4 +1,5 @@
 #include "EmberMaterials.h"
+#include "Tools/NlohmannUtilities.h"
 #include "ComponentMeshRenderer.h"
 #include "EmberActions.h"
 #include "Material.h"
@@ -17,21 +18,21 @@ namespace
 
 	bool AIAccessible(const std::string& path, unsigned required = FolderAccess::AIRead)
 	{
-		const auto& fs = *FileSystemProperties::Instance();
+		const FileSystemProperties& fs = *FileSystemProperties::Instance();
 		return !fs.IsProjectPath(path) || (fs.AccessOf(path) & required) == required;
 	}
 
 	template<class T> T* FindAsset(const std::string& name, RESOURCE_TYPE type)
 	{
-		auto* resources = ResourceProperties::Instance();
-		if (auto* resource = resources->Find<T>(name.c_str()))
+		ResourceProperties* resources = ResourceProperties::Instance();
+		if (T* resource = resources->Find<T>(name.c_str()))
 		{
 			if (resource->GetType() == type && AIAccessible(resource->GetAssetsFile()))
 			{
 				return resource;
 			}
 		}
-		for (auto* resource : resources->GetResourcePool<T>(type))
+		for (T* resource : resources->GetResourcePool<T>(type))
 		{
 			if (resource->GetAssetsFile() == name && AIAccessible(name))
 			{
@@ -51,15 +52,19 @@ namespace
 	{
 		Json result = {{"name", property.name}, {"label", property.label}, {"type", ShaderValues::TypeName(property.type)},
 			{"default", ShaderValues::Write(property.initial)}};
-		if (property.type == PropertyType::Range) result["range"] = {property.minimum, property.maximum};
-		if (!property.semantic.empty()) result["semantic"] = property.semantic;
+		if (property.type == PropertyType::Range)
+			result["range"] = {property.minimum, property.maximum};
+		if (!property.semantic.empty())
+			result["semantic"] = property.semantic;
 		return result;
 	}
 
 	float ReadNumber(const Json& value, const std::string& name)
 	{
-		if (value.is_boolean()) return value.get<bool>() ? 1.f : 0.f;
-		if (!value.is_number()) throw Ember::EditorIssue("Property '" + name + "' needs a number.");
+		if (value.is_boolean())
+			return value.get<bool>() ? 1.f : 0.f;
+		if (!value.is_number())
+			throw Ember::EditorIssue("Property '" + name + "' needs a number.");
 		return value.get<float>();
 	}
 
@@ -67,12 +72,16 @@ namespace
 	{
 		if (property.type == PropertyType::Texture)
 		{
-			if (!value.is_string()) throw Ember::EditorIssue("Property '" + property.name + "' needs a texture path, or white, black, gray or bump.");
-			const auto name = value.get<std::string>();
-			if (TextureLease::IsBuiltin(name)) return TextureReference{name};
+			if (!value.is_string())
+				throw Ember::EditorIssue("Property '" + property.name + "' needs a texture path, or white, black, gray or bump.");
+			const std::string name = value.get<std::string>();
+			if (TextureLease::IsBuiltin(name))
+				return TextureReference{name};
 			Resource* texture = FindAsset<ResourceTexture>(name, RESOURCE_TYPE::TEXTURE);
-			if (!texture) texture = FindAsset<Resource>(name, RESOURCE_TYPE::RENDER_TEXTURE);
-			if (!texture) throw Ember::EditorIssue("Unknown texture for property '" + property.name + "'. Look it up with assets.");
+			if (!texture)
+				texture = FindAsset<Resource>(name, RESOURCE_TYPE::RENDER_TEXTURE);
+			if (!texture)
+				throw Ember::EditorIssue("Unknown texture for property '" + property.name + "'. Look it up with assets.");
 			return TextureReference{texture->GetUUID()};
 		}
 		if (property.type == PropertyType::Color || property.type == PropertyType::Vector)
@@ -90,8 +99,10 @@ namespace
 			return result;
 		}
 		const float number = ReadNumber(value, property.name);
-		if (property.type == PropertyType::Int) return int(number);
-		if (property.type == PropertyType::Toggle) return number != 0 ? 1 : 0;
+		if (property.type == PropertyType::Int)
+			return int(number);
+		if (property.type == PropertyType::Toggle)
+			return number != 0 ? 1 : 0;
 		if (property.type == PropertyType::Range && (number < property.minimum || number > property.maximum))
 		{
 			throw Ember::EditorIssue("Property '" + property.name + "' is outside its range. Look it up with shaders.");
@@ -101,20 +112,26 @@ namespace
 
 	void ApplyState(Material& material, const Json& args)
 	{
-		auto state = material.Overrides();
-		if (args.value("resetState", false)) state = {};
-		if (args.contains("blend")) state.blend = MaterialFormat::ParseBlend(args.at("blend").get<std::string>());
-		if (args.contains("cull")) state.cull = MaterialFormat::ParseCull(args.at("cull").get<std::string>());
-		if (args.contains("depthWrite")) state.depthWrite = args.at("depthWrite").get<bool>();
+		MaterialState state = material.Overrides();
+		if (args.value("resetState", false))
+			state = {};
+		if (args.contains("blend"))
+			state.blend = MaterialFormat::ParseBlend(args.at("blend").get<std::string>());
+		if (args.contains("cull"))
+			state.cull = MaterialFormat::ParseCull(args.at("cull").get<std::string>());
+		if (args.contains("depthWrite"))
+			state.depthWrite = args.at("depthWrite").get<bool>();
 		material.SetOverrides(state);
 	}
 
 	const ShaderProperty& FindProperty(Material& material, const std::string& name)
 	{
-		auto* shader = material.GetShader();
-		if (!shader) throw Ember::EditorIssue("The material's shader is missing or does not compile. Check it with shaders.");
-		auto* property = shader->FindProperty(name);
-		if (!property) throw Ember::EditorIssue("The shader has no property '" + name + "'. List them with shaders.");
+		Shader* shader = material.GetShader();
+		if (!shader)
+			throw Ember::EditorIssue("The material's shader is missing or does not compile. Check it with shaders.");
+		const ShaderProperty* property = shader->FindProperty(name);
+		if (!property)
+			throw Ember::EditorIssue("The shader has no property '" + name + "'. List them with shaders.");
 		return *property;
 	}
 
@@ -122,20 +139,23 @@ namespace
 	{
 		if (args.contains("shader"))
 		{
-			const auto id = EmberMaterials::FindShader(args.at("shader").get<std::string>());
-			auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+			const std::string id = EmberMaterials::FindShader(args.at("shader").get<std::string>());
+			ResourceShader* asset = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
 			if (asset && ShaderManager::IsGenerator(*asset))
 				throw Ember::EditorIssue("Assign a compute generator to a Render Texture. Choose a graphics shader for the material.");
 			material.SetShader(id);
 		}
-		for (auto& name : args.value("reset", Json::array()))
+		for (nlohmann::json& name : args.value("reset", Json::array()))
 		{
 			material.Reset(name.get<std::string>());
 		}
-		const auto properties = args.value("properties", Json::object());
-		if (!properties.is_object()) throw Ember::EditorIssue("properties must be an object of names and values.");
-		for (auto& [name, value] : properties.items())
+		const nlohmann::json properties = args.value("properties", Json::object());
+		if (!properties.is_object())
+			throw Ember::EditorIssue("properties must be an object of names and values.");
+		for (const NlohmannUtilities::Item<const nlohmann::json>& nameEntry : properties.items())
 		{
+			const std::string& name = nameEntry.key();
+			const nlohmann::json& value = nameEntry.value();
 			material.Set(name, ReadValue(FindProperty(material, name), value));
 		}
 		ApplyState(material, args);
@@ -143,14 +163,16 @@ namespace
 
 	Json Describe(ResourceMaterial& asset, Material& material)
 	{
-		auto* shader = material.GetShader();
+		Shader* shader = material.GetShader();
 		Json result = {{"material", asset.GetAssetsFile()}, {"id", asset.GetUUID()}, {"editable", asset.Editable()},
 			{"shader", shader ? shader->Name() : material.ShaderId()}, {"properties", Json::array()}};
-		if (const auto problem = material.Problem(); !problem.empty()) result["error"] = problem;
-		if (!shader) return result;
-		for (auto& property : shader->Properties())
+		if (const std::string problem = material.Problem(); !problem.empty())
+			result["error"] = problem;
+		if (!shader)
+			return result;
+		for (const ShaderProperty& property : shader->Properties())
 		{
-			auto entry = DescribeProperty(property);
+			nlohmann::json entry = DescribeProperty(property);
 			entry["value"] = ShaderValues::Write(*material.Get(property.name));
 			result["properties"].push_back(entry);
 		}
@@ -160,9 +182,10 @@ namespace
 
 	bool IsChange(const Json& args)
 	{
-		for (auto key : {"shader", "properties", "reset", "blend", "cull", "depthWrite", "resetState"})
+		for (const char* key : {"shader", "properties", "reset", "blend", "cull", "depthWrite", "resetState"})
 		{
-			if (args.contains(key)) return true;
+			if (args.contains(key))
+				return true;
 		}
 		return false;
 	}
@@ -170,24 +193,27 @@ namespace
 
 std::string EmberMaterials::FindShader(const std::string& name)
 {
-	for (auto& entry : ShaderManager::List())
+	for (ShaderManager::Entry& entry : ShaderManager::List())
 	{
-		auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+		ResourceShader* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
 		if (asset && !AIAccessible(asset->GetAssetsFile()))
 		{
 			continue;
 		}
-		if (entry.id == name || entry.name == name) return entry.id;
+		if (entry.id == name || entry.name == name)
+			return entry.id;
 	}
-	auto* asset = FindAsset<ResourceShader>(name, RESOURCE_TYPE::SHADER);
-	if (!asset) throw Ember::EditorIssue("Unknown shader. List the available shaders with shaders.");
+	ResourceShader* asset = FindAsset<ResourceShader>(name, RESOURCE_TYPE::SHADER);
+	if (!asset)
+		throw Ember::EditorIssue("Unknown shader. List the available shaders with shaders.");
 	return asset->GetUUID();
 }
 
 ResourceMaterial& EmberMaterials::FindMaterial(const std::string& name)
 {
-	auto* asset = FindAsset<ResourceMaterial>(name, RESOURCE_TYPE::MATERIAL);
-	if (!asset) throw Ember::EditorIssue("Unknown material. Look it up with assets.");
+	ResourceMaterial* asset = FindAsset<ResourceMaterial>(name, RESOURCE_TYPE::MATERIAL);
+	if (!asset)
+		throw Ember::EditorIssue("Unknown material. Look it up with assets.");
 	return *asset;
 }
 
@@ -195,34 +221,38 @@ Json EmberMaterials::DescribeShader(const Json& args)
 {
 	if (args.contains("shader"))
 	{
-		const auto id = FindShader(args.at("shader").get<std::string>());
-		auto* shader = ShaderManager::Find(id);
+		const std::string id = FindShader(args.at("shader").get<std::string>());
+		Shader* shader = ShaderManager::Find(id);
 		Json result = {{"id", id}, {"properties", Json::array()}};
 		// A shader with a new mistake keeps its last working version.
-		if (const auto problem = ShaderManager::Problem(id); !problem.empty()) result["error"] = problem;
-		if (!shader) return result;
+		if (const std::string problem = ShaderManager::Problem(id); !problem.empty())
+			result["error"] = problem;
+		if (!shader)
+			return result;
 		result["name"] = shader->Name();
 		result["generator"] = shader->IsGenerator();
 		result["features"] = shader->Features().List();
 		result["state"] = DescribeState(shader->State());
-		for (auto& property : shader->Properties())
+		for (const ShaderProperty& property : shader->Properties())
 		{
 			result["properties"].push_back(DescribeProperty(property));
 		}
 		return result;
 	}
 	Json shaders = Json::array();
-	for (auto& entry : ShaderManager::List())
+	for (ShaderManager::Entry& entry : ShaderManager::List())
 	{
-		auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+		ResourceShader* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
 		if (asset && !AIAccessible(asset->GetAssetsFile()))
 		{
 			continue;
 		}
 		Json row = {{"name", entry.name}, {"id", entry.id}};
 		row["generator"] = asset && ShaderManager::IsGenerator(*asset);
-		if (asset) row["path"] = asset->GetAssetsFile();
-		if (const auto problem = ShaderManager::Problem(entry.id); !problem.empty()) row["error"] = problem;
+		if (asset)
+			row["path"] = asset->GetAssetsFile();
+		if (const std::string problem = ShaderManager::Problem(entry.id); !problem.empty())
+			row["error"] = problem;
 		shaders.push_back(row);
 	}
 	return shaders;
@@ -231,14 +261,15 @@ Json EmberMaterials::DescribeShader(const Json& args)
 Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMeshRenderer* renderer)
 {
 	const bool unique = args.value("makeUnique", false);
-	if (unique && !renderer) throw Ember::EditorIssue("Choose a mesh node to make its material unique.");
+	if (unique && !renderer)
+		throw Ember::EditorIssue("Choose a mesh node to make its material unique.");
 	const bool change = IsChange(args);
 	const unsigned required = change && !unique ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead;
 	if (!AIAccessible(asset.GetAssetsFile(), required))
 	{
 		throw Ember::EditorIssue("This material is not available to Ember.");
 	}
-	auto material = asset.Get();
+	std::shared_ptr<Material> material = asset.Get();
 	if (!material)
 	{
 		throw Ember::EditorIssue("The material cannot be read: " + asset.Problem());
@@ -248,7 +279,7 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMe
 		// Validate the full edit before creating a file or changing the renderer binding.
 		Material next(*material);
 		Apply(next, args);
-		auto& copy = MaterialEditor::MakeUnique(renderer->Slot(), next, FolderAccess::AIRead | FolderAccess::AIWrite);
+		ResourceMaterial& copy = MaterialEditor::MakeUnique(renderer->Slot(), next, FolderAccess::AIRead | FolderAccess::AIWrite);
 		return Describe(copy, next);
 	}
 	if (!change)

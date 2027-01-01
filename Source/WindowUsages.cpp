@@ -49,11 +49,12 @@ void WindowUsages::Navigate(const ProjectHistory::Usage& usage)
 	}
 	if (!usage.current && !usage.path.ends_with(".sc"))
 	{
-		if (!revealAsset(usage.path)) message = "Cannot find this file in the Library. Refresh the results.";
+		if (!revealAsset(usage.path))
+			message = "Cannot find this file in the Library. Refresh the results.";
 		return;
 	}
 
-	auto& scene = ScriptUI::Scene();
+	ModuleScene& scene = ScriptUI::Scene();
 	if (scene.Playing())
 	{
 		message = "Stop Play to select a node in the editable scene.";
@@ -61,14 +62,18 @@ void WindowUsages::Navigate(const ProjectHistory::Usage& usage)
 	}
 	auto select = [this, id = usage.object]
 	{
-		auto* object = Scripts::Find(ScriptUI::Scene().Authored(), id);
-		if (object) revealObject(object);
-		else message = "This node has changed or been removed. Refresh the results.";
+		GameObject* object = Scripts::Find(ScriptUI::Scene().Authored(), id);
+		if (object)
+			revealObject(object);
+		else
+			message = "This node has changed or been removed. Refresh the results.";
 	};
 	if (usage.current)
 	{
-		if (scene.Authored()->uuid == rootId && (scene.editingPrefab || scene.CurrentPath() == usage.path)) select();
-		else message = "The open scene has changed. Refresh the results.";
+		if (scene.Authored()->uuid == rootId && (scene.editingPrefab || scene.CurrentPath() == usage.path))
+			select();
+		else
+			message = "The open scene has changed. Refresh the results.";
 	}
 	else if (scene.editingPrefab)
 	{
@@ -94,25 +99,31 @@ void WindowUsages::DrawMatches()
 {
 	std::string follow;
 	int index = 0;
-	for (const auto& usage : results.matches)
+	for (const ProjectHistory::Usage& usage : results.matches)
 	{
 		ImGui::PushID(index++);
 		const bool settings = usage.path == "BuildSettings.json";
 		const bool scene = usage.path.ends_with(".sc");
 		const char* action = "Show in Library";
-		if (settings) action = "Project Settings";
-		else if (usage.current) action = "Select Node";
-		else if (scene) action = "Open Scene";
+		if (settings)
+			action = "Project Settings";
+		else if (usage.current)
+			action = "Select Node";
+		else if (scene)
+			action = "Open Scene";
 
 		ImGui::Separator();
-		if (!usage.label.empty()) ImGui::TextWrapped("%s", usage.label.c_str());
+		if (!usage.label.empty())
+			ImGui::TextWrapped("%s", usage.label.c_str());
 		const char* file = usage.path.empty() ? "Untitled scene" : usage.path.c_str();
 		ImGui::TextWrapped("%s%s", file, usage.current ? " (open)" : "");
-		if (ImGui::SmallButton(action)) Navigate(usage);
+		if (ImGui::SmallButton(action))
+			Navigate(usage);
 		if (!settings && !scene && !usage.current && usage.path != asset)
 		{
 			ImGui::SameLine();
-			if (ImGui::SmallButton("Find Usages")) follow = usage.path;
+			if (ImGui::SmallButton("Find Usages"))
+				follow = usage.path;
 		}
 		ImGui::PopID();
 	}
@@ -144,23 +155,31 @@ void WindowUsages::Update()
 				}
 				ImGui::SameLine();
 			}
-			if (ImGui::Button("Refresh")) Search(asset);
+			if (ImGui::Button("Refresh"))
+				Search(asset);
 			ImGui::SameLine();
 			ImGui::Text("%zu matches", results.matches.size());
 			ImGui::TextWrapped("%s", asset.c_str());
 			ImGui::TextWrapped("Stored references only. Scripts that look up assets at runtime may not appear.");
-			if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());
+			if (!message.empty())
+				ImGui::TextWrapped("%s", message.c_str());
 			if (!results.unreadable.empty() && ImGui::TreeNode("Skipped files", "Skipped %zu unreadable files", results.unreadable.size()))
 			{
-				for (const auto& path : results.unreadable)
+				for (const std::string& path : results.unreadable)
 				{
 					ImGui::TextWrapped("%s", path.c_str());
 				}
 				ImGui::TreePop();
 			}
-			if (ImGui::BeginChild("##Matches")) DrawMatches();
+			if (ImGui::BeginChild("##Matches"))
+				DrawMatches();
 			ImGui::EndChild();
 		}
 	}
 	ImGui::End();
+}
+
+const char* WindowUsages::SettingsKey() const
+{
+	return "FindUsages";
 }

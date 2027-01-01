@@ -8,10 +8,31 @@
 
 class GameObject;
 
-enum class SceneSpace { Local, Global, Grid };
-enum class ScenePlane { XZ, XY, YZ };
-enum class SceneVisibility { Off, Selected, Always };
-enum class SceneHighlight { None, Child, Selected, Preview };
+enum class SceneSpace
+{
+	Local,
+	Global,
+	Grid
+};
+enum class ScenePlane
+{
+	XZ,
+	XY,
+	YZ
+};
+enum class SceneVisibility
+{
+	Off,
+	Selected,
+	Always
+};
+enum class SceneHighlight
+{
+	None,
+	Child,
+	Selected,
+	Preview
+};
 
 struct SceneLayer
 {
@@ -85,6 +106,7 @@ public:
 		bool visible = true;
 	};
 	std::map<std::string, ScriptLayer> scripts;
+
 private:
 	std::filesystem::path file;
 	std::string saved;

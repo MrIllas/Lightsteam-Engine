@@ -2,7 +2,7 @@
 #include "EditorStatusBar.h"
 #include "BackgroundJobManager.h"
 #include "EditorTheme.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include "SceneToolbar.h"
 
 namespace
@@ -35,8 +35,9 @@ namespace
 		}
 		if (!Active(job->status))
 		{
-			const ImU32 color = job->status == Status::Failed ? ImGui::GetColorU32(EditorTheme::Error) :
-				job->status == Status::Completed ? ImGui::GetColorU32(EditorTheme::Success) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
+			const ImU32 color = job->status == Status::Failed ? ImGui::GetColorU32(EditorTheme::Error)
+				: job->status == Status::Completed			  ? ImGui::GetColorU32(EditorTheme::Success)
+															  : ImGui::GetColorU32(ImGuiCol_TextDisabled);
 			draw->AddCircleFilled(center, radius * .62f, color);
 			return;
 		}
@@ -52,18 +53,25 @@ namespace
 		const float em = ImGui::GetFontSize();
 		DrawRing(draw, pos + ImVec2(em, height * .5f), em * .42f, &job);
 		char percentage[16];
-		if (job.total) ImFormatString(percentage, sizeof(percentage), "%.4g%%", ImMin(100., 100. * job.done / job.total));
+		if (job.total)
+			ImFormatString(percentage, sizeof(percentage), "%.4g%%", ImMin(100., 100. * job.done / job.total));
 		if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, pos + ImVec2(width, height)))
 		{
-			if (job.total) ImGui::SetTooltip("%s (%llu/%llu)", percentage, job.done, job.total);
-			else if (job.done) ImGui::SetTooltip("%llu/?", job.done);
+			if (job.total)
+				ImGui::SetTooltip("%s (%llu/%llu)", percentage, job.done, job.total);
+			else if (job.done)
+				ImGui::SetTooltip("%llu/?", job.done);
 		}
-		if (width < 7 * em) return;
+		if (width < 7 * em)
+			return;
 		const int seconds = int(job.elapsed.count() / 1000);
 		char elapsed[32];
-		if (seconds >= 3600) ImFormatString(elapsed, sizeof(elapsed), "%dh %02dm", seconds / 3600, seconds / 60 % 60);
-		else if (seconds >= 60) ImFormatString(elapsed, sizeof(elapsed), "%dm %02ds", seconds / 60, seconds % 60);
-		else ImFormatString(elapsed, sizeof(elapsed), "%ds", seconds);
+		if (seconds >= 3600)
+			ImFormatString(elapsed, sizeof(elapsed), "%dh %02dm", seconds / 3600, seconds / 60 % 60);
+		else if (seconds >= 60)
+			ImFormatString(elapsed, sizeof(elapsed), "%dm %02ds", seconds / 60, seconds % 60);
+		else
+			ImFormatString(elapsed, sizeof(elapsed), "%ds", seconds);
 		const float y = pos.y + (height - em) * .5f;
 		float right = pos.x + width - em * .75f;
 		const ImU32 muted = ImGui::GetColorU32(ImGuiCol_TextDisabled);
@@ -78,18 +86,29 @@ namespace
 		{
 			switch (job.status)
 			{
-			case Status::Completed: detail("Done", muted); break;
-			case Status::Cancelled: detail("Cancelled", muted); break;
-			case Status::Cancelling: detail("Stopping", muted); break;
-			case Status::Failed: detail("Failed", ImGui::GetColorU32(EditorTheme::Error)); break;
-			case Status::Running:
-				if (job.total) detail(percentage, ImGui::GetColorU32(ImGuiCol_PlotHistogram));
-				else detail("Running", muted);
-				break;
+				case Status::Completed:
+					detail("Done", muted);
+					break;
+				case Status::Cancelled:
+					detail("Cancelled", muted);
+					break;
+				case Status::Cancelling:
+					detail("Stopping", muted);
+					break;
+				case Status::Failed:
+					detail("Failed", ImGui::GetColorU32(EditorTheme::Error));
+					break;
+				case Status::Running:
+					if (job.total)
+						detail(percentage, ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+					else
+						detail("Running", muted);
+					break;
 			}
 		}
 		const float left = pos.x + em * 2;
-		if (right > left) ImGui::RenderTextEllipsis(draw, {left, y}, {right, pos.y + height}, right, job.name.c_str(), nullptr, nullptr);
+		if (right > left)
+			ImGui::RenderTextEllipsis(draw, {left, y}, {right, pos.y + height}, right, job.name.c_str(), nullptr, nullptr);
 	}
 }
 
@@ -163,22 +182,26 @@ void EditorStatusBar::DrawTasks(float room)
 	const float more = count > visible ? 3 * em : 0;
 	const float width = count ? ImMin(visible * jobWidth + more, room) : 2.5f * em;
 	tasksHovered = false;
-	if (width > room || width <= more) return;
+	if (width > room || width <= more)
+		return;
 
 	const ImVec2 box(width, height);
 	ImGui::SetCursorPos({ImGui::GetWindowWidth() - width, 0});
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
-	if (ImGui::InvisibleButton("Show tasks", box)) tasksOpen = !tasksOpen;
+	if (ImGui::InvisibleButton("Show tasks", box))
+		tasksOpen = !tasksOpen;
 	tasksHovered = ImGui::IsItemHovered();
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	if (tasksHovered)
 	{
 		draw->AddRectFilled(pos, pos + box, ImGui::GetColorU32(ImGuiCol_ButtonHovered, .6f));
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-		if (!count) ImGui::SetItemTooltip("Background Tasks");
+		if (!count)
+			ImGui::SetItemTooltip("Background Tasks");
 	}
 	draw->AddRectFilled(pos, pos + ImVec2(1, height), ImGui::GetColorU32(ImGuiCol_Border));
-	if (!count) DrawRing(draw, pos + box * .5f, em * .42f, nullptr);
+	if (!count)
+		DrawRing(draw, pos + box * .5f, em * .42f, nullptr);
 	const float span = ImMin(jobWidth, width - more);
 	for (int i = 0; i < visible; ++i)
 	{
@@ -194,14 +217,16 @@ void EditorStatusBar::DrawTasks(float room)
 
 float EditorStatusBar::DrawTaskList(const ImRect& view)
 {
-	if (!tasksOpen) return 0;
+	if (!tasksOpen)
+		return 0;
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float em = ImGui::GetFontSize();
 	const float row = ImGui::GetFrameHeight() + 4;
 	const float margin = 8;
 	const ImVec2 room = view.GetSize();
 	const float available = room.y - SceneToolbar::Height() - 2 * margin;
-	if (available < 2 * row || room.x < 14 * em) return 0;
+	if (available < 2 * row || room.x < 14 * em)
+		return 0;
 
 	BackgroundJobManager& manager = BackgroundJobManager::Instance();
 	const std::vector<BackgroundJobInfo> jobs = manager.Snapshot();
@@ -228,14 +253,17 @@ float EditorStatusBar::DrawTaskList(const ImRect& view)
 		const float button = ImGui::CalcTextSize(clear).x + 2 * ImGui::GetStyle().FramePadding.x;
 		const float title = width - button - em;
 		ImGui::SetCursorPos({0, 0});
-		if (ImGui::InvisibleButton("Collapse tasks", {title, row})) tasksOpen = false;
-		if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+		if (ImGui::InvisibleButton("Collapse tasks", {title, row}))
+			tasksOpen = false;
+		if (ImGui::IsItemHovered())
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 		ImGui::RenderArrow(draw, pos + ImVec2(em * .65f, row * .5f - em * .4f), tint, ImGuiDir_Down, .8f);
-		ImGui::RenderTextEllipsis(draw, pos + ImVec2(2 * em, (row - em) * .5f), pos + ImVec2(title, row),
-			pos.x + title, "Background Tasks", nullptr, nullptr);
+		ImGui::RenderTextEllipsis(
+			draw, pos + ImVec2(2 * em, (row - em) * .5f), pos + ImVec2(title, row), pos.x + title, "Background Tasks", nullptr, nullptr);
 		ImGui::SetCursorPos({width - button - .5f * em, 2});
 		ImGui::BeginDisabled(jobs.empty() || Active(jobs.back().status));
-		if (ImGui::Button(clear)) manager.ClearInactive();
+		if (ImGui::Button(clear))
+			manager.ClearInactive();
 		ImGui::EndDisabled();
 		draw->AddLine(pos + ImVec2(1, row), pos + ImVec2(width - 1, row), edge);
 
@@ -269,17 +297,25 @@ bool EditorStatusBar::TookFocus() const
 
 void EditorStatusBar::Raise() const
 {
-	if (ImGuiWindow* window = ImGui::FindWindowByName(barName)) ImGui::BringWindowToDisplayFront(window);
+	if (ImGuiWindow* window = ImGui::FindWindowByName(barName))
+		ImGui::BringWindowToDisplayFront(window);
 }
 
 bool EditorStatusBar::DismissTasks()
 {
 	const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
 	// The tasks in the bar close the list themselves when the mouse is released.
-	if (!tasksOpen || !clicked || tasksHovered) return false;
+	if (!tasksOpen || !clicked || tasksHovered)
+		return false;
 
 	const ImGuiWindow* hovered = ImGui::GetCurrentContext()->HoveredWindow;
-	if (hovered && hovered->RootWindow->ID == ImHashStr(listName)) return false;
+	if (hovered && hovered->RootWindow->ID == ImHashStr(listName))
+		return false;
 	tasksOpen = false;
 	return true;
+}
+
+void EditorStatusBar::CloseTasks()
+{
+	tasksOpen = false;
 }

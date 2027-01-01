@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include <map>
 #include <set>
 #include <vector>
@@ -23,7 +23,12 @@ public:
 	bool Draw(ModuleEditor& editor, SceneSettings& settings, bool input);
 
 private:
-	enum class Kind { Both, Spatial, NonSpatial };
+	enum class Kind
+	{
+		Both,
+		Spatial,
+		NonSpatial
+	};
 
 	struct View
 	{

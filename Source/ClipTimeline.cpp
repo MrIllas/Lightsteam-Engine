@@ -1,7 +1,7 @@
 #define NOMINMAX
 #include "ClipTimeline.h"
 #include "AnimationWidgets.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +52,8 @@ float ClipTimeline::Snap(float seconds, const View& view) const
 ClipTimeline::Result ClipTimeline::Draw(ImVec2 size, const View& view)
 {
 	Result result;
-	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav;
+	constexpr ImGuiWindowFlags flags =
+		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav;
 	if (ImGui::BeginChild("##Timeline", size, 0, flags))
 	{
 		const float width = ImGui::GetContentRegionAvail().x;
@@ -79,8 +80,10 @@ void ClipTimeline::Zoom(const View& view)
 		pixels = std::max(1.f, right - left) * zoom / shown;
 		scroll = under - (io.MousePos.x - left) / pixels;
 	}
-	else if (io.KeyShift && io.MouseWheel != 0) scroll -= io.MouseWheel * shown / zoom * .1f;
-	if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0)) scroll -= io.MouseDelta.x / pixels;
+	else if (io.KeyShift && io.MouseWheel != 0)
+		scroll -= io.MouseWheel * shown / zoom * .1f;
+	if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0))
+		scroll -= io.MouseDelta.x / pixels;
 	scroll = std::clamp(scroll, 0.f, shown - shown / zoom);
 }
 
@@ -90,10 +93,12 @@ void ClipTimeline::Ruler(const View& view, Result& result)
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float height = ImGui::GetFrameHeight() + 2;
 	ImGui::SetNextItemWidth(left - corner.x - keySize * 3);
-	if (ImGui::InputTextWithHint("##Filter", "Filter tracks", filter.InputBuf, IM_ARRAYSIZE(filter.InputBuf))) filter.Build();
+	if (ImGui::InputTextWithHint("##Filter", "Filter tracks", filter.InputBuf, IM_ARRAYSIZE(filter.InputBuf)))
+		filter.Build();
 	ImGui::SetCursorScreenPos({left - keySize, corner.y});
 	ImGui::InvisibleButton("##Ruler", {std::max(1.f, corner.x + width - left + keySize), height});
-	if (ImGui::IsItemHovered()) Zoom(view);
+	if (ImGui::IsItemHovered())
+		Zoom(view);
 	if (ImGui::IsItemActive())
 	{
 		time = Snap(Time(ImGui::GetMousePos().x), view);
@@ -108,7 +113,8 @@ void ClipTimeline::Ruler(const View& view, Result& result)
 	for (float frame = std::floor(scroll * view.fps / step) * step; frame <= last; frame += step)
 	{
 		const float x = X(frame / view.fps);
-		if (x > corner.x + width) break;
+		if (x > corner.x + width)
+			break;
 		draw.AddLine({x, corner.y}, {x, corner.y + height}, lineColor);
 		draw.AddText({x + 4, corner.y + 3}, textColor, std::to_string(int(frame)).c_str());
 	}
@@ -130,7 +136,8 @@ void ClipTimeline::Tracks(const View& view, Result& result)
 		std::vector<const ClipTrack*> rows;
 		for (const ClipTrack& track : view.tracks)
 		{
-			if (track.kind == Kind::Event || filter.PassFilter(track.name.c_str())) rows.push_back(&track);
+			if (track.kind == Kind::Event || filter.PassFilter(track.name.c_str()))
+				rows.push_back(&track);
 		}
 		const float height = RowHeight();
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -138,15 +145,18 @@ void ClipTimeline::Tracks(const View& view, Result& result)
 		// The button also covers the empty room below the tracks, so a box can start there.
 		ImGui::InvisibleButton("##Keys", {std::max(1.f, room.x), std::max({1.f, room.y, rows.size() * height})},
 			ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
-		if (ImGui::IsItemHovered()) Zoom(view);
+		if (ImGui::IsItemHovered())
+			Zoom(view);
 		if (!reveal.empty())
 		{
 			for (size_t i = 0; i < rows.size(); ++i)
 			{
-				if (rows[i]->name != reveal) continue;
+				if (rows[i]->name != reveal)
+					continue;
 				const float top = i * height;
 				const bool above = top < ImGui::GetScrollY();
-				if (above || top + height > ImGui::GetScrollY() + ImGui::GetWindowHeight()) ImGui::SetScrollY(std::max(0.f, top - height * 2));
+				if (above || top + height > ImGui::GetScrollY() + ImGui::GetWindowHeight())
+					ImGui::SetScrollY(std::max(0.f, top - height * 2));
 			}
 			reveal.clear();
 		}
@@ -158,7 +168,8 @@ void ClipTimeline::Tracks(const View& view, Result& result)
 		for (size_t i = 0; i < rows.size(); ++i)
 		{
 			const ImVec2 corner(origin.x, origin.y + i * height);
-			if (corner.y + height < windowPos.y || corner.y > bottom) continue;
+			if (corner.y + height < windowPos.y || corner.y > bottom)
+				continue;
 			DrawTrack(view, *rows[i], corner, room.x);
 		}
 		draw.PushClipRect({left - keySize, windowPos.y}, {origin.x + room.x, bottom}, true);
@@ -189,8 +200,10 @@ void ClipTimeline::DrawTrack(const View& view, const ClipTrack& track, ImVec2 co
 		const float x = X(key.time);
 		const bool chosen = selected.contains(key);
 		// Imported clips can have a key on every frame. Closer than this, they look the same.
-		if (!chosen && track.kind != Kind::Event && x - previous < 2) continue;
-		if (x > corner.x + width + keySize) break;
+		if (!chosen && track.kind != Kind::Event && x - previous < 2)
+			continue;
+		if (x > corner.x + width + keySize)
+			break;
 		if (track.kind == Kind::Event)
 		{
 			const Json& event = view.events.at(key.event);
@@ -202,7 +215,8 @@ void ClipTimeline::DrawTrack(const View& view, const ClipTrack& track, ImVec2 co
 			}
 			draw.AddText({x + keySize + 4, corner.y + 3}, textColor, event.at("name").get_ref<const std::string&>().c_str());
 		}
-		if (x < left - keySize * 2) continue;
+		if (x < left - keySize * 2)
+			continue;
 		DrawKey(draw, x, middle, chosen ? AnimationWidgets::accent : AnimationWidgets::teal);
 		previous = x;
 	}
@@ -216,7 +230,8 @@ const ClipKey* ClipTimeline::KeyAt(const ClipTrack& track, float x) const
 	for (const ClipKey& key : track.keys)
 	{
 		const float distance = std::abs(X(key.time) - x);
-		if (distance >= nearest) continue;
+		if (distance >= nearest)
+			continue;
 		nearest = distance;
 		found = &key;
 	}
@@ -245,8 +260,10 @@ void ClipTimeline::Input(const View& view, const std::vector<const ClipTrack*>& 
 	if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !dragging)
 	{
 		const ClipKey* key = overRow && overKeys ? KeyAt(*rows[row], mouse.x) : nullptr;
-		if (key && !selected.contains(*key)) selected = {*key};
-		if (overRow) result.chosen = rows[row];
+		if (key && !selected.contains(*key))
+			selected = {*key};
+		if (overRow)
+			result.chosen = rows[row];
 		result.menu = true;
 	}
 	if (ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -254,15 +271,19 @@ void ClipTimeline::Input(const View& view, const std::vector<const ClipTrack*>& 
 		pressedAt = mouse;
 		Click(rows, overRow ? row : -1, result);
 	}
-	if (press == Press::None) return;
+	if (press == Press::None)
+		return;
 	if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
-		if (press == Press::Key && view.editable && !selected.empty()) MoveKeys(view, result);
-		if (press == Press::Box) SelectBox(rows, origin);
+		if (press == Press::Key && view.editable && !selected.empty())
+			MoveKeys(view, result);
+		if (press == Press::Box)
+			SelectBox(rows, origin);
 		return;
 	}
 	// A click without a drag leaves only its key selected.
-	if (press == Press::Key && !dragging && !ImGui::GetIO().KeyCtrl) selected = {grabbed};
+	if (press == Press::Key && !dragging && !ImGui::GetIO().KeyCtrl)
+		selected = {grabbed};
 	press = Press::None;
 	dragging = false;
 }
@@ -271,7 +292,8 @@ void ClipTimeline::Click(const std::vector<const ClipTrack*>& rows, int row, Res
 {
 	const bool add = ImGui::GetIO().KeyCtrl;
 	const float x = pressedAt.x;
-	if (row >= 0) result.chosen = rows[row];
+	if (row >= 0)
+		result.chosen = rows[row];
 	if (x < left - keySize * 2)
 	{
 		press = Press::Name;
@@ -294,7 +316,8 @@ void ClipTimeline::Click(const std::vector<const ClipTrack*>& rows, int row, Res
 		press = Press::Name;
 		return;
 	}
-	if (!add && !selected.contains(*key)) selected.clear();
+	if (!add && !selected.contains(*key))
+		selected.clear();
 	selected.insert(*key);
 	if (!add)
 	{
@@ -307,13 +330,15 @@ void ClipTimeline::MoveKeys(const View& view, Result& result)
 {
 	if (!dragging)
 	{
-		if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+		if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+			return;
 		dragging = true;
 		firstTime = std::ranges::min_element(selected, {}, &ClipKey::time)->time;
 		lastTime = std::ranges::max_element(selected, {}, &ClipKey::time)->time;
 		result.drag = Drag::Started;
 	}
-	else result.drag = Drag::Moved;
+	else
+		result.drag = Drag::Moved;
 	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 	{
 		result.drag = Drag::Cancelled;
@@ -332,7 +357,8 @@ void ClipTimeline::MoveKeys(const View& view, Result& result)
 
 void ClipTimeline::SelectBox(const std::vector<const ClipTrack*>& rows, ImVec2 origin)
 {
-	if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+	if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+		return;
 	const ImVec2 mouse = ImGui::GetMousePos();
 	const ImVec2 low(std::min(mouse.x, pressedAt.x), std::min(mouse.y, pressedAt.y));
 	const ImVec2 high(std::max(mouse.x, pressedAt.x), std::max(mouse.y, pressedAt.y));
@@ -341,14 +367,31 @@ void ClipTimeline::SelectBox(const std::vector<const ClipTrack*>& rows, ImVec2 o
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
 		const float middle = origin.y + (i + .5f) * height;
-		if (middle < low.y || middle > high.y) continue;
+		if (middle < low.y || middle > high.y)
+			continue;
 		for (const ClipKey& key : rows[i]->keys)
 		{
 			const float x = X(key.time);
-			if (x >= low.x && x <= high.x) selected.insert(key);
+			if (x >= low.x && x <= high.x)
+				selected.insert(key);
 		}
 	}
 	ImDrawList& draw = *ImGui::GetWindowDrawList();
 	draw.AddRectFilled(low, high, ImGui::GetColorU32(ImGuiCol_DragDropTarget, .15f));
 	draw.AddRect(low, high, ImGui::GetColorU32(ImGuiCol_DragDropTarget));
+}
+
+void ClipTimeline::Reveal(const std::string& track)
+{
+	reveal = track;
+}
+
+float ClipTimeline::X(float seconds) const
+{
+	return left + (seconds - scroll) * pixels;
+}
+
+float ClipTimeline::Time(float x) const
+{
+	return scroll + (x - left) / pixels;
 }

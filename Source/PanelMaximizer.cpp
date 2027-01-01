@@ -46,13 +46,16 @@ void PanelMaximizer::BeginPanels()
 
 void PanelMaximizer::EndPanels()
 {
-	if (!tabOrder.empty()) RestoreTabs();
+	if (!tabOrder.empty())
+		RestoreTabs();
 
 	// A panel that just opened needs a frame to receive its dock node.
-	if (requested && (!requested->enabled || Maximize(*requested))) requested = nullptr;
+	if (requested && (!requested->enabled || Maximize(*requested)))
+		requested = nullptr;
 
 	// Maximization is temporary. Keep the saved layout untouched until it is restored.
-	if (panel) ImGui::GetCurrentContext()->SettingsDirtyTimer = 0.0f;
+	if (panel)
+		ImGui::GetCurrentContext()->SettingsDirtyTimer = 0.0f;
 }
 
 void PanelMaximizer::Forget(Window& closed)
@@ -72,12 +75,14 @@ bool PanelMaximizer::Maximize(Window& target)
 	ImGuiContext& context = *ImGui::GetCurrentContext();
 	ImGuiWindow* window = Find(target);
 	ImGuiDockNode* root = Root(window);
-	if (!root || !root->HostWindow) return false;
+	if (!root || !root->HostWindow)
+		return false;
 
 	for (Window* other : windows)
 	{
 		ImGuiWindow* neighbor = Find(*other);
-		if (other == &target || !other->enabled || Root(neighbor) != root) continue;
+		if (other == &target || !other->enabled || Root(neighbor) != root)
+			continue;
 
 		other->enabled = false;
 		other->hidden = true;
@@ -98,7 +103,8 @@ bool PanelMaximizer::Maximize(Window& target)
 		root->CentralNode->SetLocalFlags(root->CentralNode->LocalFlags & ~ImGuiDockNodeFlags_CentralNode);
 	}
 
-	if (root->IsFloatingNode()) MaximizeFloating(*root, *window);
+	if (root->IsFloatingNode())
+		MaximizeFloating(*root, *window);
 
 	// The tab moves away from the cursor, so do not treat the held button as a drag.
 	context.MovingWindow = nullptr;
@@ -126,7 +132,8 @@ void PanelMaximizer::Reset()
 
 void PanelMaximizer::Restore()
 {
-	if (!panel) return;
+	if (!panel)
+		return;
 
 	ImGuiContext* context = ImGui::GetCurrentContext();
 	ImGuiWindow* window = Find(*panel);
@@ -139,7 +146,8 @@ void PanelMaximizer::Restore()
 	// A lone floating panel keeps following the cursor while its tab is dragged.
 	ImGuiDockNode* root = ImGui::DockContextFindNodeByID(context, rootId);
 	const bool following = Dragged() && window->DockNode == root;
-	if (!following) window->Pos = windowPos;
+	if (!following)
+		window->Pos = windowPos;
 
 	if (root && root->IsFloatingNode())
 	{
@@ -163,8 +171,10 @@ void PanelMaximizer::Restore()
 	tabOrder.clear();
 	for (Window* other : windows)
 	{
-		if (ImGuiWindow* neighbor = Find(*other)) tabOrder.emplace_back(neighbor, neighbor->DockOrder);
-		if (!other->hidden) continue;
+		if (ImGuiWindow* neighbor = Find(*other))
+			tabOrder.emplace_back(neighbor, neighbor->DockOrder);
+		if (!other->hidden)
+			continue;
 
 		// Only a panel opened by the user takes the focus.
 		other->keepFocus = !other->enabled;
@@ -179,15 +189,19 @@ void PanelMaximizer::Restore()
 void PanelMaximizer::RestoreTabs()
 {
 	// Returning tabs are appended after the ones that stayed. Put them back in order.
-	for (const auto& [window, order] : tabOrder)
+	for (const std::pair<ImGuiWindow*, short>& windowEntry : tabOrder)
 	{
+		ImGuiWindow* const& window = windowEntry.first;
+		const short& order = windowEntry.second;
 		window->DockOrder = order;
 	}
-	for (const auto& [window, order] : tabOrder)
+	for (const std::pair<ImGuiWindow*, short>& windowEntry : tabOrder)
 	{
-		if (!window->DockNode || !window->DockNode->TabBar) continue;
+		ImGuiWindow* const& window = windowEntry.first;
+		if (!window->DockNode || !window->DockNode->TabBar)
+			continue;
 
-		auto& tabs = window->DockNode->TabBar->Tabs;
+		ImVector<ImGuiTabItem>& tabs = window->DockNode->TabBar->Tabs;
 		std::stable_sort(tabs.begin(), tabs.end(), [](const ImGuiTabItem& a, const ImGuiTabItem& b)
 		{
 			return TabOrder(a) < TabOrder(b);
@@ -205,7 +219,8 @@ Window* PanelMaximizer::ToggledPanel() const
 		for (Window* candidate : windows)
 		{
 			const ImGuiWindow* window = candidate->enabled ? Find(*candidate) : nullptr;
-			if (window && window->DockNode && context.HoveredId == window->TabId) return candidate;
+			if (window && window->DockNode && context.HoveredId == window->TabId)
+				return candidate;
 		}
 	}
 
@@ -216,12 +231,14 @@ bool PanelMaximizer::LayoutChanged() const
 {
 	for (const Window* other : windows)
 	{
-		if (other == panel || !other->enabled) continue;
+		if (other == panel || !other->enabled)
+			continue;
 
 		const ImGuiWindow* window = Find(*other);
 		const bool opened = !window || !window->WasActive;
 		const ImGuiDockNode* root = Root(window);
-		if (opened || (root && root->ID == rootId)) return true;
+		if (opened || (root && root->ID == rootId))
+			return true;
 	}
 	return false;
 }
@@ -230,4 +247,9 @@ bool PanelMaximizer::Dragged() const
 {
 	const ImGuiWindow* moving = ImGui::GetCurrentContext()->MovingWindow;
 	return moving && moving == Find(*panel) && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+}
+
+const Window* PanelMaximizer::Maximized() const
+{
+	return panel;
 }

@@ -30,7 +30,7 @@ namespace Docs
 	{
 	public:
 		void Load(const std::filesystem::path& directory);
-		size_t Version() const { return version; }
+		size_t Version() const;
 		std::map<std::string, Page> pages;
 		std::string Resolve(std::string_view from, std::string_view link) const;
 		std::vector<Hit> Search(std::string_view query, bool automatic = false) const;

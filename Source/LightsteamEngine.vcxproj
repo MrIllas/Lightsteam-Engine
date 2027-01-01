@@ -28,6 +28,7 @@
     <ResourceCompile Include="Lightsteam.rc" />
     <Image Include="..\Resources\icons\Logo\logo.ico" />
     <ClCompile Include="ShaderAuthoring.cpp" />
+    <ClInclude Include="WindowAnimation.h" />
     <ClInclude Include="ShaderAuthoring.h" />
     <ClInclude Include="BakedLightingEditor.h" />
     <ClInclude Include="ScenePreviews.h" />
@@ -56,10 +57,10 @@
     <ClCompile Include="CurveEditor.cpp" />
     <ClCompile Include="ScriptInspector.cpp" />
     <ClCompile Include="External\GPUDetect\DeviceId.cpp" />
-    <ClInclude Include="ImGuiColorTextEditUtilities.h" />
-    <ClCompile Include="ImGuiColorTextEditUtilities.cpp" />
-    <ClInclude Include="MathGeoLibUtilities.h" />
-    <ClCompile Include="MathGeoLibUtilities.cpp" />
+    <ClInclude Include="Tools\ImGuiColorTextEditUtilities.h" />
+    <ClCompile Include="Tools\ImGuiColorTextEditUtilities.cpp" />
+    <ClInclude Include="EmberMath.h" />
+    <ClCompile Include="EmberMath.cpp" />
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp" />
     <ClCompile Include="External\ImGuiFileDialog\ImGuiFileDialog.cpp" />
     <ClCompile Include="External\ImGui\misc\cpp\imgui_stdlib.cpp" />
@@ -125,7 +126,6 @@
     <ClInclude Include="EmberMedia.h" />
     <ClCompile Include="EmberBrowser.cpp" />
     <ClInclude Include="EmberBrowser.h" />
-    <ClInclude Include="EmberPaths.h" />
     <ClCompile Include="EmberSkills.cpp" />
     <ClCompile Include="EmberResearch.cpp" />
     <ClCompile Include="EmberKnowledge.cpp" />

@@ -67,19 +67,19 @@ namespace Ember
 		void Update();
 		void Shutdown(); // Waits for the practice editors to close and saves the finished runs.
 
-		Phase GetPhase() const { return phase; }
-		bool Running() const { return phase != Phase::Idle && phase != Phase::Finished; }
-		bool Stopping() const { return stopping; }
-		const std::string& SavedFolder() const { return savedFolder; } // What Ember made. Empty until the first run is in the project.
-		const std::string& SavedNotes() const { return savedNotes; }
-		const std::string& Message() const { return message; }
+		Phase GetPhase() const;
+		bool Running() const;
+		bool Stopping() const;
+		const std::string& SavedFolder() const; // What Ember made. Empty until the first run is in the project.
+		const std::string& SavedNotes() const;
+		const std::string& Message() const;
 		std::string Status() const;
 		std::pair<int, int> Progress() const; // Finished and planned runs of the current phase.
-		const Usage& Spent() const { return spent; }
+		const Usage& Spent() const;
 		const EvolveEmberOptions& Options() const;
-		const Profile& Tuned() const { return tuned; }
-		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
-		const PracticeReport& Report() const { return report; }
+		const Profile& Tuned() const;
+		const Profile& Coach() const; // Suggests changes and scores results.
+		const PracticeReport& Report() const;
 		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric = Metric::Result);
 		const std::string& FinalPatch() const;
 		const std::string& FinalPath() const;

@@ -30,7 +30,7 @@ namespace
 
 	uint64_t ShaderRevision(const std::string& id)
 	{
-		auto* resource = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+		ResourceShader* resource = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
 		return resource && resource->GetShader() ? resource->GetShader()->Revision() : 0;
 	}
 
@@ -63,12 +63,16 @@ namespace
 	LibraryThumbnails::Preview LoadRadiancePreview(const std::string& path, int resolution)
 	{
 		std::ifstream file(path, std::ios::binary | std::ios::ate);
-		const auto size = file.tellg();
-		if (size < 128) return {};
+		const std::fpos<_Mbstatet> size = file.tellg();
+		if (size < 128)
+			return {};
 		file.seekg(0);
 		std::string header(128, 0);
-		if (!file.read(header.data(), header.size())) return {};
-		const auto [width, height] = Radiance::Dimensions(header, size_t(size));
+		if (!file.read(header.data(), header.size()))
+			return {};
+		const std::pair<int, int> widthPair = Radiance::Dimensions(header, size_t(size));
+		const int& width = widthPair.first;
+		const int& height = widthPair.second;
 		const int w = std::min(resolution, width), h = w / 2;
 		std::vector<float> row(width * 4);
 		std::vector<uint8_t> pixels(w * h * 4);
@@ -76,7 +80,8 @@ namespace
 		{
 			int sy = (2 * y + 1) * height / (2 * h);
 			file.seekg(128 + std::streamoff(sy) * width * 16);
-			if (!file.read(reinterpret_cast<char*>(row.data()), std::streamsize(width) * 16)) return {};
+			if (!file.read(reinterpret_cast<char*>(row.data()), std::streamsize(width) * 16))
+				return {};
 			for (int x = 0; x < w; ++x)
 			{
 				int sx = (2 * x + 1) * width / (2 * w);
@@ -88,22 +93,25 @@ namespace
 
 	LibraryThumbnails::Preview LoadPreview(const std::filesystem::path& path, int previewSize)
 	{
-		const auto bytes = GameFiles::Read(path);
+		const std::string bytes = GameFiles::Read(path);
 		PreviewImage image;
 		if (bytes.empty() || !ilLoadL(IL_TYPE_UNKNOWN, bytes.data(), static_cast<ILuint>(bytes.size())) ||
-			!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE)) return {};
+			!ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+			return {};
 
 		int width = ilGetInteger(IL_IMAGE_WIDTH);
 		int height = ilGetInteger(IL_IMAGE_HEIGHT);
 		int originalWidth = width, originalHeight = height;
-		if (width <= 0 || height <= 0) return {};
+		if (width <= 0 || height <= 0)
+			return {};
 		const int longest = std::max(width, height);
 		if (longest > previewSize)
 		{
 			width = std::max(1, width * previewSize / longest);
 			height = std::max(1, height * previewSize / longest);
 			iluImageParameter(ILU_FILTER, ILU_BILINEAR);
-			if (!iluScale(width, height, 1)) return {};
+			if (!iluScale(width, height, 1))
+				return {};
 		}
 		return {Graphics::CreateTexture(width, height, ilGetData()), width, height, false, originalWidth, originalHeight};
 	}
@@ -123,32 +131,34 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 	const bool radiance = Radiance::IsSource(resource.GetAssetsFile());
 	if (resource.texture && !radiance)
 	{
-		const auto& texture = resource.texture->texture;
+		const Texture& texture = resource.texture->texture;
 		if (texture.w && texture.h && Graphics::IsTexture(texture.id))
 		{
 			return {texture.id, static_cast<int>(texture.w), static_cast<int>(texture.h), true};
 		}
 	}
 
-	const auto id = resource.GetUUID();
+	const std::string id = resource.GetUUID();
 	const int resolution = displaySize > 128 ? 256 : 128;
 	const double now = ImGui::GetTime();
-	auto found = cache.find(id);
+	std::unordered_map<std::string, LibraryThumbnails::Cached>::iterator found = cache.find(id);
 	if (found != cache.end())
 	{
-		auto& entry = found->second;
-		if (entry.lastUsed == frame) return entry.preview;
+		LibraryThumbnails::Cached& entry = found->second;
+		if (entry.lastUsed == frame)
+			return entry.preview;
 		entry.lastUsed = frame;
 		if (!remaining || (entry.resolution >= resolution && now < entry.checkAfter))
 		{
 			return entry.preview;
 		}
 	}
-	if (!remaining) return {};
+	if (!remaining)
+		return {};
 
-	const auto path = Projects::FromUtf8(resource.GetAssetsFile());
+	const std::filesystem::path path = Projects::FromUtf8(resource.GetAssetsFile());
 	std::error_code error;
-	const auto modified = std::filesystem::last_write_time(path, error);
+	const std::filesystem::file_time_type modified = std::filesystem::last_write_time(path, error);
 	if (found != cache.end() && found->second.resolution >= resolution && found->second.modified == modified)
 	{
 		found->second.checkAfter = now + 1;
@@ -156,15 +166,18 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 	}
 
 	// Cache failures too, until the source changes.
-	auto* reserved = Reserve(id, resolution, Slots(resolution));
-	if (!reserved) return {};
-	auto& entry = *reserved;
+	LibraryThumbnails::Cached* reserved = Reserve(id, resolution, Slots(resolution));
+	if (!reserved)
+		return {};
+	LibraryThumbnails::Cached& entry = *reserved;
 	entry.modified = modified;
 	entry.checkAfter = now + 1;
 	try
 	{
-		if (!error && radiance) entry.preview = LoadRadiancePreview(resource.GetProjectFile(), resolution);
-		else if (!error) entry.preview = LoadPreview(path, resolution);
+		if (!error && radiance)
+			entry.preview = LoadRadiancePreview(resource.GetProjectFile(), resolution);
+		else if (!error)
+			entry.preview = LoadPreview(path, resolution);
 	}
 	catch (const std::exception& exception)
 	{
@@ -175,39 +188,45 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 
 LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceMaterial& resource, float displaySize)
 {
-	const auto id = resource.GetUUID();
+	const std::string id = resource.GetUUID();
 	int resolution = 128;
-	if (displaySize > 128) resolution = 256;
-	else if (displaySize <= 48) resolution = 64;
-	auto found = cache.find(id);
+	if (displaySize > 128)
+		resolution = 256;
+	else if (displaySize <= 48)
+		resolution = 64;
+	std::unordered_map<std::string, LibraryThumbnails::Cached>::iterator found = cache.find(id);
 	if (found != cache.end())
 	{
-		auto& entry = found->second;
-		if (entry.lastUsed == frame) return entry.preview;
+		LibraryThumbnails::Cached& entry = found->second;
+		if (entry.lastUsed == frame)
+			return entry.preview;
 		entry.lastUsed = frame;
-		if (!remaining || !Graphics::Recording()) return entry.preview;
-		if (entry.resolution >= resolution && entry.resources == Resource::Changes() &&
-			entry.materialRevision == resource.Revision() && entry.shaderRevision == ShaderRevision(entry.shader))
+		if (!remaining || !Graphics::Recording())
+			return entry.preview;
+		if (entry.resolution >= resolution && entry.resources == Resource::Changes() && entry.materialRevision == resource.Revision() &&
+			entry.shaderRevision == ShaderRevision(entry.shader))
 		{
 			return entry.preview;
 		}
 	}
-	if (!remaining || !Graphics::Recording()) return {};
+	if (!remaining || !Graphics::Recording())
+		return {};
 
 	// Each color target also owns a depth image.
 	const size_t slots = resolution == 64 ? 1 : 2 * Slots(resolution);
-	auto* entry = Reserve(id, resolution, slots);
-	if (!entry) return {};
+	LibraryThumbnails::Cached* entry = Reserve(id, resolution, slots);
+	if (!entry)
+		return {};
 	try
 	{
 		if (!materialPreview || materialPreview->Revision() != Resource::Changes())
 		{
 			materialPreview = std::make_unique<AssetPreview>(resource);
 		}
-		if (auto surface = resource.Get())
+		if (std::shared_ptr<Material> surface = resource.Get())
 		{
 			entry->shader = surface->ShaderId();
-			const auto image = materialPreview->Thumbnail(surface, resolution);
+			const Graphics::Handle image = materialPreview->Thumbnail(surface, resolution);
 			entry->preview = {image, resolution, resolution, true};
 		}
 	}
@@ -226,13 +245,18 @@ LibraryThumbnails::Cached* LibraryThumbnails::Reserve(const std::string& id, int
 	Remove(id);
 	while (usedSlots + slots > cacheLimit)
 	{
-		const auto oldest = std::ranges::min_element(cache, {}, [](const auto& pair) { return pair.second.lastUsed; });
+		const std::unordered_map<std::string, LibraryThumbnails::Cached>::iterator oldest =
+			std::ranges::min_element(cache, {}, [](const std::pair<const std::string, LibraryThumbnails::Cached>& pair)
+		{
+			return pair.second.lastUsed;
+		});
 		// Never evict a texture referenced by this frame's draw list.
-		if (oldest->second.lastUsed == frame) return nullptr;
+		if (oldest->second.lastUsed == frame)
+			return nullptr;
 		Remove(oldest->first);
 	}
 	--remaining;
-	auto& entry = cache[id];
+	LibraryThumbnails::Cached& entry = cache[id];
 	entry.resolution = resolution;
 	entry.slots = slots;
 	usedSlots += slots;
@@ -244,7 +268,8 @@ void LibraryThumbnails::Remove(const std::string& id)
 {
 	models.Remove(id);
 	const std::unordered_map<std::string, Cached>::iterator it = cache.find(id);
-	if (it == cache.end()) return;
+	if (it == cache.end())
+		return;
 	usedSlots -= it->second.slots;
 	Graphics::Destroy(it->second.preview.handle);
 	cache.erase(it);

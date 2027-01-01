@@ -17,7 +17,8 @@ namespace
 		Crc crc = reinterpret_cast<Crc>(GetProcAddress(dll, "crc32"));
 		Zlib()
 		{
-			if (!bound || !zip || !crc) throw std::runtime_error("Missing zlib compression support.");
+			if (!bound || !zip || !crc)
+				throw std::runtime_error("Missing zlib compression support.");
 		}
 	};
 }
@@ -46,8 +47,9 @@ void GameArchive::Dword(uint32_t value)
 
 uint32_t GameArchive::Position()
 {
-	auto pos = out.tellp();
-	if (pos < 0 || pos >= UINT32_MAX) throw std::runtime_error("ZIP exceeds 4 GiB. Disable compression.");
+	std::fpos<_Mbstatet> pos = out.tellp();
+	if (pos < 0 || pos >= UINT32_MAX)
+		throw std::runtime_error("ZIP exceeds 4 GiB. Disable compression.");
 	return uint32_t(pos);
 }
 
@@ -77,9 +79,9 @@ void GameArchive::Add(const std::string& path, const std::string& bytes)
 		throw std::runtime_error("ZIP limit exceeded. Disable compression.");
 	}
 	static const Zlib lib;
-	auto size = uint32_t(bytes.size());
+	uint32_t size = uint32_t(bytes.size());
 	bool stream = path.starts_with("Audio/");
-	auto length = stream ? 0u : lib.bound(size);
+	Zlib::Size length = stream ? 0u : lib.bound(size);
 	std::string compressed(length, '\0');
 	if (!stream && (lib.zip(compressed.data(), &length, bytes.data(), size, 6) != 0 || length < 6))
 	{
@@ -87,8 +89,7 @@ void GameArchive::Add(const std::string& path, const std::string& bytes)
 	}
 	// ZIP uses raw DEFLATE without zlib's two-byte header and four-byte Adler checksum.
 	bool deflate = !stream && length - 6 < size;
-	Entry entry{path, Position(), lib.crc(0, bytes.data(), size), deflate ? uint32_t(length - 6) : size,
-		size, uint16_t(deflate ? 8 : 0)};
+	Entry entry{path, Position(), lib.crc(0, bytes.data(), size), deflate ? uint32_t(length - 6) : size, size, uint16_t(deflate ? 8 : 0)};
 	directory.push_back(entry);
 	Dword(0x04034b50);
 	Header(entry);
@@ -98,9 +99,10 @@ void GameArchive::Add(const std::string& path, const std::string& bytes)
 
 void GameArchive::Finish()
 {
-	if (!out.is_open()) return;
-	auto start = Position();
-	for (auto& entry : directory)
+	if (!out.is_open())
+		return;
+	uint32_t start = Position();
+	for (GameArchive::Entry& entry : directory)
 	{
 		Dword(0x02014b50);
 		Word(20);
@@ -112,7 +114,7 @@ void GameArchive::Finish()
 		Dword(entry.offset);
 		out.write(entry.name.data(), entry.name.size());
 	}
-	auto size = Position() - start;
+	uint32_t size = Position() - start;
 	Dword(0x06054b50);
 	Word(0);
 	Word(0);

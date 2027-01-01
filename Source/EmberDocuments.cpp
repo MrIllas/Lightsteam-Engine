@@ -14,24 +14,28 @@ namespace Ember
 {
 	Picture PdfPage(const fs::path& path, int page, int& pages)
 	{
-		auto bytes = std::async(std::launch::async, [&]
+		std::string bytes = std::async(std::launch::async, [&]
 		{
 			using namespace winrt::Windows;
 			winrt::init_apartment();
 			struct End
 			{
-				~End() { winrt::uninit_apartment(); }
+				~End()
+				{
+					winrt::uninit_apartment();
+				}
 			} end;
-			auto file = Storage::StorageFile::GetFileFromPathAsync(fs::absolute(path).wstring()).get();
-			auto doc = Data::Pdf::PdfDocument::LoadFromFileAsync(file).get();
+			winrt::Windows::Storage::StorageFile file = Storage::StorageFile::GetFileFromPathAsync(fs::absolute(path).wstring()).get();
+			winrt::Windows::Data::Pdf::PdfDocument doc = Data::Pdf::PdfDocument::LoadFromFileAsync(file).get();
 			pages = doc.PageCount();
-			auto current = doc.GetPage(page);
+			winrt::Windows::Data::Pdf::PdfPage current = doc.GetPage(page);
 			Storage::Streams::InMemoryRandomAccessStream output;
 			Data::Pdf::PdfPageRenderOptions settings;
 			settings.DestinationWidth(1500);
 			current.RenderToStreamAsync(output, settings).get();
 			current.Close();
-			if (output.Size() > 32 * 1024 * 1024) throw std::runtime_error("PDF page too large.");
+			if (output.Size() > 32 * 1024 * 1024)
+				throw std::runtime_error("PDF page too large.");
 			Storage::Streams::DataReader reader(output.GetInputStreamAt(0));
 			std::string data(reader.LoadAsync(uint32_t(output.Size())).get(), '\0');
 			reader.ReadBytes({(uint8_t*)data.data(), (uint8_t*)data.data() + data.size()});
@@ -42,10 +46,10 @@ namespace Ember
 
 	std::string DescribeDocument(const fs::path& path)
 	{
-		const auto suffix = Extension(Utf8(path));
+		const std::string suffix = Extension(Utf8(path));
 		bool listing = suffix == ".zip" || suffix == ".7z";
-		auto file = Utf8(fs::absolute(path));
-		const auto mount = "__ember_" + LS_UUID::Generate();
+		std::string file = Utf8(fs::absolute(path));
+		const std::string mount = "__ember_" + LS_UUID::Generate();
 		if (!PHYSFS_isInit() || !PHYSFS_mount(file.c_str(), mount.c_str(), 1))
 		{
 			throw std::runtime_error("Cannot open this document or archive.");
@@ -53,22 +57,29 @@ namespace Ember
 		struct Close
 		{
 			const std::string& file;
-			~Close() { PHYSFS_unmount(file.c_str()); }
+			~Close()
+			{
+				PHYSFS_unmount(file.c_str());
+			}
 		} close{file};
 		std::string text;
 		size_t entries = 0, expanded = 0;
 		auto visit = [&](auto& self, const std::string& base, int depth) -> void
 		{
-			if (depth > 24) throw std::runtime_error("Archive nesting limit exceeded.");
-			auto folder = mount + "/" + base;
+			if (depth > 24)
+				throw std::runtime_error("Archive nesting limit exceeded.");
+			std::string folder = mount + "/" + base;
 			std::unique_ptr<char*, decltype(&PHYSFS_freeList)> names(PHYSFS_enumerateFiles(folder.c_str()), PHYSFS_freeList);
-			if (!names) throw std::runtime_error("Cannot list the archive.");
-			for (auto list = names.get(); *list; ++list)
+			if (!names)
+				throw std::runtime_error("Cannot list the archive.");
+			for (char** list = names.get(); *list; ++list)
 			{
-				if (++entries > 10000) throw std::runtime_error("Too many archive entries.");
-				auto entry = base + *list, absolute = mount + "/" + entry;
+				if (++entries > 10000)
+					throw std::runtime_error("Too many archive entries.");
+				std::string entry = base + *list, absolute = mount + "/" + entry;
 				PHYSFS_Stat stat{};
-				if (!PHYSFS_stat(absolute.c_str(), &stat)) continue;
+				if (!PHYSFS_stat(absolute.c_str(), &stat))
+					continue;
 				if (stat.filetype == PHYSFS_FILETYPE_DIRECTORY)
 				{
 					self(self, entry + "/", depth + 1);
@@ -79,7 +90,10 @@ namespace Ember
 					text += entry + "    " + SizeLabel(stat.filesize) + "\n";
 					continue;
 				}
-				if (!entry.ends_with(".xml") || !(entry == "word/document.xml" || entry.starts_with("ppt/slides/slide") || entry == "xl/sharedStrings.xml" || entry.starts_with("xl/worksheets/sheet"))) continue;
+				if (!entry.ends_with(".xml") ||
+					!(entry == "word/document.xml" || entry.starts_with("ppt/slides/slide") || entry == "xl/sharedStrings.xml" ||
+						entry.starts_with("xl/worksheets/sheet")))
+					continue;
 				if (stat.filesize < 0 || (expanded += stat.filesize) > 16 * 1024 * 1024)
 				{
 					throw std::runtime_error("Document exceeds the text extraction limit.");
@@ -91,7 +105,8 @@ namespace Ember
 					throw std::runtime_error("Incomplete document.");
 				}
 				pugi::xml_document document;
-				if (!document.load_buffer(xml.data(), xml.size())) throw std::runtime_error("Invalid document XML.");
+				if (!document.load_buffer(xml.data(), xml.size()))
+					throw std::runtime_error("Invalid document XML.");
 				text += "\n" + entry + "\n";
 				struct Walker : pugi::xml_tree_walker
 				{
@@ -99,7 +114,8 @@ namespace Ember
 					bool for_each(pugi::xml_node& node) override
 					{
 						std::string_view tag = node.name();
-						if (tag == "w:p" || tag == "a:p" || tag == "row") *out += "\n";
+						if (tag == "w:p" || tag == "a:p" || tag == "row")
+							*out += "\n";
 						if (tag == "w:t" || tag == "a:t" || tag == "t" || tag == "v")
 						{
 							*out += node.child_value();
@@ -113,7 +129,8 @@ namespace Ember
 			}
 		};
 		visit(visit, "", 0);
-		if (text.empty()) throw std::runtime_error("No readable content found.");
+		if (text.empty())
+			throw std::runtime_error("No readable content found.");
 		return text;
 	}
 }

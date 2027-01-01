@@ -22,3 +22,18 @@ void TileHover::Postpone()
 {
 	start = ImGui::GetTime() + 60;
 }
+
+bool TileHover::Is(const std::string& tile) const
+{
+	return key == tile;
+}
+
+bool TileHover::Left(int frame) const
+{
+	return lastFrame != frame;
+}
+
+const std::string& TileHover::Key() const
+{
+	return key;
+}

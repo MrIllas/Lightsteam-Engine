@@ -1,4 +1,5 @@
 #include "Loggs.h"
+#include <utility>
 #include "Globals.h"
 
 #include <atlstr.h>
@@ -7,19 +8,20 @@ Loggs* Loggs::instance = nullptr;
 
 Loggs* Loggs::Instance()
 {
-	if (instance == nullptr) instance = new Loggs();
+	if (instance == nullptr)
+		instance = new Loggs();
 	return instance;
 }
 
 bool Loggs::HasInstance()
 {
-	if (instance == nullptr) return false;
-	else return true;
+	return instance != nullptr;
 }
 
 void Loggs::Delete()
 {
-	if (instance != nullptr) RELEASE(instance);
+	if (instance != nullptr)
+		RELEASE(instance);
 }
 
 static void WriteLog(const char file[], int line, LOG_TYPE type, LOG_SOURCE source, const char* format, va_list ap)
@@ -31,7 +33,8 @@ static void WriteLog(const char file[], int line, LOG_TYPE type, LOG_SOURCE sour
 	_vsnprintf_s(tmpString, sizeof(tmpString), _TRUNCATE, format, ap);
 	_snprintf_s(tmpString2, sizeof(tmpString2), _TRUNCATE, "\n%s(%d) : %s", file, line, tmpString);
 	OutputDebugString(tmpString2);
-	if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION", nullptr, 0)) fprintf(stderr, "%s\n", tmpString);
+	if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION", nullptr, 0))
+		fprintf(stderr, "%s\n", tmpString);
 
 	// Time
 	std::string stt;
@@ -40,14 +43,12 @@ static void WriteLog(const char file[], int line, LOG_TYPE type, LOG_SOURCE sour
 
 	GetLocalTime(&st);
 
-	cstrMessage.Format("[%02d:%02d:%02d]",
-		st.wHour,
-		st.wMinute,
-		st.wSecond);
+	cstrMessage.Format("[%02d:%02d:%02d]", st.wHour, st.wMinute, st.wSecond);
 
 	stt = cstrMessage;
 
-	if (Loggs::HasInstance()) Loggs::Instance()->AddLog(tmpString, type, stt, source);
+	if (Loggs::HasInstance())
+		Loggs::Instance()->AddLog(tmpString, type, stt, source);
 }
 
 void LogMessage(const char file[], int line, LOG_TYPE type, const char* format, ...)
@@ -68,39 +69,53 @@ void LogGameMessage(const char file[], int line, LOG_TYPE type, const char* form
 
 bool Loggs::HasEmberTag(const std::string& text)
 {
-	if (!text.starts_with('[')) return false;
+	if (!text.starts_with('['))
+		return false;
 
 	const size_t severityEnd = text.find("] ");
-	if (severityEnd == std::string::npos) return false;
+	if (severityEnd == std::string::npos)
+		return false;
 
 	return text.compare(severityEnd + 2, strlen(EmberTag), EmberTag) == 0;
 }
 
-void Loggs::AddLogCollapse(Log log)
+Loggs::Loggs() = default;
+
+bool Loggs::Entry::Matches(const Entry& other) const
 {
-	for (auto& entry : logCollapse)
+	return source == other.source && type == other.type && text == other.text;
+}
+
+void Loggs::AddLog(std::string text, LOG_TYPE type, std::string time, LOG_SOURCE source)
+{
+	if (source == LOG_SOURCE::ENGINE && HasEmberTag(text))
+		source = LOG_SOURCE::EMBER;
+
+	const size_t index = entries.size();
+	const Entry& latest = entries.emplace_back(std::move(text), type, std::move(time), source);
+	for (Group& group : groups)
 	{
-		if (entry.log.source == log.source && entry.log.type == log.type && entry.log.log == log.log)
+		if (entries[group.latest].Matches(latest))
 		{
-			++entry.count;
-			entry.log.time = log.time;
+			group.latest = index;
+			++group.count;
 			return;
 		}
 	}
-
-	LogCollapse logC;
-	logC.count = 1;
-	logC.log = log;
-	logCollapse.emplace_back(logC);
+	groups.push_back({index, 1});
 }
 
-void Loggs::AddLog(std::string ss, LOG_TYPE tt, std::string time, LOG_SOURCE source)
+const Loggs::Entry& Loggs::Get(size_t index, bool collapse) const
 {
-	Log aux;
-	aux.log = ss;
-	aux.type = tt;
-	aux.time = time;
-	aux.source = source == LOG_SOURCE::ENGINE && HasEmberTag(ss) ? LOG_SOURCE::EMBER : source;
-	log.emplace_back(aux);
-	AddLogCollapse(aux);
+	return entries[collapse ? groups[index].latest : index];
+}
+
+size_t Loggs::Size(bool collapse) const
+{
+	return collapse ? groups.size() : entries.size();
+}
+
+int Loggs::GetCollapseCount(size_t index) const
+{
+	return groups[index].count;
 }

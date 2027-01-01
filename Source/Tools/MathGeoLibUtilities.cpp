@@ -2,17 +2,22 @@
 #include "MathGeoLib/include/Math/MathFunc.h"
 #include <cmath>
 
+bool MathGeoLibUtilities::EqualExact(const float3& a, const float3& b)
+{
+	return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
 Quat MathGeoLibUtilities::FromEulerDegrees(const float3& degrees)
 {
 	// With column vectors Y * X * Z applies roll, then pitch, then yaw.
-	const auto angles = math::DegToRad(degrees);
+	const float3 angles = math::DegToRad(degrees);
 	return Quat::FromEulerYXZ(angles.y, angles.x, angles.z);
 }
 
 float3 MathGeoLibUtilities::ToEulerDegrees(const Quat& orientation)
 {
 	// Match Quaternion.ToEulerAngles. Float matrix entries lose yaw and roll near vertical.
-	const auto q = orientation.Normalized();
+	const Quat q = orientation.Normalized();
 	const double x = q.x, y = q.y, z = q.z, w = q.w;
 	const double forwardX = 2 * (x * z + w * y);
 	const double forwardY = 2 * (y * z - w * x);
@@ -56,13 +61,12 @@ AABB MathGeoLibUtilities::AffineBounds(const AABB& local, const float4x4& world)
 {
 	// A nonuniformly scaled parent and a rotated child can introduce shear.
 	// Sum the absolute projections of all three local axes onto each world axis.
-	const auto center = world.TransformPos(local.CenterPoint());
-	const auto half = local.HalfSize();
+	const float3 center = world.TransformPos(local.CenterPoint());
+	const float3 half = local.HalfSize();
 	float3 radii;
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		radii[axis] = std::abs(world[axis][0]) * half.x +
-			std::abs(world[axis][1]) * half.y + std::abs(world[axis][2]) * half.z;
+		radii[axis] = std::abs(world[axis][0]) * half.x + std::abs(world[axis][1]) * half.y + std::abs(world[axis][2]) * half.z;
 	}
 	return AABB(center - radii, center + radii);
 }

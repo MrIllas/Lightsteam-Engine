@@ -103,7 +103,7 @@ namespace Ember
 		int failures = 0;
 		std::string lastFailure;
 		std::vector<Json> windowRequests;
-		bool Pending() const { return next < steps.size(); }
+		bool Pending() const;
 	};
 
 	bool TeamCommand(std::string_view action);

@@ -30,7 +30,8 @@ namespace
 	{
 		for (int size : {48, 128, 192, 320})
 		{
-			if (displaySize * 1.9f <= float(size)) return size;
+			if (displaySize * 1.9f <= float(size))
+				return size;
 		}
 		return 512;
 	}
@@ -57,7 +58,8 @@ ModelPreviews::~ModelPreviews()
 
 ModelPreviews::Image ModelPreviews::Get(Resource& resource, float displaySize, bool hovered)
 {
-	if (!ModelRequest::Supports(resource)) return {};
+	if (!ModelRequest::Supports(resource))
+		return {};
 	return Find(resource, {}, {}, displaySize, hovered);
 }
 
@@ -71,8 +73,7 @@ ModelPreviews::Image ModelPreviews::Get(ResourceModel& model, const ResourceMesh
 	return Find(model, {}, mesh.GetUUID(), displaySize, false);
 }
 
-ModelPreviews::Image ModelPreviews::Find(Resource& resource, const std::string& clip, const std::string& mesh,
-	float displaySize, bool hovered)
+ModelPreviews::Image ModelPreviews::Find(Resource& resource, const std::string& clip, const std::string& mesh, float displaySize, bool hovered)
 {
 	const std::string key = Key(resource.GetUUID(), clip, mesh);
 	Entry& entry = entries[key];
@@ -87,7 +88,8 @@ ModelPreviews::Image ModelPreviews::Find(Resource& resource, const std::string& 
 		entry.mesh = mesh;
 		entry.requested = true;
 	}
-	if (!GameTime::IsStopped()) return entry.image;
+	if (!GameTime::IsStopped())
+		return entry.image;
 
 	const double now = ImGui::GetTime();
 	if (!entry.requested && now >= entry.nextCheck && checks < checksPerFrame)
@@ -100,30 +102,37 @@ ModelPreviews::Image ModelPreviews::Find(Resource& resource, const std::string& 
 			// Material changes only need a redraw. Changed source data needs a new stage.
 			entry.requested = true;
 			const Stages::iterator stage = stages.find(entry.asset);
-			if (stage != stages.end() && stage->second.inputs.Changed()) stages.erase(stage);
+			if (stage != stages.end() && stage->second.inputs.Changed())
+				stages.erase(stage);
 		}
 	}
 	if (hovered && entry.length > 0)
 	{
 		const Image playing = Play(key, entry);
-		if (playing.handle) return playing;
+		if (playing.handle)
+			return playing;
 	}
 	return entry.image;
 }
 
 ModelPreviews::Image ModelPreviews::Play(const std::string& key, Entry& entry)
 {
-	if (!hover.tile.Is(key)) StopHover();
-	if (!hover.tile.Play(key, frame)) return {};
+	if (!hover.tile.Is(key))
+		StopHover();
+	if (!hover.tile.Play(key, frame))
+		return {};
 	ModelStage* stage = Ready(entry.asset);
-	if (!stage || !Graphics::Recording()) return hover.image;
+	if (!stage || !Graphics::Recording())
+		return hover.image;
 
 	const double now = ImGui::GetTime();
 	const double elapsed = now - hover.last;
-	if (hover.image.handle && elapsed < TileHover::playInterval) return hover.image;
+	if (hover.image.handle && elapsed < TileHover::playInterval)
+		return hover.image;
 	try
 	{
-		if (hover.image.handle) hover.time += float(std::min(elapsed, .25));
+		if (hover.image.handle)
+			hover.time += float(std::min(elapsed, .25));
 		hover.last = now;
 		const Image next = Draw(*stage, entry, hover.time);
 		Graphics::Destroy(hover.image.handle);
@@ -163,7 +172,8 @@ bool ModelPreviews::Wanted(const Entry& entry) const
 ModelStage* ModelPreviews::Ready(const std::string& asset)
 {
 	const Stages::iterator found = stages.find(asset);
-	if (found == stages.end()) return nullptr;
+	if (found == stages.end())
+		return nullptr;
 	if (!found->second.model->Current())
 	{
 		stages.erase(found);
@@ -175,17 +185,23 @@ ModelStage* ModelPreviews::Ready(const std::string& asset)
 
 void ModelPreviews::Record()
 {
-	for (Graphics::Handle handle : replaced) Graphics::Destroy(handle);
+	for (Graphics::Handle handle : replaced)
+		Graphics::Destroy(handle);
 	replaced.clear();
 	checks = 0;
-	if (hover.tile.Left(frame)) StopHover();
+	if (hover.tile.Left(frame))
+		StopHover();
 	if (!GameTime::IsStopped())
 	{
 		// The running game owns the project's meshes and rigs.
 		StopHover();
 		stages.clear();
-		for (Load& load : loads) load.job.Cancel();
-		std::erase_if(loads, [](const Load& load) { return load.job.Ready(); });
+		for (Load& load : loads)
+			load.job.Cancel();
+		std::erase_if(loads, [](const Load& load)
+		{
+			return load.job.Ready();
+		});
 	}
 	else if (Graphics::Recording())
 	{
@@ -201,15 +217,21 @@ void ModelPreviews::Record()
 void ModelPreviews::FinishLoads()
 {
 	// Building the objects uploads their meshes, so take one model per frame.
-	const std::vector<Load>::iterator done = std::ranges::find_if(loads, [](const Load& load) { return load.job.Ready(); });
-	if (done == loads.end()) return;
+	const std::vector<Load>::iterator done = std::ranges::find_if(loads, [](const Load& load)
+	{
+		return load.job.Ready();
+	});
+	if (done == loads.end())
+		return;
 	Load load = std::move(*done);
 	loads.erase(done);
 	try
 	{
 		ModelData data = load.job.Get();
-		if (load.asset.empty() || load.inputs.Changed()) return;
-		for (const ModelJoints::value_type& names : data.joints) joints[names.first] = names.second;
+		if (load.asset.empty() || load.inputs.Changed())
+			return;
+		for (const ModelJoints::value_type& names : data.joints)
+			joints[names.first] = names.second;
 		if (clips[load.asset] != data.clips)
 		{
 			clips[load.asset] = data.clips;
@@ -222,11 +244,14 @@ void ModelPreviews::FinishLoads()
 		stage.lastUse = ImGui::GetTime();
 		stages[load.asset] = std::move(stage);
 	}
-	catch (const BackgroundJobCancelled&) {}
+	catch (const BackgroundJobCancelled&)
+	{
+	}
 	catch (const std::exception& exception)
 	{
 		const Resource* resource = ResourceProperties::Instance()->Find<Resource>(load.asset.c_str());
-		if (resource) LOG(LOG_TYPE::ENGINE, "Cannot preview %s: %s", resource->GetAssetsFile().c_str(), exception.what());
+		if (resource)
+			LOG(LOG_TYPE::ENGINE, "Cannot preview %s: %s", resource->GetAssetsFile().c_str(), exception.what());
 		Fail(load.asset, load.inputs);
 	}
 }
@@ -237,7 +262,8 @@ void ModelPreviews::Fail(const std::string& asset, const PreviewInputs& inputs)
 	for (Entries::value_type& item : entries)
 	{
 		Entry& entry = item.second;
-		if (entry.asset != asset || (!entry.requested && !Wanted(entry))) continue;
+		if (entry.asset != asset || (!entry.requested && !Wanted(entry)))
+			continue;
 		Replace(entry, {});
 		entry.length = 0;
 		entry.inputs = inputs;
@@ -246,7 +272,8 @@ void ModelPreviews::Fail(const std::string& asset, const PreviewInputs& inputs)
 
 void ModelPreviews::Replace(Entry& entry, const Image& image)
 {
-	if (entry.image.handle) replaced.push_back(entry.image.handle);
+	if (entry.image.handle)
+		replaced.push_back(entry.image.handle);
 	entry.image = image;
 	entry.requested = false;
 }
@@ -257,10 +284,13 @@ void ModelPreviews::DrawRequested()
 	for (Entries::value_type& item : entries)
 	{
 		Entry& entry = item.second;
-		if (!remaining) return;
-		if (!Wanted(entry)) continue;
+		if (!remaining)
+			return;
+		if (!Wanted(entry))
+			continue;
 		ModelStage* stage = Ready(entry.asset);
-		if (!stage) continue;
+		if (!stage)
+			continue;
 		--remaining;
 		PreviewInputs inputs = stages.at(entry.asset).inputs;
 		Image image;
@@ -282,27 +312,36 @@ void ModelPreviews::DrawRequested()
 
 void ModelPreviews::StartLoads()
 {
-	if (hover.tile.Rested(loadDelay)) StartLoad(entries.at(hover.tile.Key()).asset);
+	if (hover.tile.Rested(loadDelay))
+		StartLoad(entries.at(hover.tile.Key()).asset);
 	for (const Entries::value_type& item : entries)
 	{
-		if (Wanted(item.second) && !StartLoad(item.second.asset)) return;
+		if (Wanted(item.second) && !StartLoad(item.second.asset))
+			return;
 	}
 }
 
 bool ModelPreviews::StartLoad(const std::string& asset)
 {
-	if (loads.size() >= parallelLoads) return false;
-	if (Ready(asset) || std::ranges::contains(loads, asset, &Load::asset)) return true;
+	if (loads.size() >= parallelLoads)
+		return false;
+	if (Ready(asset) || std::ranges::contains(loads, asset, &Load::asset))
+		return true;
 	Resource* resource = ResourceProperties::Instance()->Find<Resource>(asset.c_str());
-	if (!resource) return true;
+	if (!resource)
+		return true;
 	ModelRequest request;
 	try
 	{
 		request.Prepare(*resource);
-		if (!request.candidates.empty()) request.joints = joints;
+		if (!request.candidates.empty())
+			request.joints = joints;
 		PreviewInputs inputs = request.inputs;
-		BackgroundJob<ModelData> job = BackgroundJobManager::Instance().Start("Loading Library preview",
-			[request = std::move(request)](std::stop_token) { return ModelData::Read(request); });
+		BackgroundJob<ModelData> job =
+			BackgroundJobManager::Instance().Start("Loading Library preview", [request = std::move(request)](std::stop_token)
+		{
+			return ModelData::Read(request);
+		});
 		loads.push_back({asset, std::move(inputs), std::move(job)});
 	}
 	catch (const std::exception&)
@@ -315,12 +354,18 @@ bool ModelPreviews::StartLoad(const std::string& asset)
 void ModelPreviews::ReleaseStages()
 {
 	const double now = ImGui::GetTime();
-	std::erase_if(stages, [&](const Stages::value_type& item) { return now - item.second.lastUse > stageLifetime; });
+	std::erase_if(stages, [&](const Stages::value_type& item)
+	{
+		return now - item.second.lastUse > stageLifetime;
+	});
 	while (stages.size() > maxStages)
 	{
-		const Stages::iterator oldest = std::ranges::min_element(stages, {},
-			[](const Stages::value_type& item) { return item.second.lastUse; });
-		if (oldest->second.lastUse == now) return;
+		const Stages::iterator oldest = std::ranges::min_element(stages, {}, [](const Stages::value_type& item)
+		{
+			return item.second.lastUse;
+		});
+		if (oldest->second.lastUse == now)
+			return;
 		stages.erase(oldest);
 	}
 }
@@ -328,19 +373,22 @@ void ModelPreviews::ReleaseStages()
 void ModelPreviews::Remove(const std::string& id)
 {
 	const std::string& hovered = hover.tile.Key();
-	if (!hovered.empty() && entries.at(hovered).asset == id) StopHover();
+	if (!hovered.empty() && entries.at(hovered).asset == id)
+		StopHover();
 	stages.erase(id);
 	clips.erase(id);
 	for (Load& load : loads)
 	{
 		// Erasing a running job would wait for it. Ignore its result instead.
-		if (load.asset != id) continue;
+		if (load.asset != id)
+			continue;
 		load.job.Cancel();
 		load.asset.clear();
 	}
 	std::erase_if(entries, [&](const Entries::value_type& item)
 	{
-		if (item.second.asset != id) return false;
+		if (item.second.asset != id)
+			return false;
 		Graphics::Destroy(item.second.image.handle);
 		return true;
 	});
@@ -351,10 +399,17 @@ void ModelPreviews::Clear()
 	StopHover();
 	loads.clear();
 	stages.clear();
-	for (const Entries::value_type& item : entries) Graphics::Destroy(item.second.image.handle);
-	for (Graphics::Handle handle : replaced) Graphics::Destroy(handle);
+	for (const Entries::value_type& item : entries)
+		Graphics::Destroy(item.second.image.handle);
+	for (Graphics::Handle handle : replaced)
+		Graphics::Destroy(handle);
 	entries.clear();
 	replaced.clear();
 	clips.clear();
 	joints.clear();
+}
+
+uint64_t ModelPreviews::ClipVersion() const
+{
+	return clipVersion;
 }

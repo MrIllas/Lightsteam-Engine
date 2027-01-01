@@ -17,7 +17,8 @@ void AssetEditor::Update()
 void AssetEditor::DrawTools()
 {
 	ImGui::BeginDisabled(!unsaved || !CanSave());
-	if (ImGui::Button("Save")) Save();
+	if (ImGui::Button("Save"))
+		Save();
 	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("Save (Ctrl+S)");
 	ImGui::SameLine();
@@ -40,18 +41,22 @@ void AssetEditor::Edited()
 
 void AssetEditor::Record()
 {
-	if (!edited || Changing() || ImGui::IsAnyItemActive() || ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
+	if (!edited || Changing() || ImGui::IsAnyItemActive() || ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		return;
 	edited = false;
-	if (document == recorded) return;
+	if (document == recorded)
+		return;
 	done.push_back(std::move(recorded));
-	if (done.size() > historyLimit) done.erase(done.begin());
+	if (done.size() > historyLimit)
+		done.erase(done.begin());
 	undone.clear();
 	recorded = document;
 }
 
 void AssetEditor::Restore(std::vector<Json>& from, std::vector<Json>& to)
 {
-	if (edited || from.empty()) return;
+	if (edited || from.empty())
+		return;
 	to.push_back(std::move(document));
 	document = std::move(from.back());
 	from.pop_back();
@@ -77,24 +82,33 @@ bool AssetEditor::CanUndo(bool redo) const
 
 void AssetEditor::HistoryMenu()
 {
-	if (ImGui::MenuItem("Undo", "Ctrl+Z", false, CanUndo(false))) Undo();
-	if (ImGui::MenuItem("Redo", "Ctrl+Y", false, CanUndo(true))) Redo();
+	if (ImGui::MenuItem("Undo", "Ctrl+Z", false, CanUndo(false)))
+		Undo();
+	if (ImGui::MenuItem("Redo", "Ctrl+Y", false, CanUndo(true)))
+		Redo();
 }
 
 void AssetEditor::Shortcuts()
 {
 	const ImGuiContext& context = *ImGui::GetCurrentContext();
-	if (context.IO.WantTextInput || context.ActiveId || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) Undo();
-	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) Redo();
-	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) Save();
-	else Keys();
+	if (context.IO.WantTextInput || context.ActiveId || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+		return;
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
+		Undo();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y))
+		Redo();
+	else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+		Save();
+	else
+		Keys();
 }
 
 bool AssetEditor::Save()
 {
-	if (!unsaved) return true;
-	if (!CanSave()) return false;
+	if (!unsaved)
+		return true;
+	if (!CanSave())
+		return false;
 	try
 	{
 		Write();
@@ -120,7 +134,10 @@ void AssetEditor::Discard()
 
 void AssetEditor::Close()
 {
-	Settle([this] { enabled = false; });
+	Settle([this]
+	{
+		enabled = false;
+	});
 }
 
 void AssetEditor::Settle(std::function<void()> next)
@@ -139,7 +156,8 @@ void AssetEditor::Dialogs()
 	const std::string question = "Unsaved Changes##" + name;
 	const std::string problem = "Save Error##" + name;
 	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
-	if (asking) ImGui::OpenPopup(question.c_str());
+	if (asking)
+		ImGui::OpenPopup(question.c_str());
 	asking = false;
 	bool settled = false;
 	if (ImGui::BeginPopupModal(question.c_str(), nullptr, flags))
@@ -153,19 +171,24 @@ void AssetEditor::Dialogs()
 		const bool discard = ImGui::Button("Don't Save");
 		ImGui::SameLine();
 		const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-		if (discard) Discard();
+		if (discard)
+			Discard();
 		settled = discard || (save && Save());
-		if (save || discard || cancel) ImGui::CloseCurrentPopup();
-		if ((save || cancel) && !settled) afterSettling = {};
+		if (save || discard || cancel)
+			ImGui::CloseCurrentPopup();
+		if ((save || cancel) && !settled)
+			afterSettling = {};
 		ImGui::EndPopup();
 	}
 	if (settled)
 	{
 		const std::function<void()> next = std::exchange(afterSettling, {});
-		if (next) next();
+		if (next)
+			next();
 	}
 
-	if (!error.empty() && !ImGui::IsPopupOpen(problem.c_str())) ImGui::OpenPopup(problem.c_str());
+	if (!error.empty() && !ImGui::IsPopupOpen(problem.c_str()))
+		ImGui::OpenPopup(problem.c_str());
 	if (ImGui::BeginPopupModal(problem.c_str(), nullptr, flags))
 	{
 		ImGui::TextWrapped("%s", error.c_str());
@@ -176,4 +199,28 @@ void AssetEditor::Dialogs()
 		}
 		ImGui::EndPopup();
 	}
+}
+
+bool AssetEditor::Unsaved() const
+{
+	return unsaved;
+}
+
+std::string AssetEditor::TabName() const
+{
+	return AssetName();
+}
+
+void AssetEditor::Keys()
+{
+}
+
+bool AssetEditor::CanSave() const
+{
+	return true;
+}
+
+bool AssetEditor::Changing() const
+{
+	return false;
 }

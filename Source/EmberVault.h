@@ -58,7 +58,7 @@ namespace Ember
 		std::string Describe(const File& file, const Profile* profile) const;
 		void Append(Request& request, const Profile& profile, const FileIds& ids) const;
 		File& ById(const std::string& id);
-		bool Enabled() const { return !root.empty(); }
+		bool Enabled() const;
 		Json Open(const fs::path& project);
 		void Save(Json state);
 		void StoreArchive(const Json& history);

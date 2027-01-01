@@ -22,27 +22,20 @@ namespace
 		return first < second ? std::pair(first, second) : std::pair(second, first);
 	}
 
-	GameObject* FindObject(GameObject* object, const std::string& id)
-	{
-		if (!object->active) return nullptr;
-		if (object->uuid == id) return object;
-		for (auto* child : object->children)
-		{
-			if (auto* found = FindObject(child, id)) return found;
-		}
-		return nullptr;
-	}
-
 	float4x4 WorldMatrix(GameObject* object)
 	{
-		auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+		ComponentTransform* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
 		return transform ? transform->GetWorldMatrix().Transposed() : float4x4::identity;
 	}
 
 	bool SamePlacement(const JointSettings& a, const JointSettings& b)
 	{
-		auto same = [](const float3& first, const float3& second) { return first.x == second.x && first.y == second.y && first.z == second.z; };
-		return a.shape == b.shape && a.connected == b.connected && same(a.anchor, b.anchor) && same(a.connectedAnchor, b.connectedAnchor) && same(a.axis, b.axis);
+		auto same = [](const float3& first, const float3& second)
+		{
+			return first.x == second.x && first.y == second.y && first.z == second.z;
+		};
+		return a.shape == b.shape && a.connected == b.connected && same(a.anchor, b.anchor) && same(a.connectedAnchor, b.connectedAnchor) &&
+			same(a.axis, b.axis);
 	}
 }
 
@@ -57,19 +50,22 @@ PhysicsJoints::PhysicsJoints(PhysicsWorld& world) : world(world), filter(new Phy
 
 PhysicsJoints::~PhysicsJoints()
 {
-	for (auto& [id, joint] : joints)
+	for (std::pair<const std::string, PhysicsJoints::Joint>& idEntry : joints)
 	{
+		PhysicsJoints::Joint& joint = idEntry.second;
 		Destroy(joint);
 	}
 }
 
 void PhysicsJoints::Track(GameObject* object, ComponentJoints& group, unsigned generation)
 {
-	for (auto& entry : group.entries)
+	for (JointSettings& entry : group.entries)
 	{
-		if (!entry.enabled) continue;
-		auto& joint = joints[entry.instanceId];
-		if (!SamePlacement(joint.settings, entry) || joint.object != object) joint.placed = false;
+		if (!entry.enabled)
+			continue;
+		PhysicsJoints::Joint& joint = joints[entry.instanceId];
+		if (!SamePlacement(joint.settings, entry) || joint.object != object)
+			joint.placed = false;
 		if (!(joint.settings == entry) || !joint.placed)
 		{
 			Destroy(joint);
@@ -82,39 +78,45 @@ void PhysicsJoints::Track(GameObject* object, ComponentJoints& group, unsigned g
 
 void PhysicsJoints::Finish(unsigned generation)
 {
-	for (auto it = joints.begin(); it != joints.end();)
+	for (std::map<std::string, PhysicsJoints::Joint>::iterator it = joints.begin(); it != joints.end();)
 	{
-		auto& joint = it->second;
+		PhysicsJoints::Joint& joint = it->second;
 		if (joint.generation != generation)
 		{
 			Destroy(joint);
 			it = joints.erase(it);
 			continue;
 		}
-		if (!joint.constraint) Create(joint);
+		if (!joint.constraint)
+			Create(joint);
 		++it;
 	}
-	if (filterChanged) UpdateFilter();
+	if (filterChanged)
+		UpdateFilter();
 }
 
 void PhysicsJoints::Place(Joint& joint, const PhysicsBody& body, const PhysicsBody* target)
 {
-	const auto& settings = joint.settings;
+	const JointSettings& settings = joint.settings;
 	const float4x4 matrix = WorldMatrix(joint.object);
 	const float3 anchor = matrix.TransformPos(settings.anchor);
 	float3 axis = matrix.TransformDir(settings.axis);
-	if (axis.LengthSq() < 1e-12f) axis = {1, 0, 0};
+	if (axis.LengthSq() < 1e-12f)
+		axis = {1, 0, 0};
 	axis.Normalize();
 	const float3 normal = axis.Perpendicular();
 
 	float3 other = anchor;
-	if (settings.shape == "DistanceJoint") other = joint.target ? WorldMatrix(joint.target).TransformPos(settings.connectedAnchor) : settings.connectedAnchor;
+	if (settings.shape == "DistanceJoint")
+		other = joint.target ? WorldMatrix(joint.target).TransformPos(settings.connectedAnchor) : settings.connectedAnchor;
 	auto frame = [&](const PhysicsBody* owner, const float3& point)
 	{
 		JPH::RVec3 position = JPH::RVec3::sZero();
 		JPH::Quat rotation = JPH::Quat::sIdentity();
-		if (owner) world.GetBodies().GetPositionAndRotation(owner->id, position, rotation);
-		return Frame{rotation.InverseRotate(ToJolt(point) - position), rotation.InverseRotate(ToJolt(axis)), rotation.InverseRotate(ToJolt(normal))};
+		if (owner)
+			world.GetBodies().GetPositionAndRotation(owner->id, position, rotation);
+		return Frame{
+			rotation.InverseRotate(ToJolt(point) - position), rotation.InverseRotate(ToJolt(axis)), rotation.InverseRotate(ToJolt(normal))};
 	};
 	joint.own = frame(&body, anchor);
 	joint.connected = frame(target, other);
@@ -123,28 +125,34 @@ void PhysicsJoints::Place(Joint& joint, const PhysicsBody& body, const PhysicsBo
 
 void PhysicsJoints::Create(Joint& joint)
 {
-	const auto& settings = joint.settings;
-	auto* body = world.FindBody(joint.object);
-	if (!body || !body->rigidbody) return;
-	auto* target = settings.connected.empty() ? nullptr : FindObject(world.GetRoot(), settings.connected);
+	const JointSettings& settings = joint.settings;
+	PhysicsBody* body = world.FindBody(joint.object);
+	if (!body || !body->rigidbody)
+		return;
+	GameObject* target = settings.connected.empty() ? nullptr : world.GetRoot()->FindById(settings.connected, true);
 	// The joint waits while its connected object is missing or inactive.
-	if (!settings.connected.empty() && !target) return;
-	auto* targetBody = target ? world.FindOwner(target) : nullptr;
-	if (targetBody == body) return;
-	if (joint.target != target) joint.placed = false;
+	if (!settings.connected.empty() && !target)
+		return;
+	PhysicsBody* targetBody = target ? world.FindOwner(target) : nullptr;
+	if (targetBody == body)
+		return;
+	if (joint.target != target)
+		joint.placed = false;
 	joint.target = target;
-	if (!joint.placed) Place(joint, *body, targetBody);
+	if (!joint.placed)
+		Place(joint, *body, targetBody);
 
 	// Jolt places constraints relative to the centres of mass.
-	auto& jolt = world.GetSystem().GetBodyLockInterfaceNoLock();
-	auto* second = jolt.TryGetBody(body->id);
-	auto* first = targetBody ? jolt.TryGetBody(targetBody->id) : &JPH::Body::sFixedToWorld;
-	if (!first || !second) return;
-	const auto point1 = joint.connected.position - first->GetShape()->GetCenterOfMass();
-	const auto point2 = joint.own.position - second->GetShape()->GetCenterOfMass();
-	const auto& a = joint.connected;
-	const auto& b = joint.own;
-	constexpr auto space = JPH::EConstraintSpace::LocalToBodyCOM;
+	const JPH::BodyLockInterfaceNoLock& jolt = world.GetSystem().GetBodyLockInterfaceNoLock();
+	JPH::Body* second = jolt.TryGetBody(body->id);
+	JPH::Body* first = targetBody ? jolt.TryGetBody(targetBody->id) : &JPH::Body::sFixedToWorld;
+	if (!first || !second)
+		return;
+	const JPH::Vec3 point1 = joint.connected.position - first->GetShape()->GetCenterOfMass();
+	const JPH::Vec3 point2 = joint.own.position - second->GetShape()->GetCenterOfMass();
+	const PhysicsJoints::Frame& a = joint.connected;
+	const PhysicsJoints::Frame& b = joint.own;
+	constexpr JPH::EConstraintSpace space = JPH::EConstraintSpace::LocalToBodyCOM;
 
 	if (settings.shape == "FixedJoint")
 	{
@@ -175,7 +183,7 @@ void PhysicsJoints::Create(Joint& joint)
 			create.mLimitsMax = std::max(JPH::DegreesToRadians(settings.maxLimit), create.mLimitsMin + 1e-4f);
 		}
 		create.mMotorSettings.SetTorqueLimit(settings.motorForce);
-		auto* hinge = static_cast<JPH::HingeConstraint*>(create.Create(*first, *second));
+		JPH::HingeConstraint* hinge = static_cast<JPH::HingeConstraint*>(create.Create(*first, *second));
 		if (settings.useMotor)
 		{
 			hinge->SetMotorState(JPH::EMotorState::Velocity);
@@ -199,7 +207,7 @@ void PhysicsJoints::Create(Joint& joint)
 			create.mLimitsMax = std::max(settings.maxLimit, settings.minLimit + 1e-4f);
 		}
 		create.mMotorSettings.SetForceLimit(settings.motorForce);
-		auto* slider = static_cast<JPH::SliderConstraint*>(create.Create(*first, *second));
+		JPH::SliderConstraint* slider = static_cast<JPH::SliderConstraint*>(create.Create(*first, *second));
 		if (settings.useMotor)
 		{
 			slider->SetMotorState(JPH::EMotorState::Velocity);
@@ -243,15 +251,18 @@ void PhysicsJoints::Create(Joint& joint)
 	filterChanged = true;
 	world.GetSystem().AddConstraint(joint.constraint);
 	world.GetBodies().ActivateBody(body->id);
-	if (targetBody && targetBody->kind != PhysicsBodyKind::Static) world.GetBodies().ActivateBody(targetBody->id);
+	if (targetBody && targetBody->kind != PhysicsBodyKind::Static)
+		world.GetBodies().ActivateBody(targetBody->id);
 }
 
 void PhysicsJoints::Destroy(Joint& joint)
 {
-	if (!joint.constraint) return;
-	for (auto* body : {joint.body, joint.targetBody})
+	if (!joint.constraint)
+		return;
+	for (const PhysicsBody* body : {joint.body, joint.targetBody})
 	{
-		if (body && body->kind != PhysicsBodyKind::Static && !body->id.IsInvalid()) world.GetBodies().ActivateBody(body->id);
+		if (body && body->kind != PhysicsBodyKind::Static && !body->id.IsInvalid())
+			world.GetBodies().ActivateBody(body->id);
 	}
 	world.GetSystem().RemoveConstraint(joint.constraint);
 	joint.constraint = nullptr;
@@ -261,9 +272,11 @@ void PhysicsJoints::Destroy(Joint& joint)
 
 void PhysicsJoints::Release(const PhysicsBody& body)
 {
-	for (auto& [id, joint] : joints)
+	for (std::pair<const std::string, PhysicsJoints::Joint>& idEntry : joints)
 	{
-		if (joint.body == &body || joint.targetBody == &body) Destroy(joint);
+		PhysicsJoints::Joint& joint = idEntry.second;
+		if (joint.body == &body || joint.targetBody == &body)
+			Destroy(joint);
 	}
 }
 
@@ -271,38 +284,53 @@ void PhysicsJoints::UpdateFilter()
 {
 	filterChanged = false;
 	filter->pairs.clear();
-	for (auto& [id, joint] : joints)
+	for (std::pair<const std::string, PhysicsJoints::Joint>& idEntry : joints)
 	{
-		if (!joint.constraint || !joint.targetBody) continue;
-		for (auto* body : {joint.body, joint.targetBody})
+		const std::string& id = idEntry.first;
+		PhysicsJoints::Joint& joint = idEntry.second;
+		if (!joint.constraint || !joint.targetBody)
+			continue;
+		for (const PhysicsBody* body : {joint.body, joint.targetBody})
 		{
-			const auto index = body->id.GetIndex();
+			const unsigned int index = body->id.GetIndex();
 			world.GetBodies().SetCollisionGroup(body->id, JPH::CollisionGroup(filter, index, 0));
 		}
-		if (!joint.settings.collideConnected) filter->pairs.insert(PairOf(joint.body->id.GetIndex(), joint.targetBody->id.GetIndex()));
+		if (!joint.settings.collideConnected)
+			filter->pairs.insert(PairOf(joint.body->id.GetIndex(), joint.targetBody->id.GetIndex()));
 	}
 }
 
 float PhysicsJoints::Force(const Joint& joint, float delta)
 {
-	const auto* constraint = joint.constraint.GetPtr();
+	const JPH::TwoBodyConstraint* constraint = joint.constraint.GetPtr();
 	float impulse = 0;
 	switch (constraint->GetSubType())
 	{
-		case JPH::EConstraintSubType::Fixed: impulse = static_cast<const JPH::FixedConstraint*>(constraint)->GetTotalLambdaPosition().Length(); break;
-		case JPH::EConstraintSubType::Hinge: impulse = static_cast<const JPH::HingeConstraint*>(constraint)->GetTotalLambdaPosition().Length(); break;
-		case JPH::EConstraintSubType::Point: impulse = static_cast<const JPH::PointConstraint*>(constraint)->GetTotalLambdaPosition().Length(); break;
-		case JPH::EConstraintSubType::Cone: impulse = static_cast<const JPH::ConeConstraint*>(constraint)->GetTotalLambdaPosition().Length(); break;
-		case JPH::EConstraintSubType::Distance: impulse = std::abs(static_cast<const JPH::DistanceConstraint*>(constraint)->GetTotalLambdaPosition()); break;
+		case JPH::EConstraintSubType::Fixed:
+			impulse = static_cast<const JPH::FixedConstraint*>(constraint)->GetTotalLambdaPosition().Length();
+			break;
+		case JPH::EConstraintSubType::Hinge:
+			impulse = static_cast<const JPH::HingeConstraint*>(constraint)->GetTotalLambdaPosition().Length();
+			break;
+		case JPH::EConstraintSubType::Point:
+			impulse = static_cast<const JPH::PointConstraint*>(constraint)->GetTotalLambdaPosition().Length();
+			break;
+		case JPH::EConstraintSubType::Cone:
+			impulse = static_cast<const JPH::ConeConstraint*>(constraint)->GetTotalLambdaPosition().Length();
+			break;
+		case JPH::EConstraintSubType::Distance:
+			impulse = std::abs(static_cast<const JPH::DistanceConstraint*>(constraint)->GetTotalLambdaPosition());
+			break;
 		case JPH::EConstraintSubType::Slider:
 		{
-			const auto* slider = static_cast<const JPH::SliderConstraint*>(constraint);
-			const auto side = slider->GetTotalLambdaPosition();
+			const JPH::SliderConstraint* slider = static_cast<const JPH::SliderConstraint*>(constraint);
+			const JPH::Vector<2> side = slider->GetTotalLambdaPosition();
 			const float along = slider->GetTotalLambdaPositionLimits();
 			impulse = std::sqrt(side[0] * side[0] + side[1] * side[1] + along * along);
 			break;
 		}
-		default: break;
+		default:
+			break;
 	}
 	return impulse / delta;
 }
@@ -310,14 +338,18 @@ float PhysicsJoints::Force(const Joint& joint, float delta)
 bool PhysicsJoints::Break(float delta)
 {
 	bool broken = false;
-	for (auto& [id, joint] : joints)
+	for (std::pair<const std::string, PhysicsJoints::Joint>& idEntry : joints)
 	{
+		const std::string& id = idEntry.first;
+		PhysicsJoints::Joint& joint = idEntry.second;
 		const float limit = joint.settings.breakForce;
-		if (!joint.constraint || limit <= 0 || Force(joint, delta) <= limit) continue;
-		auto* group = joint.object->GetComponent<ComponentJoints>(JOINTS);
-		for (auto& entry : group->entries)
+		if (!joint.constraint || limit <= 0 || Force(joint, delta) <= limit)
+			continue;
+		ComponentJoints* group = joint.object->GetComponent<ComponentJoints>(JOINTS);
+		for (JointSettings& entry : group->entries)
 		{
-			if (entry.instanceId == id) entry.enabled = false;
+			if (entry.instanceId == id)
+				entry.enabled = false;
 		}
 		Destroy(joint);
 		broken = true;

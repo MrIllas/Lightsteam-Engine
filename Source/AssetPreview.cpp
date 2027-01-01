@@ -50,9 +50,8 @@ AssetPreview::AssetPreview(Resource& source)
 	const std::string id = source.GetUUID();
 	if (source.GetType() == RESOURCE_TYPE::MODEL || source.GetType() == RESOURCE_TYPE::PREFAB)
 	{
-		Build(source.GetType() == RESOURCE_TYPE::PREFAB
-			? Prefabs::Resolve(id)
-			: Json::parse(GameFiles::Load(source.GetProjectFile())).at("Model").get<Json>());
+		Build(source.GetType() == RESOURCE_TYPE::PREFAB ? Prefabs::Resolve(id)
+														: Json::parse(GameFiles::Load(source.GetProjectFile())).at("Model").get<Json>());
 	}
 	else
 	{
@@ -80,7 +79,8 @@ void AssetPreview::DetachAnimators(Json& rows)
 	{
 		for (Json& component : row.at("Components"))
 		{
-			if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
+			if (component.at("Type") == ANIMATOR)
+				component.at("Animator")["model"] = "";
 		}
 	}
 }
@@ -102,13 +102,15 @@ void AssetPreview::Build(Json rows)
 void AssetPreview::Prepare()
 {
 	camera.frustum.positiveZ = true;
-	if (!root) throw std::runtime_error("No preview geometry");
+	if (!root)
+		throw std::runtime_error("No preview geometry");
 	CollectComponents(root.get());
 	Refresh();
 	if (!Empty())
 	{
 		AABB bounds = scene.items.front().bounds;
-		for (const RenderItem& item : scene.items) bounds.Enclose(item.bounds);
+		for (const RenderItem& item : scene.items)
+			bounds.Enclose(item.bounds);
 		center = bounds.CenterPoint();
 		radius = (std::max)(.001f, bounds.HalfSize().Length());
 		if (materialRenderer)
@@ -119,6 +121,11 @@ void AssetPreview::Prepare()
 		}
 	}
 	revision = Resource::Changes();
+}
+
+const std::vector<ComponentAnimator*>& AssetPreview::Animators() const
+{
+	return animators;
 }
 
 void AssetPreview::Refresh()
@@ -134,7 +141,8 @@ void AssetPreview::Refresh()
 void AssetPreview::CollectComponents(GameObject* node)
 {
 	ComponentAnimator* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
-	if (animator && animator->active) animators.push_back(animator);
+	if (animator && animator->active)
+		animators.push_back(animator);
 	ComponentMeshRenderer* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 	if (renderer && renderer->Resource())
 	{
@@ -146,7 +154,8 @@ void AssetPreview::CollectComponents(GameObject* node)
 			faces += resource->meshRenderer->mesh.numFaces;
 		}
 	}
-	for (GameObject* child : node->children) CollectComponents(child);
+	for (GameObject* child : node->children)
+		CollectComponents(child);
 }
 
 AssetPreview::~AssetPreview()
@@ -155,7 +164,8 @@ AssetPreview::~AssetPreview()
 	for (const std::pair<ComponentMeshRenderer* const, std::pair<std::string, uint64_t>>& mesh : meshes)
 	{
 		const ResourceMesh* current = ResourceProperties::Instance()->Find<ResourceMesh>(mesh.second.first.c_str());
-		if (!current || current->serial != mesh.second.second) mesh.first->SetResourceMesh(nullptr);
+		if (!current || current->serial != mesh.second.second)
+			mesh.first->SetResourceMesh(nullptr);
 	}
 }
 
@@ -196,10 +206,12 @@ void AssetPreview::Render(Graphics::Handle target, float2 size, Camera& view, co
 
 std::vector<size_t> AssetPreview::Drawn(const std::string& mesh) const
 {
-	if (mesh.empty()) return visible;
+	if (mesh.empty())
+		return visible;
 	for (size_t i = 0; i < scene.items.size(); ++i)
 	{
-		if (scene.items[i].component->Resource()->GetUUID() == mesh) return {i};
+		if (scene.items[i].component->Resource()->GetUUID() == mesh)
+			return {i};
 	}
 	return {};
 }
@@ -213,11 +225,14 @@ PreviewFraming AssetPreview::Measure(const std::string& mesh) const
 	{
 		const RenderItem& item = scene.items[index];
 		const Meshe* geometry = item.component->VisualMesh();
-		if (!geometry) continue;
+		if (!geometry)
+			continue;
 		const float4x4 world = item.pose.Transposed();
-		for (const Vertex& vertex : geometry->vertices) bounds.Enclose(world.TransformPos(vertex.position));
+		for (const Vertex& vertex : geometry->vertices)
+			bounds.Enclose(world.TransformPos(vertex.position));
 	}
-	if (!bounds.IsFinite()) throw std::runtime_error("No visible mesh");
+	if (!bounds.IsFinite())
+		throw std::runtime_error("No visible mesh");
 	return PreviewFraming::Of(bounds);
 }
 
@@ -242,15 +257,18 @@ void AssetPreview::RenderTile(Graphics::Handle target, int size, const PreviewFr
 	for (size_t index : Drawn(mesh))
 	{
 		const std::shared_ptr<Material> material = scene.items[index].component->GetSharedMaterial();
-		if (material && material->FindSemantic("metallic")) physical.push_back(index);
-		else plain.push_back(index);
+		if (material && material->FindSemantic("metallic"))
+			physical.push_back(index);
+		else
+			plain.push_back(index);
 	}
 	const float3 key = right * -.4f + up * -.8f + back * -.45f;
 	const float3 rim = right * .7f + up * -.1f + back * .7f;
 	const float2 extent{float(size), float(size)};
 	auto draw = [&](const std::vector<size_t>& items, float power)
 	{
-		if (items.empty()) return;
+		if (items.empty())
+			return;
 		scene.lights.clear();
 		scene.lights.push_back({{}, {key.x, key.y, key.z, 0}, {.95f * power, .91f * power, .86f * power, 0}, {}});
 		scene.lights.push_back({{}, {rim.x, rim.y, rim.z, 0}, {.47f * power, .54f * power, .65f * power, 0}, {}});
@@ -278,7 +296,8 @@ void AssetPreview::RenderTile(Graphics::Handle target, int size, const PreviewFr
 
 Graphics::Handle AssetPreview::Thumbnail(const std::shared_ptr<Material>& material, int resolution)
 {
-	if (!materialRenderer || Empty() || !Graphics::Recording() || !material) return 0;
+	if (!materialRenderer || Empty() || !Graphics::Recording() || !material)
+		return 0;
 
 	// Render once into an immutable image. Frame slots can then share the cached result.
 	const Graphics::Handle image = Graphics::CreateTarget(resolution, resolution);
@@ -295,4 +314,29 @@ Graphics::Handle AssetPreview::Thumbnail(const std::shared_ptr<Material>& materi
 	}
 	materialRenderer->SetMaterial(nullptr);
 	return image;
+}
+
+bool AssetPreview::Empty() const
+{
+	return scene.items.empty();
+}
+
+uint64_t AssetPreview::Revision() const
+{
+	return revision;
+}
+
+size_t AssetPreview::Vertices() const
+{
+	return vertices;
+}
+
+size_t AssetPreview::Faces() const
+{
+	return faces;
+}
+
+GameObject* AssetPreview::Root() const
+{
+	return root.get();
 }

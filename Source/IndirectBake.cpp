@@ -13,8 +13,10 @@ namespace IndirectBake
 	{
 		auto wrap = [](float t, TextureWrap mode)
 		{
-			if (mode == TextureWrap::Repeat) return t - floorf(t);
-			if (mode == TextureWrap::Mirror) return 1 - fabsf(1 - (t - 2 * floorf(.5f * t)));
+			if (mode == TextureWrap::Repeat)
+				return t - floorf(t);
+			if (mode == TextureWrap::Mirror)
+				return 1 - fabsf(1 - (t - 2 * floorf(.5f * t)));
 			return std::clamp(t, 0.f, 1.f);
 		};
 		const TextureWrap wrapU = panorama ? TextureWrap::Repeat : sampling.wrapU;
@@ -26,7 +28,8 @@ namespace IndirectBake
 
 		auto address = [](int cell, int extent, TextureWrap mode)
 		{
-			if (mode == TextureWrap::Repeat) return (cell + extent) % extent;
+			if (mode == TextureWrap::Repeat)
+				return (cell + extent) % extent;
 			return std::clamp(cell, 0, extent - 1);
 		};
 		const float x = u - .5f;
@@ -36,8 +39,8 @@ namespace IndirectBake
 		auto row = [&](int index)
 		{
 			const int offset = address(index, height, wrapV) * width;
-			const auto& a = pixels[offset + left];
-			const auto& b = pixels[offset + right];
+			const float4& a = pixels[offset + left];
+			const float4& b = pixels[offset + right];
 			return a + (b - a) * (x - floorf(x));
 		};
 		const float4 low = row(int(floorf(y)));
@@ -56,15 +59,14 @@ namespace
 		return {p[0], p[1], p[2]};
 	}
 
-	template<typename T>
-	T Interpolate(const T (&values)[3], float2 uv)
+	template<typename T> T Interpolate(const T (&values)[3], float2 uv)
 	{
 		return values[0] + (values[1] - values[0]) * uv.x + (values[2] - values[0]) * uv.y;
 	}
 
 	float3 Normal(const Face& face, float2 uv)
 	{
-		auto n = Interpolate(face.normal, uv);
+		float3 n = Interpolate(face.normal, uv);
 		if (n.LengthSq() < 1e-10f)
 			n = (face.point[1] - face.point[0]).Cross(face.point[2] - face.point[0]);
 		return n.LengthSq() > 0 ? n.Normalized() : float3::unitY;
@@ -126,66 +128,78 @@ namespace
 	public:
 		Tracer(const Scene& scene, std::stop_token stop) : scene(scene), stop(stop)
 		{
-			for (const auto& mesh : scene.meshes)
+			for (const IndirectBake::Mesh& mesh : scene.meshes)
 			{
-				if (!mesh.visible) continue;
-				const auto& surface = scene.surfaces.at(mesh.surface);
-				for (const auto& face : mesh.faces)
+				if (!mesh.visible)
+					continue;
+				const IndirectBake::Surface& surface = scene.surfaces.at(mesh.surface);
+				for (const IndirectBake::Face& face : mesh.faces)
 				{
-					if (stop.stop_requested()) throw BackgroundJobCancelled();
-					const auto* p = face.point;
-					for (auto point : face.point)
+					if (stop.stop_requested())
+						throw BackgroundJobCancelled();
+					const float3* p = face.point;
+					for (float3 point : face.point)
 					{
-						if (!point.IsFinite()) throw std::runtime_error("Invalid bake geometry.");
+						if (!point.IsFinite())
+							throw std::runtime_error("Invalid bake geometry.");
 					}
 					triangles.push_back({&face, &surface, (p[0] + p[1] + p[2]) / 3.f});
 				}
 			}
-			if (triangles.empty()) throw std::runtime_error("Add opaque, non-skinned meshes to bake indirect light.");
+			if (triangles.empty())
+				throw std::runtime_error("Add opaque, non-skinned meshes to bake indirect light.");
 			Build(0, triangles.size());
 		}
 
-		const Bounds& Box() const { return nodes.front().box; }
+		const Bounds& Box() const
+		{
+			return nodes.front().box;
+		}
 
 		float3 Sky(float3 d) const
 		{
-			if (scene.panorama < 0) return scene.sky;
+			if (scene.panorama < 0)
+				return scene.sky;
 			float lon = atan2f(d.x, -d.z) + scene.rotation;
 			float lat = asinf(std::clamp(d.y, -1.f, 1.f));
-			auto sample = scene.textures[scene.panorama].Sample({lon / (2 * pi) + .5f, lat / pi + .5f}, true);
+			float4 sample = scene.textures[scene.panorama].Sample({lon / (2 * pi) + .5f, lat / pi + .5f}, true);
 			return scene.sky.Mul(sample.xyz());
 		}
 
 		float3 Incident(float3 p, float3 d, float3 bounce) const
 		{
 			Hit hit;
-			if (!Trace(0, p, d, Inverse(d), hit, false)) return Sky(d);
-			const auto& face = *hit.triangle->face;
-			const auto& surface = *hit.triangle->material;
-			auto n = Normal(face, hit.uv);
-			if (n.Dot(d) > 0) n = -n;
-			auto at = p + d * hit.distance + n * bias;
+			if (!Trace(0, p, d, Inverse(d), hit, false))
+				return Sky(d);
+			const IndirectBake::Face& face = *hit.triangle->face;
+			const IndirectBake::Surface& surface = *hit.triangle->material;
+			float3 n = Normal(face, hit.uv);
+			if (n.Dot(d) > 0)
+				n = -n;
+			float3 at = p + d * hit.distance + n * bias;
 			float3 reflected = float3::zero;
 			if (scene.sky.MaxElement() > 0)
 			{
 				// One independent cosine-weighted sample at the bounce point.
-				auto axis = std::abs(n.y) < .95f ? float3::unitY : float3::unitX;
-				auto tangent = axis.Cross(n).Normalized();
-				auto skyRay = tangent * bounce.x + n.Cross(tangent) * bounce.y + n * bounce.z;
+				float3 axis = std::abs(n.y) < .95f ? float3::unitY : float3::unitX;
+				float3 tangent = axis.Cross(n).Normalized();
+				float3 skyRay = tangent * bounce.x + n.Cross(tangent) * bounce.y + n * bounce.z;
 				Hit blocker;
-				if (!Trace(0, at, skyRay, Inverse(skyRay), blocker, true)) reflected = Sky(skyRay);
+				if (!Trace(0, at, skyRay, Inverse(skyRay), blocker, true))
+					reflected = Sky(skyRay);
 			}
-			for (const auto& light : scene.lights)
+			for (const Graphics::LightData& light : scene.lights)
 			{
 				float3 toLight = -RGB(light.direction);
 				float attenuation = 1;
 				Hit shadow;
 				if (light.position[3] > 0)
 				{
-					auto offset = RGB(light.position) - at;
+					float3 offset = RGB(light.position) - at;
 					float squared = (std::max)(offset.LengthSq(), 1e-4f);
 					float radius = light.color[3];
-					if (squared >= radius * radius) continue;
+					if (squared >= radius * radius)
+						continue;
 					shadow.distance = sqrtf(squared);
 					toLight = offset / shadow.distance;
 					float ratio = squared / (radius * radius);
@@ -199,12 +213,14 @@ namespace
 					}
 				}
 				float cosine = n.Dot(toLight);
-				if (cosine <= 0 || attenuation <= 0) continue;
-				if (Trace(0, at, toLight, Inverse(toLight), shadow, true)) continue;
+				if (cosine <= 0 || attenuation <= 0)
+					continue;
+				if (Trace(0, at, toLight, Inverse(toLight), shadow, true))
+					continue;
 				reflected += RGB(light.color) * (cosine * attenuation / pi);
 			}
 
-			auto diffuse = surface.diffuse.Mul(Interpolate(face.color, hit.uv).xyz());
+			float3 diffuse = surface.diffuse.Mul(Interpolate(face.color, hit.uv).xyz());
 			if (surface.albedoMap >= 0)
 				diffuse = diffuse.Mul(scene.textures[surface.albedoMap].Sample(Interpolate(face.uv, hit.uv)).xyz());
 			float metallic = surface.metallic;
@@ -231,18 +247,22 @@ namespace
 
 		void Build(size_t begin, size_t end)
 		{
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			Bounds box;
 			for (size_t i = begin; i < end; ++i)
-				for (auto p : triangles[i].face->point) box.Include(p);
+				for (float3 p : triangles[i].face->point)
+					box.Include(p);
 			size_t index = nodes.size();
 			nodes.push_back({box, begin, end});
-			if (end - begin <= 6) return;
-			auto extent = box.high - box.low;
+			if (end - begin <= 6)
+				return;
+			float3 extent = box.high - box.low;
 			int axis = extent.x > extent.y ? 0 : 1;
-			if (extent.z > extent[axis]) axis = 2;
+			if (extent.z > extent[axis])
+				axis = 2;
 			size_t mid = (begin + end) / 2;
-			auto it = triangles.begin();
+			std::vector<Triangle>::iterator it = triangles.begin();
 			std::nth_element(it + begin, it + mid, it + end, [axis](const Triangle& a, const Triangle& b)
 			{
 				return a.center[axis] < b.center[axis];
@@ -254,44 +274,53 @@ namespace
 
 		bool Trace(size_t index, float3 p, float3 d, float3 inverse, Hit& hit, bool shadow) const
 		{
-			const auto& node = nodes[index];
-			if (!node.box.Intersects(p, inverse, hit.distance)) return false;
+			const Node& node = nodes[index];
+			if (!node.box.Intersects(p, inverse, hit.distance))
+				return false;
 			if (node.right)
 			{
 				bool left = Trace(index + 1, p, d, inverse, hit, shadow);
-				if (left && shadow) return true;
+				if (left && shadow)
+					return true;
 				return Trace(node.right, p, d, inverse, hit, shadow) || left;
 			}
 			bool found = false;
 			for (size_t i = node.begin; i < node.end; ++i)
 			{
-				const auto& tri = triangles[i];
-				const auto& surface = *tri.material;
-				if (shadow && !surface.casts) continue;
-				const auto& face = *tri.face;
-				auto u = face.point[1] - face.point[0];
-				auto v = face.point[2] - face.point[0];
-				auto c = d.Cross(v);
+				const Triangle& tri = triangles[i];
+				const IndirectBake::Surface& surface = *tri.material;
+				if (shadow && !surface.casts)
+					continue;
+				const IndirectBake::Face& face = *tri.face;
+				float3 u = face.point[1] - face.point[0];
+				float3 v = face.point[2] - face.point[0];
+				float3 c = d.Cross(v);
 				float det = u.Dot(c);
-				if (std::abs(det) < 1e-10f) continue;
-				auto t = p - face.point[0];
+				if (std::abs(det) < 1e-10f)
+					continue;
+				float3 t = p - face.point[0];
 				float x = t.Dot(c) / det;
-				if (x < 0 || x > 1) continue;
-				auto q = t.Cross(u);
+				if (x < 0 || x > 1)
+					continue;
+				float3 q = t.Cross(u);
 				float y = d.Dot(q) / det;
-				if (y < 0 || x + y > 1) continue;
+				if (y < 0 || x + y > 1)
+					continue;
 				float distance = v.Dot(q) / det;
-				if (distance <= bias * .1f || distance >= hit.distance) continue;
+				if (distance <= bias * .1f || distance >= hit.distance)
+					continue;
 				float2 uv(x, y);
 				if (surface.cutoff > 0)
 				{
 					float alpha = Interpolate(face.color, uv).w;
 					if (surface.albedoMap >= 0)
 						alpha *= scene.textures[surface.albedoMap].Sample(Interpolate(face.uv, uv)).w;
-					if (alpha < surface.cutoff) continue;
+					if (alpha < surface.cutoff)
+						continue;
 				}
 				hit = {distance, &tri, uv};
-				if (shadow) return true;
+				if (shadow)
+					return true;
 				found = true;
 			}
 			return found;
@@ -318,11 +347,13 @@ namespace
 			return face.point[(i + 1) % 3] - face.point[i];
 		};
 		for (int i = 1; i < 3; ++i)
-			if (edge(i).LengthSq() > edge(first).LengthSq()) first = i;
-		auto base = edge(first);
+			if (edge(i).LengthSq() > edge(first).LengthSq())
+				first = i;
+		float3 base = edge(first);
 		float length = base.Length();
-		if (length < 1e-8f) return {mesh, index, first, 0, 0, .5f};
-		auto offset = face.point[(first + 2) % 3] - face.point[first];
+		if (length < 1e-8f)
+			return {mesh, index, first, 0, 0, .5f};
+		float3 offset = face.point[(first + 2) % 3] - face.point[first];
 		float height = offset.Cross(base / length).Length();
 		float point = std::clamp(base.Dot(offset) / base.LengthSq(), 0.f, 1.f);
 		return {mesh, index, first, length, height, point};
@@ -340,23 +371,24 @@ namespace
 		std::map<Edge, size_t> diagonals;
 		for (size_t i = 0; i < mesh.faces.size(); ++i)
 		{
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
-			const auto& face = mesh.faces[i];
-			auto chart = Unwrap(index, i, face);
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
+			const IndirectBake::Face& face = mesh.faces[i];
+			Chart chart = Unwrap(index, i, face);
 			if (!std::isfinite(chart.length) || !std::isfinite(chart.height))
 				throw std::runtime_error("Invalid receiver size.");
-			const auto& a = face.point[chart.first];
-			const auto& b = face.point[(chart.first + 1) % 3];
-			const auto& c = face.point[(chart.first + 2) % 3];
+			const float3& a = face.point[chart.first];
+			const float3& b = face.point[(chart.first + 1) % 3];
+			const float3& c = face.point[(chart.first + 2) % 3];
 			float tolerance = chart.length * .00001f;
 			if (chart.height > tolerance && std::abs((a - c).Dot(b - c)) <= tolerance * chart.length)
 			{
-				auto other = diagonals.find(edge(b, a));
+				std::map<std::array<float, 6>, uint64_t>::iterator other = diagonals.find(edge(b, a));
 				if (other != diagonals.end())
 				{
-					auto& previous = charts[other->second];
-					const auto& candidate = mesh.faces[previous.face];
-					auto d = candidate.point[(previous.first + 2) % 3];
+					Chart& previous = charts[other->second];
+					const IndirectBake::Face& candidate = mesh.faces[previous.face];
+					float3 d = candidate.point[(previous.first + 2) % 3];
 					if (((a - c) + (b - d)).LengthSq() <= tolerance * tolerance)
 					{
 						previous.pair = i;
@@ -376,18 +408,20 @@ namespace
 	bool Pack(std::vector<Chart>& charts, int resolution, float density)
 	{
 		int x = 0, y = 0, rows = 0;
-		for (auto& chart : charts)
+		for (Chart& chart : charts)
 		{
 			chart.width = 3 + (std::max)(1, int(ceilf(chart.length * density)));
 			chart.rows = 3 + (std::max)(1, int(ceilf(chart.height * density)));
-			if (chart.width > resolution) return false;
+			if (chart.width > resolution)
+				return false;
 			if (x + chart.width > resolution)
 			{
 				x = 0;
 				y += rows;
 				rows = 0;
 			}
-			if (y + chart.rows > resolution) return false;
+			if (y + chart.rows > resolution)
+				return false;
 			chart.x = x;
 			chart.y = y;
 			x += chart.width;
@@ -403,15 +437,17 @@ namespace
 		float longest = 1e-6f;
 		for (size_t i = 0; i < scene.meshes.size(); ++i)
 		{
-			const auto& mesh = scene.meshes[i];
-			if (!mesh.receiver) continue;
+			const IndirectBake::Mesh& mesh = scene.meshes[i];
+			if (!mesh.receiver)
+				continue;
 			if (charts.size() + mesh.faces.size() / 2 > size_t(resolution * resolution / 16))
 				throw std::runtime_error("Lightmap full. Raise resolution, select fewer receivers or bake probes only.");
 			result.coordinates[i].resize(mesh.faces.size() * 6);
 			AppendCharts(mesh, i, charts, stop);
 		}
-		if (charts.empty()) throw std::runtime_error("Select at least one opaque, non-skinned receiver.");
-		for (const auto& chart : charts)
+		if (charts.empty())
+			throw std::runtime_error("Select at least one opaque, non-skinned receiver.");
+		for (const Chart& chart : charts)
 			longest = (std::max)({longest, chart.length, chart.height});
 		std::stable_sort(charts.begin(), charts.end(), [](const Chart& a, const Chart& b)
 		{
@@ -420,19 +456,23 @@ namespace
 		float low = 0, high = resolution / longest;
 		for (int i = 0; i < 16; ++i)
 		{
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			float middle = (low + high) * .5f;
-			if (Pack(charts, resolution, middle)) low = middle;
-			else high = middle;
+			if (Pack(charts, resolution, middle))
+				low = middle;
+			else
+				high = middle;
 		}
-		if (!Pack(charts, resolution, low)) throw std::runtime_error("Raise atlas resolution for these receivers.");
-		for (const auto& chart : charts)
+		if (!Pack(charts, resolution, low))
+			throw std::runtime_error("Raise atlas resolution for these receivers.");
+		for (const Chart& chart : charts)
 		{
 			auto write = [&](int corner, float x, float y, bool pair = false)
 			{
 				int first = pair ? chart.otherFirst : chart.first;
 				size_t i = (pair ? chart.pair : chart.face) * 6 + 2 * ((first + corner) % 3);
-				auto& coordinates = result.coordinates[chart.mesh];
+				std::vector<float>& coordinates = result.coordinates[chart.mesh];
 				coordinates[i] = (chart.x + 1.5f + x * (chart.width - 3)) / resolution;
 				coordinates[i + 1] = (chart.y + 1.5f + y * (chart.rows - 3)) / resolution;
 			};
@@ -451,7 +491,8 @@ namespace
 				write(2, 0, 1, true);
 			}
 		}
-		if (stop.stop_requested()) throw BackgroundJobCancelled();
+		if (stop.stop_requested())
+			throw BackgroundJobCancelled();
 		result.atlas.resize(size_t(resolution) * resolution, float3::zero);
 		return charts;
 	}
@@ -519,21 +560,20 @@ namespace
 			float secondary = RadicalInverse(i + 1, 2);
 			float azimuth = 2 * pi * RadicalInverse(i + 1, 3);
 			float r = sqrtf(1 - secondary);
-			result.push_back({{cosf(angle) * radius, sinf(angle) * radius, z},
-				{cosf(azimuth) * r, sinf(azimuth) * r, sqrtf(secondary)}});
+			result.push_back({{cosf(angle) * radius, sinf(angle) * radius, z}, {cosf(azimuth) * r, sinf(azimuth) * r, sqrtf(secondary)}});
 		}
 		return result;
 	}
 
 	float3 Irradiance(const Tracer& tracer, const std::vector<Sample>& directions, float3 p, float3 n)
 	{
-		auto tangent = (std::abs(n.y) < .95f ? float3::unitY : float3::unitX).Cross(n).Normalized();
-		auto bitangent = n.Cross(tangent);
+		float3 tangent = (std::abs(n.y) < .95f ? float3::unitY : float3::unitX).Cross(n).Normalized();
+		float3 bitangent = n.Cross(tangent);
 		float3 light = float3::zero;
-		for (const auto& sample : directions)
+		for (const Sample& sample : directions)
 		{
-			auto d = sample.incoming;
-			auto incoming = tangent * d.x + bitangent * d.y + n * d.z;
+			float3 d = sample.incoming;
+			float3 incoming = tangent * d.x + bitangent * d.y + n * d.z;
 			light += tracer.Incident(p, incoming, sample.bounce);
 		}
 		return light / float(directions.size());
@@ -546,12 +586,14 @@ namespace
 		{
 			float extent = box.high[i] - box.low[i];
 			float intervals = ceilf(extent / spacing) + 1;
-			if (intervals > 255) throw std::runtime_error("Raise probe spacing. The grid exceeds 256 samples per axis.");
+			if (intervals > 255)
+				throw std::runtime_error("Raise probe spacing. The grid exceeds 256 samples per axis.");
 			result.dimensions[i] = int(intervals) + 1;
 			result.origin[i] = box.low[i] - .5f * (intervals * spacing - extent);
 			count *= result.dimensions[i];
 		}
-		if (count > 262144) throw std::runtime_error("Raise probe spacing. The grid exceeds 262144 samples.");
+		if (count > 262144)
+			throw std::runtime_error("Raise probe spacing. The grid exceeds 262144 samples.");
 		result.probes.resize(count);
 	}
 
@@ -564,23 +606,25 @@ namespace
 
 IndirectBake::Result IndirectBake::Run(const Scene& scene, const Options& options, std::stop_token stop, Progress& progress)
 {
-	if ((options.resolution && (options.resolution < 4 || options.resolution > 4096)) ||
-		options.samples < 1 || options.samples > 1024 || !std::isfinite(options.spacing) || options.spacing < 0 ||
-		(!options.resolution && !options.spacing))
+	if ((options.resolution && (options.resolution < 4 || options.resolution > 4096)) || options.samples < 1 || options.samples > 1024 ||
+		!std::isfinite(options.spacing) || options.spacing < 0 || (!options.resolution && !options.spacing))
 		throw std::runtime_error("Invalid indirect bake options.");
 	Result result;
-	if (stop.stop_requested()) throw BackgroundJobCancelled();
+	if (stop.stop_requested())
+		throw BackgroundJobCancelled();
 	progress.completed = 0;
 	progress.total = 0;
 	Tracer tracer(scene, stop);
 	std::vector<Chart> charts;
-	if (options.resolution) charts = Layout(scene, options.resolution, result, stop);
-	if (options.spacing) PlaceProbes(tracer.Box(), options.spacing, result);
+	if (options.resolution)
+		charts = Layout(scene, options.resolution, result, stop);
+	if (options.spacing)
+		PlaceProbes(tracer.Box(), options.spacing, result);
 
-	auto hemisphere = Directions(options.samples, false);
-	auto sphere = Directions(options.samples * 2, true);
+	std::vector<Sample> hemisphere = Directions(options.samples, false);
+	std::vector<Sample> sphere = Directions(options.samples * 2, true);
 	std::vector<Row> rows;
-	for (const auto& chart : charts)
+	for (const Chart& chart : charts)
 		for (int row = 0; row < chart.rows; ++row)
 			rows.push_back({&chart, row});
 	size_t total = rows.size() + result.probes.size();
@@ -592,43 +636,47 @@ IndirectBake::Result IndirectBake::Run(const Scene& scene, const Options& option
 		while (!stop.stop_requested())
 		{
 			size_t i = next.fetch_add(1, std::memory_order_relaxed);
-			if (i >= total) break;
+			if (i >= total)
+				break;
 			if (i < rows.size())
 			{
-				const auto& chart = *rows[i].chart;
+				const Chart& chart = *rows[i].chart;
 				int row = rows[i].row;
 				for (int x = 0; x < chart.width; ++x)
 				{
-					if (stop.stop_requested()) return;
+					if (stop.stop_requested())
+						return;
 					size_t index;
 					float2 uv = Barycentric(chart, x, row, index);
-					const auto& face = scene.meshes[chart.mesh].faces[index];
-					auto n = Normal(face, uv);
-					auto p = Interpolate(face.point, uv) + n * bias;
+					const IndirectBake::Face& face = scene.meshes[chart.mesh].faces[index];
+					float3 n = Normal(face, uv);
+					float3 p = Interpolate(face.point, uv) + n * bias;
 					int pixel = (chart.y + row) * options.resolution + chart.x + x;
 					result.atlas[pixel] = Irradiance(tracer, hemisphere, p, n);
 				}
 			}
 			else
 			{
-				auto j = i - rows.size();
-				const auto* size = result.dimensions;
+				size_t j = i - rows.size();
+				const int* size = result.dimensions;
 				float3 cell(float(j % size[0]), float((j / size[0]) % size[1]), float(j / (size[0] * size[1])));
-				auto p = result.origin + cell * options.spacing;
+				float3 p = result.origin + cell * options.spacing;
 				result.probes[j] = Irradiance(tracer, sphere, p, float3::unitY);
 			}
-			const auto completed = progress.completed.fetch_add(1, std::memory_order_relaxed) + 1;
-			if (report) BackgroundJobManager::ReportProgress(completed, total);
+			const uint64_t completed = progress.completed.fetch_add(1, std::memory_order_relaxed) + 1;
+			if (report)
+				BackgroundJobManager::ReportProgress(completed, total);
 		}
 	};
 
 	std::vector<std::jthread> workers;
-	auto threads = std::clamp(std::thread::hardware_concurrency(), 2u, 13u) - 1;
+	unsigned int threads = std::clamp(std::thread::hardware_concurrency(), 2u, 13u) - 1;
 	for (unsigned i = 1; i < threads && i < total; ++i)
 		workers.emplace_back(worker, false);
 	worker(true);
 	workers.clear();
-	if (stop.stop_requested()) throw BackgroundJobCancelled();
+	if (stop.stop_requested())
+		throw BackgroundJobCancelled();
 	BackgroundJobManager::ReportProgress(total, total);
 	return result;
 }

@@ -36,8 +36,11 @@ bool ModuleUI::Init()
 }
 bool ModuleUI::CleanUp()
 {
-	for (auto [id, gamepad] : controllers)
+	for (std::pair<const unsigned int, SDL_Gamepad*> idEntry : controllers)
+	{
+		SDL_Gamepad*& gamepad = idEntry.second;
 		SDL_CloseGamepad(gamepad);
+	}
 	controllers.clear();
 	if (gamepads)
 		SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
@@ -52,9 +55,9 @@ bool ModuleUI::HasOverlay(GameObject* n) const
 {
 	if (!n || !n->active)
 		return false;
-	if (auto c = Part(n, UI_CANVAS); c && c->properties.value("mode", "") == "Overlay")
+	if (ComponentUI* c = Part(n, UI_CANVAS); c && c->properties.value("mode", "") == "Overlay")
 		return true;
-	for (auto* child : n->children)
+	for (GameObject* child : n->children)
 		if (HasOverlay(child))
 			return true;
 	return false;
@@ -66,15 +69,15 @@ static UI::Rect Anchored(UI::Rect parent, const Json& p, float scale)
 	float w = std::max(0.f, (parent.w * (r - l) + p.value("width", 0.f) * scale) * p.value("scaleX", 1.f));
 	float h = std::max(0.f, (parent.h * (t - b) + p.value("height", 0.f) * scale) * p.value("scaleY", 1.f));
 	return {parent.x + parent.w * std::lerp(l, r, px) + p.value("x", 0.f) * scale - px * w,
-			parent.y + parent.h * (1 - std::lerp(b, t, py)) - p.value("y", 0.f) * scale - (1 - py) * h, w, h};
+		parent.y + parent.h * (1 - std::lerp(b, t, py)) - p.value("y", 0.f) * scale - (1 - py) * h, w, h};
 }
 static ComponentUI* Control(GameObject* node)
 {
-	if (auto* text = Part(node, UI_TEXT); text && !text->links.empty())
+	if (ComponentUI* text = Part(node, UI_TEXT); text && !text->links.empty())
 		return text;
-	for (auto type : {UI_INPUTFIELD, UI_DROPDOWN, UI_SLIDER, UI_SCROLLBAR, UI_TOGGLE, UI_BUTTON, UI_DRAGGABLE, UI_DROPTARGET,
-					  UI_SCROLLVIEW, UI_TOOLTIP})
-		if (auto c = Part(node, type))
+	for (CO_TYPE type :
+		{UI_INPUTFIELD, UI_DROPDOWN, UI_SLIDER, UI_SCROLLBAR, UI_TOGGLE, UI_BUTTON, UI_DRAGGABLE, UI_DROPTARGET, UI_SCROLLVIEW, UI_TOOLTIP})
+		if (ComponentUI* c = Part(node, type))
 			return c;
 	return nullptr;
 }
@@ -90,39 +93,39 @@ static std::string Option(const Json& p)
 }
 static bool Arranged(GameObject* node)
 {
-	auto* element = Part(node, UI_LAYOUTELEMENT);
+	ComponentUI* element = Part(node, UI_LAYOUTELEMENT);
 	return !element || !element->properties.value("ignore", false);
 }
 static bool Shown(GameObject* node)
 {
-	auto* rect = Part(node, UI_RECTTRANSFORM);
+	ComponentUI* rect = Part(node, UI_RECTTRANSFORM);
 	return node->active && rect && rect->properties.value("visible", true) && !Part(node, UI_CANVAS, true);
 }
 static ComponentUI* LayoutOf(GameObject* node)
 {
-	auto* group = Part(node, UI_LAYOUTGROUP);
+	ComponentUI* group = Part(node, UI_LAYOUTGROUP);
 	return group ? group : Part(node, UI_GRIDLAYOUTGROUP);
 }
-std::vector<UI::Cell> ModuleUI::ArrangeChildren(UI::Canvas& canvas, GameObject* node, UI::Rect rect, float scale,
-	std::vector<std::string>& sources)
+std::vector<UI::Cell> ModuleUI::ArrangeChildren(
+	UI::Canvas& canvas, GameObject* node, UI::Rect rect, float scale, std::vector<std::string>& sources)
 {
 	std::vector<UI::Cell> cells;
-	auto* layout = LayoutOf(node);
+	ComponentUI* layout = LayoutOf(node);
 	if (!layout)
 	{
 		return cells;
 	}
-	for (auto* child : node->children)
+	for (GameObject* child : node->children)
 	{
 		if (!Shown(child) || !Arranged(child))
 		{
 			continue;
 		}
-		auto settings = Part(child, UI_RECTTRANSFORM)->properties;
+		nlohmann::ordered_json settings = Part(child, UI_RECTTRANSFORM)->properties;
 		sources.push_back(settings.value("style", ""));
-		const auto styled = styles.Resolve(child, sources, int(canvas.area.w), "normal");
+		const nlohmann::ordered_json styled = styles.Resolve(child, sources, int(canvas.area.w), "normal");
 		sources.pop_back();
-		for (auto key : {"width", "height"})
+		for (const char* key : {"width", "height"})
 		{
 			if (styled.contains(key))
 			{
@@ -130,9 +133,9 @@ std::vector<UI::Cell> ModuleUI::ArrangeChildren(UI::Canvas& canvas, GameObject* 
 			}
 		}
 		UI::Cell cell{Anchored(rect, settings, scale)};
-		if (auto* element = Part(child, UI_LAYOUTELEMENT))
+		if (ComponentUI* element = Part(child, UI_LAYOUTELEMENT))
 		{
-			auto& p = element->properties;
+			nlohmann::ordered_json& p = element->properties;
 			cell.growX = p.value("growWidth", false);
 			cell.growY = p.value("growHeight", false);
 			cell.minW = p.value("minWidth", 0.f) * scale;
@@ -142,10 +145,10 @@ std::vector<UI::Cell> ModuleUI::ArrangeChildren(UI::Canvas& canvas, GameObject* 
 		}
 		cells.push_back(cell);
 	}
-	auto settings = layout->properties;
+	nlohmann::ordered_json settings = layout->properties;
 	if (!canvas.items.empty() && canvas.items.back().node == node)
 	{
-		for (auto key : {"padding", "spacing"})
+		for (const char* key : {"padding", "spacing"})
 		{
 			if (canvas.items.back().style.contains(key))
 			{
@@ -178,25 +181,26 @@ const char* ModuleUI::ControlState(GameObject* node, const ComponentUI& control)
 }
 Json ModuleUI::ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::string& state, const std::vector<std::string>& sources)
 {
-	auto style = styles.Resolve(node, sources, int(canvas.area.w), state);
-	auto* control = Control(node);
+	nlohmann::ordered_json style = styles.Resolve(node, sources, int(canvas.area.w), state);
+	ComponentUI* control = Control(node);
 	if (!control)
 	{
 		styles.Animate(node, style, state, 0);
 		return style;
 	}
-	for (auto key : {"soundClick", "soundHover", "soundSelect", "soundChange", "soundSubmit"})
+	for (const char* key : {"soundClick", "soundHover", "soundSelect", "soundChange", "soundSubmit"})
 	{
-		auto cue = control->properties.value(key, "");
-		if (cue.empty() && !control->overrides.contains(key)) cue = style.value(key, "");
+		std::string cue = control->properties.value(key, "");
+		if (cue.empty() && !control->overrides.contains(key))
+			cue = style.value(key, "");
 		control->sounds[key] = cue;
 	}
-	const auto tint = control->properties.value(state, "");
+	const std::string tint = control->properties.value(state, "");
 	if (!style.contains("background") && !tint.empty())
 	{
 		style["background"] = tint;
 	}
-	auto* base = Part(node, UI_IMAGE);
+	ComponentUI* base = Part(node, UI_IMAGE);
 	if (!base)
 	{
 		base = Part(node, UI_SHAPE);
@@ -204,7 +208,7 @@ Json ModuleUI::ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::str
 	// Fades between states need a color to start from.
 	if (!style.contains("background") && base)
 	{
-		const auto color = base->properties.value("color", "");
+		const std::string color = base->properties.value("color", "");
 		const char* fallback = base->properties.value("texture", "").empty() ? "#314962" : "#ffffff";
 		style["background"] = color.empty() ? fallback : color;
 	}
@@ -213,18 +217,18 @@ Json ModuleUI::ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::str
 }
 void ModuleUI::FitContent(GameObject* node, const Json& style, float scale, UI::Rect& box)
 {
-	auto* fitter = Part(node, UI_CONTENTSIZEFITTER);
-	auto* text = Part(node, UI_TEXT);
+	ComponentUI* fitter = Part(node, UI_CONTENTSIZEFITTER);
+	ComponentUI* text = Part(node, UI_TEXT);
 	if (fitter && text)
 	{
 		const bool horizontal = fitter->properties.value("horizontal", true);
-		auto settings = text->properties;
+		nlohmann::ordered_json settings = text->properties;
 		if (style.contains("fontSize"))
 		{
 			settings["fontSize"] = style["fontSize"];
 		}
 		const bool wraps = !horizontal && settings.value("wrap", true);
-		const auto size = renderer.Measure(settings, scale, wraps ? box.w : 0);
+		const float2 size = renderer.Measure(settings, scale, wraps ? box.w : 0);
 		if (horizontal)
 		{
 			box.w = size.x;
@@ -234,7 +238,7 @@ void ModuleUI::FitContent(GameObject* node, const Json& style, float scale, UI::
 			box.h = size.y;
 		}
 	}
-	if (auto* aspect = Part(node, UI_ASPECTRATIOFITTER))
+	if (ComponentUI* aspect = Part(node, UI_ASPECTRATIOFITTER))
 	{
 		const float ratio = std::max(.001f, aspect->properties.value("ratio", 1.f));
 		if (aspect->properties.value("fitWidth", true))
@@ -250,10 +254,10 @@ void ModuleUI::FitContent(GameObject* node, const Json& style, float scale, UI::
 // Shows the text of an Input Field with its caret or selection.
 void ModuleUI::DescribeField(GameObject* node, Json& style) const
 {
-	auto& field = Part(node, UI_INPUTFIELD)->properties;
-	const auto content = field.value("content", "");
+	nlohmann::ordered_json& field = Part(node, UI_INPUTFIELD)->properties;
+	const std::string content = field.value("content", "");
 	const bool password = field.value("password", false);
-	auto value = content;
+	std::string value = content;
 	if (password)
 	{
 		value.assign(SDL_utf8strlen(content.c_str()), '*');
@@ -287,14 +291,14 @@ static void FollowValue(GameObject* bar, GameObject* part, float scale, UI::Rect
 	{
 		return;
 	}
-	for (auto type : {UI_SLIDER, UI_PROGRESSBAR, UI_SCROLLBAR})
+	for (CO_TYPE type : {UI_SLIDER, UI_PROGRESSBAR, UI_SCROLLBAR})
 	{
-		auto* component = Part(bar, type);
+		ComponentUI* component = Part(bar, type);
 		if (!component)
 		{
 			continue;
 		}
-		auto& p = component->properties;
+		nlohmann::ordered_json& p = component->properties;
 		const float low = p.value("minimum", 0.f), high = p.value("maximum", 1.f);
 		const float fraction = std::clamp((p.value("value", 0.f) - low) / std::max(.00001f, high - low), 0.f, 1.f);
 		const float size = 12 * scale;
@@ -315,27 +319,27 @@ static void FollowValue(GameObject* bar, GameObject* part, float scale, UI::Rect
 	}
 }
 // False when the target is behind the camera.
-static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, const Json& rect, float scale, UI::Rect& box,
-	int width, int height)
+static bool FollowTarget(
+	const UI::Canvas& canvas, const ComponentUI& anchor, const Json& rect, float scale, UI::Rect& box, int width, int height)
 {
-	auto* target = Scripts::Find(SceneProperties::Instance()->root, anchor.properties.value("target", ""));
-	auto* transform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	GameObject* target = Scripts::Find(SceneProperties::Instance()->root, anchor.properties.value("target", ""));
+	ComponentTransform* transform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 	if (!transform)
 	{
 		return true;
 	}
-	const auto& camera = CameraProperties::Instance()->gameView;
-	const auto view = camera.Mapping(width, height);
-	const auto world = transform->GetWorldMatrix().Transposed();
-	auto position = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, view, target, world).TranslatePart();
+	const Camera& camera = CameraProperties::Instance()->gameView;
+	const CameraMapping view = camera.Mapping(width, height);
+	const float4x4 world = transform->GetWorldMatrix().Transposed();
+	float3 position = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, view, target, world).TranslatePart();
 	position.y += anchor.properties.value("offset", 0.f);
-	const auto projected = view.lens.ViewProjMatrix().Mul(float4(position, 1));
+	const float4 projected = view.lens.ViewProjMatrix().Mul(float4(position, 1));
 	if (projected.w <= .0001f)
 	{
 		return false;
 	}
 	const float x = .5f + .5f * projected.x / projected.w, y = .5f - .5f * projected.y / projected.w;
-	auto area = canvas.area;
+	UI::Rect area = canvas.area;
 	if (canvas.settings.value("mode", "Overlay") == "Overlay")
 		area = {float(view.content.x), float(view.content.y), float(view.content.width), float(view.content.height)};
 	box.x = area.x + area.w * x - box.w * .5f + rect.value("x", 0.f) * scale;
@@ -345,13 +349,13 @@ static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, co
 void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::Rect clip, float scale, float alpha, bool input,
 	std::vector<std::string>& sources, float angle)
 {
-	if (auto* group = Part(node, UI_CANVASGROUP))
+	if (ComponentUI* group = Part(node, UI_CANVASGROUP))
 	{
-		auto& p = group->properties;
+		nlohmann::ordered_json& p = group->properties;
 		if (p.value("modal", false))
 		{
 			canvas.settings["modal"] = true;
-			for (auto& item : canvas.items)
+			for (UI::Element& item : canvas.items)
 			{
 				if (item.node != node)
 				{
@@ -362,14 +366,14 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 		alpha *= p.value("opacity", 1.f);
 		input = input && p.value("interactable", true) && p.value("blocksInput", true);
 	}
-	if (auto* mask = Part(node, UI_RECTMASK))
+	if (ComponentUI* mask = Part(node, UI_RECTMASK))
 	{
 		const float padding = mask->properties.value("padding", 0.f) * scale;
 		clip = clip.Intersect({rect.x + padding, rect.y + padding, rect.w - 2 * padding, rect.h - 2 * padding});
 	}
-	if (auto* safe = Part(node, UI_SAFEAREA))
+	if (ComponentUI* safe = Part(node, UI_SAFEAREA))
 	{
-		auto& p = safe->properties;
+		nlohmann::ordered_json& p = safe->properties;
 		const float x = p.value("left", 0.f) * scale, y = p.value("top", 0.f) * scale;
 		rect = {rect.x + x, rect.y + y, rect.w - x - p.value("right", 0.f) * scale, rect.h - y - p.value("bottom", 0.f) * scale};
 	}
@@ -377,21 +381,21 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 	{
 		BindList(node, rect, scale);
 	}
-	const auto cells = ArrangeChildren(canvas, node, rect, scale, sources);
+	const std::vector<UI::Cell> cells = ArrangeChildren(canvas, node, rect, scale, sources);
 	size_t index = 0;
-	for (auto* child : node->children)
+	for (GameObject* child : node->children)
 	{
 		if (!Shown(child))
 		{
 			continue;
 		}
-		auto p = Part(child, UI_RECTTRANSFORM)->properties;
+		nlohmann::ordered_json p = Part(child, UI_RECTTRANSFORM)->properties;
 		const bool driven = LayoutOf(node) && Arranged(child);
-		auto* control = Control(child);
+		ComponentUI* control = Control(child);
 		const std::string state = control ? ControlState(child, *control) : "";
 		sources.push_back(p.value("style", ""));
-		auto style = ResolveStyle(canvas, child, state, sources);
-		for (auto key : {"width", "height", "x", "y", "rotation"})
+		nlohmann::ordered_json style = ResolveStyle(canvas, child, state, sources);
+		for (const char* key : {"width", "height", "x", "y", "rotation"})
 		{
 			if (style.contains(key))
 			{
@@ -402,9 +406,9 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 		{
 			p["scaleX"] = p["scaleY"] = style["scale"];
 		}
-		auto box = driven ? cells.at(index++).rect : Anchored(rect, p, scale);
+		UI::Rect box = driven ? cells.at(index++).rect : Anchored(rect, p, scale);
 		FitContent(child, style, scale, box);
-		if (auto* scroll = Part(node, UI_SCROLLVIEW))
+		if (ComponentUI* scroll = Part(node, UI_SCROLLVIEW))
 		{
 			const float offset = scale * scroll->properties.value("offset", 0.f);
 			const bool vertical = scroll->properties.value("direction", "") == "Vertical";
@@ -421,13 +425,13 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 		{
 			DescribeField(node, style);
 		}
-		if (auto* dropdown = Part(node, UI_DROPDOWN); dropdown && child->name == "Label")
+		if (ComponentUI* dropdown = Part(node, UI_DROPDOWN); dropdown && child->name == "Label")
 		{
 			style["content"] = Option(dropdown->properties);
 		}
 		FollowValue(node, child, scale, box);
-		auto* anchor = Part(child, UI_WORLDANCHOR);
-		auto* toggle = child->name == "Checkmark" ? Part(node, UI_TOGGLE) : nullptr;
+		ComponentUI* anchor = Part(child, UI_WORLDANCHOR);
+		ComponentUI* toggle = child->name == "Checkmark" ? Part(node, UI_TOGGLE) : nullptr;
 		const bool visible = !anchor || FollowTarget(canvas, *anchor, p, scale, box, frameWidth, frameHeight);
 		if (visible && (!toggle || toggle->properties.value("checked", false)))
 		{
@@ -446,36 +450,35 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 }
 UI::Rect ModuleUI::CanvasArea(GameObject* root, const Json& settings, Camera& camera) const
 {
-	const auto mode = settings.value("mode", "Overlay");
+	const std::string mode = settings.value("mode", "Overlay");
 	if (mode == "Camera")
 	{
-		auto* target = Scripts::Find(root, settings.value("camera", ""));
-		auto* view = target ? target->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-		const auto area = (view ? view->camera : camera).Mapping(frameWidth, frameHeight).content;
+		GameObject* target = Scripts::Find(root, settings.value("camera", ""));
+		ComponentCamera* view = target ? target->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+		const CameraRect area = (view ? view->camera : camera).Mapping(frameWidth, frameHeight).content;
 		return {float(area.x), float(area.y), float(area.width), float(area.height)};
 	}
 	if (mode == "Texture")
 	{
-		if (auto* asset = CameraAsset::Find(settings.value("target", ""), RESOURCE_TYPE::RENDER_TEXTURE))
+		if (CameraAsset* asset = CameraAsset::Find(settings.value("target", ""), RESOURCE_TYPE::RENDER_TEXTURE))
 		{
-			auto& data = asset->Settings();
+			const nlohmann::ordered_json& data = asset->Settings();
 			return {0, 0, data.value("width", 1024.f), data.value("height", 1024.f)};
 		}
 	}
 	if (mode == "World" || mode == "Texture")
 	{
-		return {0, 0, std::clamp(settings.value("width", 1920.f), 1.f, 16384.f),
-			std::clamp(settings.value("height", 1080.f), 1.f, 16384.f)};
+		return {0, 0, std::clamp(settings.value("width", 1920.f), 1.f, 16384.f), std::clamp(settings.value("height", 1080.f), 1.f, 16384.f)};
 	}
 	return {0, 0, float(frameWidth), float(frameHeight)};
 }
 static float CanvasScale(GameObject* node, const UI::Rect& area)
 {
 	float scale = 1;
-	if (auto* scaler = Part(node, UI_CANVASSCALER))
+	if (ComponentUI* scaler = Part(node, UI_CANVASSCALER))
 	{
-		auto& p = scaler->properties;
-		const auto method = p.value("scaling", "Screen");
+		nlohmann::ordered_json& p = scaler->properties;
+		const std::string method = p.value("scaling", "Screen");
 		if (method == "Screen")
 		{
 			const float x = area.w / std::max(1.f, p.value("referenceWidth", 1920.f));
@@ -484,7 +487,7 @@ static float CanvasScale(GameObject* node, const UI::Rect& area)
 		}
 		if (method == "Physical")
 		{
-			auto* window = NativeWindowProperties::Instance()->window;
+			SDL_Window* window = NativeWindowProperties::Instance()->window;
 			const float dpi = window ? SDL_GetWindowDisplayScale(window) * 96 : 96.f;
 			scale = dpi / std::max(1.f, p.value("dpi", 96.f));
 		}
@@ -494,13 +497,13 @@ static float CanvasScale(GameObject* node, const UI::Rect& area)
 }
 void ModuleUI::AddDropdown(UI::Canvas& canvas, UI::Element item) const
 {
-	auto* dropdown = Part(item.node, UI_DROPDOWN);
+	ComponentUI* dropdown = Part(item.node, UI_DROPDOWN);
 	if (!dropdown)
 	{
 		return;
 	}
-	const auto& area = canvas.area;
-	const auto options = dropdown->properties.value("options", "");
+	const UI::Rect& area = canvas.area;
+	const std::string options = dropdown->properties.value("options", "");
 	const int total = 1 + int(std::count(options.begin(), options.end(), '|'));
 	const int rows = std::min({total, 10, std::max(1, int(area.h / std::max(1.f, item.box.h)) - 1)});
 	const int start = std::clamp(selectedOption - rows + 1, 0, total - rows);
@@ -526,7 +529,7 @@ void ModuleUI::AddDropdown(UI::Canvas& canvas, UI::Element item) const
 }
 void ModuleUI::AddTooltip(UI::Canvas& canvas, UI::Element item) const
 {
-	auto* tooltip = Part(item.node, UI_TOOLTIP);
+	ComponentUI* tooltip = Part(item.node, UI_TOOLTIP);
 	if (!tooltip || GameTime::GetElapsed() - hoverTime < tooltip->properties.value("delay", .4f))
 	{
 		return;
@@ -543,23 +546,24 @@ void ModuleUI::CollectCanvases(GameObject* root, GameObject* node, Camera& camer
 	{
 		return;
 	}
-	if (auto* component = Part(node, UI_CANVAS, true))
+	if (ComponentUI* component = Part(node, UI_CANVAS, true))
 	{
 		if (!component->active)
 		{
 			return;
 		}
-		auto& config = PlayerAPI::GetSettings();
-		auto& settings = component->properties;
-		auto area = CanvasArea(root, settings, camera);
+		const GameConfig& config = PlayerAPI::GetSettings();
+		nlohmann::ordered_json& settings = component->properties;
+		UI::Rect area = CanvasArea(root, settings, camera);
 		const float scale = CanvasScale(node, area);
-		if (auto* rect = Part(node, UI_RECTTRANSFORM); rect && UI::CanvasOf(node->parent))
+		if (ComponentUI* rect = Part(node, UI_RECTTRANSFORM); rect && UI::CanvasOf(node->parent))
 		{
-			auto* parent = Lookup(node->parent->uuid);
+			UI::Element* parent = Lookup(node->parent->uuid);
 			area = Anchored(parent ? parent->box : area, rect->properties, parent ? parent->scale : scale);
 		}
-		const auto backend = settings.value("backend", "Project");
-		auto& canvas = canvases.emplace_back(UI::Canvas{node, area, settings, (backend == "Project" ? config.uiBackend : backend) == "CPU"});
+		const std::string backend = settings.value("backend", "Project");
+		UI::Canvas& canvas =
+			canvases.emplace_back(UI::Canvas{node, area, settings, (backend == "Project" ? config.uiBackend : backend) == "CPU"});
 		canvas.scale = scale;
 		if (settings.value("mode", "") == "World" && node->GetComponent(TRANSFORM))
 		{
@@ -567,7 +571,7 @@ void ModuleUI::CollectCanvases(GameObject* root, GameObject* node, Camera& camer
 		}
 		std::vector<std::string> sources{config.uiTheme, settings.value("style", "")};
 		Layout(canvas, node, area, area, scale, 1, settings.value("receiveInput", true), sources, 0);
-		const auto count = canvas.items.size();
+		const size_t count = canvas.items.size();
 		for (size_t i = 0; i < count; ++i)
 		{
 			if (canvas.items[i].id == popup)
@@ -580,14 +584,14 @@ void ModuleUI::CollectCanvases(GameObject* root, GameObject* node, Camera& camer
 			}
 		}
 	}
-	for (auto* child : node->children)
+	for (GameObject* child : node->children)
 	{
 		CollectCanvases(root, child, camera);
 	}
 }
 void ModuleUI::Frame(GameObject* root, int w, int h, Camera& camera)
 {
-	const auto start = std::chrono::steady_clock::now();
+	const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 	canvases.clear();
 	if (!root || w <= 0 || h <= 0)
 	{
@@ -606,11 +610,11 @@ void ModuleUI::Frame(GameObject* root, int w, int h, Camera& camera)
 	// Later canvases draw over earlier ones and take their input.
 	std::ranges::stable_sort(canvases, {}, [](const UI::Canvas& canvas)
 	{
-		const auto& p = canvas.settings;
+		const nlohmann::ordered_json& p = canvas.settings;
 		return std::tuple(p.value("mode", "") == "Overlay", p.value("layer", 0), p.value("order", 0), -canvas.distance);
 	});
 	renderer.stats.elements = 0;
-	for (auto& canvas : canvases)
+	for (UI::Canvas& canvas : canvases)
 	{
 		renderer.stats.elements += canvas.items.size();
 	}
@@ -624,7 +628,7 @@ static void DrawCanvas(UI::Renderer& renderer, UI::Canvas& canvas, int width, in
 		return;
 	}
 	Camera presented;
-	const auto area = camera.Presented(presented, width, height);
+	const CameraRect area = camera.Presented(presented, width, height);
 	Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
 	renderer.Draw(canvas, area.width, area.height, presented);
 	Graphics::Viewport(0, 0, width, height, nullptr, false);
@@ -635,14 +639,14 @@ void ModuleUI::Draw(int w, int h, Camera& camera)
 	if (canvases.empty())
 		return;
 	Graphics::Viewport(0, 0, w, h, nullptr, false);
-	for (auto& c : canvases)
+	for (UI::Canvas& c : canvases)
 		if (c.settings.value("mode", "") != "Texture")
 			DrawCanvas(renderer, c, w, h, camera);
 }
 UI::Element* ModuleUI::Lookup(const std::string& id)
 {
-	for (auto& c : canvases)
-		for (auto& e : c.items)
+	for (UI::Canvas& c : canvases)
+		for (UI::Element& e : c.items)
 			if (e.id == id)
 				return &e;
 	return nullptr;
@@ -652,12 +656,12 @@ void ModuleUI::Handle(const SDL_Event& event)
 {
 	if (gamepads && event.type == SDL_EVENT_GAMEPAD_ADDED && !controllers.contains(event.gdevice.which))
 	{
-		if (auto* device = SDL_OpenGamepad(event.gdevice.which))
+		if (SDL_Gamepad* device = SDL_OpenGamepad(event.gdevice.which))
 			controllers.emplace(event.gdevice.which, device);
 	}
 	if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
 	{
-		auto found = controllers.find(event.gdevice.which);
+		std::map<unsigned int, SDL_Gamepad*>::iterator found = controllers.find(event.gdevice.which);
 		if (found != controllers.end())
 		{
 			SDL_CloseGamepad(found->second);
@@ -680,16 +684,19 @@ void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 {
 	if (!node || events.size() > 1024)
 		return;
-	if (auto* control = Control(node); control && !GameTime::IsStopped())
+	if (ComponentUI* control = Control(node); control && !GameTime::IsStopped())
 	{
-		if (event == "OnSelect") app->audio->Cue(control->sounds.value("soundSelect", ""), "UI");
-		if (event == "OnPointerEnter") app->audio->Cue(control->sounds.value("soundHover", ""), "UI");
-		if (event == "OnValueChanged") app->audio->Cue(control->sounds.value("soundChange", ""), "UI");
+		if (event == "OnSelect")
+			app->audio->Cue(control->sounds.value("soundSelect", ""), "UI");
+		if (event == "OnPointerEnter")
+			app->audio->Cue(control->sounds.value("soundHover", ""), "UI");
+		if (event == "OnValueChanged")
+			app->audio->Cue(control->sounds.value("soundChange", ""), "UI");
 	}
 	Json route = Json::array();
-	for (auto* n = node; n; n = n->parent)
+	for (GameObject* n = node; n; n = n->parent)
 	{
-		auto* c = Control(n);
+		ComponentUI* c = Control(n);
 		if (n == node)
 		{
 			if (event == "OnBind")
@@ -710,10 +717,10 @@ void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 std::optional<float2> ModuleUI::ScreenPosition(const std::string& id) const
 {
 	Camera camera;
-	const auto area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
-	for (auto& canvas : canvases)
+	const CameraRect area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
+	for (const UI::Canvas& canvas : canvases)
 	{
-		const auto item = std::ranges::find(canvas.items, id, &UI::Element::id);
+		const std::vector<UI::Element>::const_iterator item = std::ranges::find(canvas.items, id, &UI::Element::id);
 		if (item == canvas.items.end())
 		{
 			continue;
@@ -723,31 +730,31 @@ std::optional<float2> ModuleUI::ScreenPosition(const std::string& id) const
 		{
 			return float2(x, y);
 		}
-		const auto world = UI::WorldMatrix(canvas, camera).TransformPos(x - canvas.area.w * .5f, canvas.area.h * .5f - y, 0);
-		const auto projected = camera.frustum.ViewProjMatrix().Mul(float4(world, 1));
+		const float3 world = UI::WorldMatrix(canvas, camera).TransformPos(x - canvas.area.w * .5f, canvas.area.h * .5f - y, 0);
+		const float4 projected = camera.frustum.ViewProjMatrix().Mul(float4(world, 1));
 		if (projected.w <= .0001f)
 		{
 			return {};
 		}
-		return float2(area.x + area.width * (.5f + .5f * projected.x / projected.w),
-			area.y + area.height * (.5f - .5f * projected.y / projected.w));
+		return float2(
+			area.x + area.width * (.5f + .5f * projected.x / projected.w), area.y + area.height * (.5f - .5f * projected.y / projected.w));
 	}
 	return {};
 }
 // The pointer in the space of a canvas, or nothing when it does not reach the canvas.
 std::optional<float2> ModuleUI::PointerOn(const UI::Canvas& canvas, float x, float y) const
 {
-	const auto mode = canvas.settings.value("mode", "");
+	const std::string mode = canvas.settings.value("mode", "");
 	if (mode != "Texture" && mode != "World")
 	{
 		return float2(x, y);
 	}
 	Camera camera;
-	auto area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
+	CameraRect area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
 	LineSegment ray;
-	if (const auto& pointer = Part(canvas.root, UI_CANVAS)->pointerRay)
+	if (const std::optional<std::array<float, 6>>& pointer = Part(canvas.root, UI_CANVAS)->pointerRay)
 	{
-		const auto& p = *pointer;
+		const std::array<float, 6>& p = *pointer;
 		ray = LineSegment(float3(p[0], p[1], p[2]), float3(p[3], p[4], p[5]));
 	}
 	else
@@ -765,16 +772,15 @@ std::optional<float2> ModuleUI::PointerOn(const UI::Canvas& canvas, float x, flo
 
 std::optional<float2> ModuleUI::PointerOnSurface(const UI::Canvas& canvas, const LineSegment& ray) const
 {
-	const auto direction = (ray.b - ray.a).Normalized();
-	const Scripts::RayQuery query{
-		{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, ray.Length(), -1, 0, 2, 1};
+	const float3 direction = (ray.b - ray.a).Normalized();
+	const Scripts::RayQuery query{{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, ray.Length(), -1, 0, 2, 1};
 	const Scripts::RayResult* hits = nullptr;
-	auto* root = SceneProperties::Instance()->root;
+	GameObject* root = SceneProperties::Instance()->root;
 	if (Physics::Cast(root, query, &hits) < 1)
 	{
 		return {};
 	}
-	auto* surface = Part(Scripts::Find(root, hits[0].owner), UI_UISURFACE);
+	ComponentUI* surface = Part(Scripts::Find(root, hits[0].owner), UI_UISURFACE);
 	if (!surface || surface->properties.value("canvas", "") != canvas.root->uuid)
 	{
 		return {};
@@ -787,7 +793,7 @@ static bool Covered(const float3& from, const float3& to)
 {
 	return MeshQueries::Occluded(SceneProperties::Instance()->root, from, to, [](GameObject* object)
 	{
-		auto material = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetSharedMaterial();
+		std::shared_ptr<Material> material = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetSharedMaterial();
 		return !material || !material->Transparent();
 	});
 }
@@ -798,13 +804,13 @@ std::optional<float2> ModuleUI::PointerInWorld(const UI::Canvas& canvas, const L
 	{
 		return {};
 	}
-	const auto basis = UI::WorldMatrix(canvas, camera);
+	const float4x4 basis = UI::WorldMatrix(canvas, camera);
 	if (fabsf(basis.Determinant3()) < 1.e-16f)
 	{
 		return {};
 	}
-	const auto inverse = basis.Inverted();
-	const auto a = inverse.TransformPos(ray.a), b = inverse.TransformPos(ray.b);
+	const float4x4 inverse = basis.Inverted();
+	const float3 a = inverse.TransformPos(ray.a), b = inverse.TransformPos(ray.b);
 	if (fabsf(b.z - a.z) < .00001f)
 	{
 		return {};
@@ -814,7 +820,7 @@ std::optional<float2> ModuleUI::PointerInWorld(const UI::Canvas& canvas, const L
 	{
 		return {};
 	}
-	const auto local = a + (b - a) * t;
+	const float3 local = a + (b - a) * t;
 	const float2 point(canvas.area.w * .5f + local.x, canvas.area.h * .5f - local.y);
 	const bool inside = canvas.area.Contains(point.x, point.y);
 	if (inside && canvas.settings.value("depthTest", true) && Covered(ray.a, ray.a + (ray.b - ray.a) * t))
@@ -830,14 +836,13 @@ static float2 Unrotate(const UI::Element& item, const float2& point)
 	const float radians = item.angle * DEGTORAD;
 	const float2 center(item.box.x + item.box.w * .5f, item.box.y + item.box.h * .5f);
 	const float2 offset = point - center;
-	return {center.x + cosf(radians) * offset.x - sinf(radians) * offset.y,
-			center.y + sinf(radians) * offset.x + cosf(radians) * offset.y};
+	return {center.x + cosf(radians) * offset.x - sinf(radians) * offset.y, center.y + sinf(radians) * offset.x + cosf(radians) * offset.y};
 }
 
 ModuleUI::Reach ModuleUI::FindReach(float x, float y)
 {
 	Reach reach;
-	for (auto& canvas : canvases)
+	for (UI::Canvas& canvas : canvases)
 	{
 		if (!canvas.settings.value("receiveInput", true))
 		{
@@ -848,8 +853,8 @@ ModuleUI::Reach ModuleUI::FindReach(float x, float y)
 			reach = {};
 			reach.modal = true;
 		}
-		const auto point = PointerOn(canvas, x, y);
-		for (auto& item : canvas.items)
+		const std::optional<float2> point = PointerOn(canvas, x, y);
+		for (UI::Element& item : canvas.items)
 		{
 			// Dropping needs the target below a dragged element, which still follows the pointer.
 			if (point && item.id == pressed)
@@ -860,7 +865,7 @@ ModuleUI::Reach ModuleUI::FindReach(float x, float y)
 					continue;
 				}
 			}
-			auto* control = Control(item.node);
+			ComponentUI* control = Control(item.node);
 			if (!item.input || !control)
 			{
 				continue;
@@ -874,7 +879,7 @@ ModuleUI::Reach ModuleUI::FindReach(float x, float y)
 			{
 				continue;
 			}
-			const auto local = Unrotate(item, *point);
+			const float2 local = Unrotate(item, *point);
 			if (!item.box.Contains(local.x, local.y))
 			{
 				continue;
@@ -896,13 +901,13 @@ GameObject* ModuleUI::Reachable(const std::string& id)
 	{
 		return nullptr;
 	}
-	for (auto canvas = canvases.rbegin(); canvas != canvases.rend(); ++canvas)
+	for (std::reverse_iterator<std::vector<UI::Canvas>::iterator> canvas = canvases.rbegin(); canvas != canvases.rend(); ++canvas)
 	{
 		if (!canvas->settings.value("receiveInput", true))
 		{
 			continue;
 		}
-		for (auto& item : canvas->items)
+		for (UI::Element& item : canvas->items)
 		{
 			if (item.input && item.id == id && Control(item.node))
 			{
@@ -918,7 +923,7 @@ GameObject* ModuleUI::Reachable(const std::string& id)
 }
 static bool PassesThrough(GameObject* node)
 {
-	auto* canvas = Part(UI::CanvasOf(node), UI_CANVAS);
+	ComponentUI* canvas = Part(UI::CanvasOf(node), UI_CANVAS);
 	return Control(node)->properties.value("passThrough", false) || (canvas && canvas->properties.value("passThrough", false));
 }
 void ModuleUI::SetFocus(GameObject* node)
@@ -928,8 +933,8 @@ void ModuleUI::SetFocus(GameObject* node)
 	{
 		return;
 	}
-	auto* current = Reachable(focus);
-	if (auto* field = Part(current, UI_INPUTFIELD))
+	GameObject* current = Reachable(focus);
+	if (ComponentUI* field = Part(current, UI_INPUTFIELD))
 	{
 		Fire(current, "OnEndEdit", field->properties.at("content"));
 	}
@@ -940,7 +945,7 @@ void ModuleUI::SetFocus(GameObject* node)
 	focus = id;
 	Fire(node, "OnFocus");
 	Fire(node, "OnSelect");
-	auto* window = NativeWindowProperties::Instance()->window;
+	SDL_Window* window = NativeWindowProperties::Instance()->window;
 	if (!window || Scripts::syntheticInput)
 	{
 		return;
@@ -968,7 +973,7 @@ void ModuleUI::SetHover(GameObject* node)
 }
 void ModuleUI::SetValue(ComponentUI& bar, float fraction)
 {
-	auto& p = bar.properties;
+	nlohmann::ordered_json& p = bar.properties;
 	const float low = p.value("minimum", 0.f), high = p.value("maximum", 1.f);
 	const float step = p.value("step", 0.f);
 	float value = std::lerp(low, high, std::clamp(fraction, 0.f, 1.f));
@@ -986,7 +991,7 @@ void ModuleUI::SetValue(ComponentUI& bar, float fraction)
 }
 void ModuleUI::Scroll(GameObject* node, float wheel)
 {
-	auto& p = Part(node, UI_SCROLLVIEW)->properties;
+	nlohmann::ordered_json& p = Part(node, UI_SCROLLVIEW)->properties;
 	float offset = p.value("offset", 0.f) - wheel * p.value("speed", 38.f);
 	// A List View limits its own offset, because it only holds the rows in view.
 	if (!Part(node, UI_LISTVIEW))
@@ -998,7 +1003,7 @@ void ModuleUI::Scroll(GameObject* node, float wheel)
 // Nested views clip their own content, so it does not count for the outer one.
 static bool ScrollsWith(GameObject* node, GameObject* view)
 {
-	for (auto* parent = node->parent; parent; parent = parent->parent)
+	for (GameObject* parent = node->parent; parent; parent = parent->parent)
 	{
 		if (parent == view)
 		{
@@ -1014,13 +1019,13 @@ static bool ScrollsWith(GameObject* node, GameObject* view)
 // The offset that brings the end of the content into view.
 float ModuleUI::ScrollLimit(GameObject* node)
 {
-	auto& p = Part(node, UI_SCROLLVIEW)->properties;
-	const auto* view = Lookup(node->uuid);
+	nlohmann::ordered_json& p = Part(node, UI_SCROLLVIEW)->properties;
+	const UI::Element* view = Lookup(node->uuid);
 	const bool vertical = p.value("direction", "") == "Vertical";
 	float hidden = 0;
-	for (auto& canvas : canvases)
+	for (UI::Canvas& canvas : canvases)
 	{
-		for (auto& item : canvas.items)
+		for (UI::Element& item : canvas.items)
 		{
 			if (item.style.contains("option") || !ScrollsWith(item.node, node))
 			{
@@ -1063,8 +1068,8 @@ void ModuleUI::ConsumeButtons(const uint8_t* buttons, GameObject* hot, GameObjec
 }
 void ModuleUI::UsePointer(const Reach& reach, const uint8_t* buttons)
 {
-	auto* hot = reach.hit ? reach.hit->node : nullptr;
-	const auto left = buttons[SDL_BUTTON_LEFT];
+	GameObject* hot = reach.hit ? reach.hit->node : nullptr;
+	const unsigned char left = buttons[SDL_BUTTON_LEFT];
 	if (left == KEY_DOWN)
 	{
 		SetFocus(hot);
@@ -1074,7 +1079,7 @@ void ModuleUI::UsePointer(const Reach& reach, const uint8_t* buttons)
 		holding = dragging = false;
 		Fire(hot, "OnPointerDown");
 	}
-	auto* held = Reachable(pressed);
+	GameObject* held = Reachable(pressed);
 	ConsumeButtons(buttons, hot, held, reach.modal);
 	if (held && holding && left != KEY_IDLE)
 	{
@@ -1092,12 +1097,12 @@ void ModuleUI::UsePointer(const Reach& reach, const uint8_t* buttons)
 }
 void ModuleUI::HoldPointer(GameObject* held)
 {
-	auto* control = Control(held);
-	const auto& element = *Lookup(pressed);
+	ComponentUI* control = Control(held);
+	const UI::Element& element = *Lookup(pressed);
 	if (control->type == UI_SLIDER || control->type == UI_SCROLLBAR)
 	{
-		const auto& box = element.box;
-		const auto local = Unrotate(element, pointer);
+		const UI::Rect& box = element.box;
+		const float2 local = Unrotate(element, pointer);
 		const float x = (local.x - box.x) / std::max(1.f, box.w);
 		const float y = 1 - (local.y - box.y) / std::max(1.f, box.h);
 		SetValue(*control, control->properties.value("direction", "") == "Vertical" ? y : x);
@@ -1119,7 +1124,7 @@ void ModuleUI::HoldPointer(GameObject* held)
 		Fire(held, "OnBeginDrag");
 	}
 	dragging = true;
-	auto& p = Part(held, UI_RECTTRANSFORM)->properties;
+	nlohmann::ordered_json& p = Part(held, UI_RECTTRANSFORM)->properties;
 	p["x"] = p.value("x", 0.f) + (pointer.x - lastDrag.x) / element.scale;
 	p["y"] = p.value("y", 0.f) - (pointer.y - lastDrag.y) / element.scale;
 	lastDrag = pointer;
@@ -1127,7 +1132,7 @@ void ModuleUI::HoldPointer(GameObject* held)
 }
 void ModuleUI::ReleasePointer(GameObject* held, const Reach& reach)
 {
-	auto* hot = reach.hit ? reach.hit->node : nullptr;
+	GameObject* hot = reach.hit ? reach.hit->node : nullptr;
 	Fire(held, "OnPointerUp");
 	if (dragging)
 	{
@@ -1153,20 +1158,20 @@ void ModuleUI::ReleasePointer(GameObject* held, const Reach& reach)
 }
 void ModuleUI::ActivateToggle(ComponentUI& toggle)
 {
-	const auto group = toggle.properties.value("group", "");
+	const std::string group = toggle.properties.value("group", "");
 	bool checked = !toggle.properties.value("checked", false);
 	if (!group.empty())
 	{
-		auto* owner = Part(Scripts::Find(SceneProperties::Instance()->root, group), UI_TOGGLEGROUP);
+		ComponentUI* owner = Part(Scripts::Find(SceneProperties::Instance()->root, group), UI_TOGGLEGROUP);
 		if (!owner || !owner->properties.value("allowNone", false))
 		{
 			checked = true;
 		}
-		for (auto& canvas : canvases)
+		for (UI::Canvas& canvas : canvases)
 		{
-			for (auto& item : canvas.items)
+			for (UI::Element& item : canvas.items)
 			{
-				auto* other = Part(item.node, UI_TOGGLE);
+				ComponentUI* other = Part(item.node, UI_TOGGLE);
 				if (other && other != &toggle && other->properties.value("group", "") == group && other->properties.value("checked", false))
 				{
 					other->properties["checked"] = false;
@@ -1181,7 +1186,7 @@ void ModuleUI::ActivateToggle(ComponentUI& toggle)
 // Opens the list, or takes the selected option when it is open.
 void ModuleUI::ActivateDropdown(ComponentUI& dropdown)
 {
-	auto& p = dropdown.properties;
+	nlohmann::ordered_json& p = dropdown.properties;
 	if (popup != dropdown.owner->uuid)
 	{
 		popup = dropdown.owner->uuid;
@@ -1197,13 +1202,15 @@ void ModuleUI::ActivateDropdown(ComponentUI& dropdown)
 }
 void ModuleUI::FireLinks(GameObject* node, const float2& point)
 {
-	auto* control = Control(node);
+	ComponentUI* control = Control(node);
 	if (control->type != UI_TEXT)
 	{
 		return;
 	}
-	for (auto& [rect, link] : control->links)
+	for (std::pair<std::array<float, 4>, std::string>& rectEntry : control->links)
 	{
+		std::array<float, 4>& rect = rectEntry.first;
+		std::string& link = rectEntry.second;
 		if (UI::Rect{rect[0], rect[1], rect[2], rect[3]}.Contains(point.x, point.y))
 		{
 			Fire(node, "OnLink", link);
@@ -1212,7 +1219,7 @@ void ModuleUI::FireLinks(GameObject* node, const float2& point)
 }
 void ModuleUI::Activate(GameObject* node)
 {
-	auto* control = Control(node);
+	ComponentUI* control = Control(node);
 	if (control->type == UI_TOGGLE)
 	{
 		ActivateToggle(*control);
@@ -1224,7 +1231,7 @@ void ModuleUI::Activate(GameObject* node)
 }
 void ModuleUI::RunAction(const std::string& id, const std::string& event, const Json& value)
 {
-	auto* node = Reachable(id);
+	GameObject* node = Reachable(id);
 	if (!node)
 	{
 		return;
@@ -1232,7 +1239,7 @@ void ModuleUI::RunAction(const std::string& id, const std::string& event, const 
 	if (event == "OnPointerDown")
 	{
 		// A script can release the pointer or give it to another control.
-		if (auto* held = Reachable(pressed))
+		if (GameObject* held = Reachable(pressed))
 		{
 			holding = true;
 			HoldPointer(held);
@@ -1240,10 +1247,10 @@ void ModuleUI::RunAction(const std::string& id, const std::string& event, const 
 	}
 	else if (event == "OnClick")
 	{
-		auto* control = Control(node);
+		ComponentUI* control = Control(node);
 		if (control)
 		{
-			auto clip = control->sounds.value("soundClick", "");
+			std::string clip = control->sounds.value("soundClick", "");
 			if (value.is_object() && value.value("submit", false) && !control->sounds.value("soundSubmit", "").empty())
 				clip = control->sounds.at("soundSubmit");
 			app->audio->Cue(clip, "UI");
@@ -1269,7 +1276,7 @@ Json ModuleUI::FinishEvents()
 	Json finished = Json::array();
 	while (!events.empty())
 	{
-		for (auto& event : std::exchange(events, Json::array()))
+		for (nlohmann::ordered_json& event : std::exchange(events, Json::array()))
 		{
 			if (event.at("action"))
 			{
@@ -1282,7 +1289,7 @@ Json ModuleUI::FinishEvents()
 }
 GameObject* ModuleUI::NextTarget(const Targets& targets, GameObject* current, bool back) const
 {
-	const auto found = std::ranges::find(targets, current, &UI::Element::node);
+	const std::vector<UI::Element*>::const_iterator found = std::ranges::find(targets, current, &UI::Element::node);
 	if (found == targets.end())
 	{
 		return targets.front()->node;
@@ -1296,19 +1303,19 @@ GameObject* ModuleUI::TargetTowards(const Targets& targets, GameObject* current,
 	{
 		return Reachable(Control(current)->properties.value(direction, ""));
 	}
-	const auto found = std::ranges::find(targets, current, &UI::Element::node);
+	const std::vector<UI::Element*>::const_iterator found = std::ranges::find(targets, current, &UI::Element::node);
 	if (found == targets.end())
 	{
 		return targets.front()->node;
 	}
 	const bool back = direction == "up" || direction == "left";
 	const bool vertical = direction == "up" || direction == "down";
-	const auto& from = (*found)->box;
-	auto* best = NextTarget(targets, current, back);
+	const UI::Rect& from = (*found)->box;
+	GameObject* best = NextTarget(targets, current, back);
 	float nearest = std::numeric_limits<float>::max();
-	for (const auto* target : targets)
+	for (const UI::Element* target : targets)
 	{
-		const auto& box = target->box;
+		const UI::Rect& box = target->box;
 		const float x = box.x - from.x + (box.w - from.w) * .5f;
 		const float y = box.y - from.y + (box.h - from.h) * .5f;
 		const float forward = (vertical ? y : x) * (back ? -1 : 1);
@@ -1328,14 +1335,14 @@ static bool IsPressed(const uint8_t* keys, SDL_Scancode key, const std::set<int>
 }
 void ModuleUI::Navigate(const Targets& targets, const uint8_t* keys, const std::set<int>& gamepad)
 {
-	auto* current = Reachable(focus);
+	GameObject* current = Reachable(focus);
 	bool up = IsPressed(keys, SDL_SCANCODE_UP, gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP);
 	bool down = IsPressed(keys, SDL_SCANCODE_DOWN, gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
 	bool left = IsPressed(keys, SDL_SCANCODE_LEFT, gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
 	bool right = IsPressed(keys, SDL_SCANCODE_RIGHT, gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-	if (auto* dropdown = Part(current, UI_DROPDOWN); dropdown && popup == focus && (up || down))
+	if (ComponentUI* dropdown = Part(current, UI_DROPDOWN); dropdown && popup == focus && (up || down))
 	{
-		const auto options = dropdown->properties.value("options", "");
+		const std::string options = dropdown->properties.value("options", "");
 		const int count = 1 + int(std::count(options.begin(), options.end(), '|'));
 		selectedOption = (selectedOption + (up ? -1 : 1) + count) % count;
 		up = down = false;
@@ -1343,7 +1350,7 @@ void ModuleUI::Navigate(const Targets& targets, const uint8_t* keys, const std::
 	}
 	if ((left || right) && (Part(current, UI_SLIDER) || Part(current, UI_SCROLLBAR)))
 	{
-		auto& bar = *Control(current);
+		ComponentUI& bar = *Control(current);
 		const float low = bar.properties.value("minimum", 0.f);
 		const float range = std::max(.0001f, bar.properties.value("maximum", 1.f) - low);
 		// A smaller move than one step would round back to the same value.
@@ -1354,7 +1361,7 @@ void ModuleUI::Navigate(const Targets& targets, const uint8_t* keys, const std::
 	}
 	if (current)
 	{
-		const auto navigation = Control(current)->properties.value("navigation", "");
+		const std::string navigation = Control(current)->properties.value("navigation", "");
 		if (navigation == "Vertical" || Part(current, UI_INPUTFIELD))
 		{
 			left = right = false;
@@ -1386,7 +1393,7 @@ void ModuleUI::Navigate(const Targets& targets, const uint8_t* keys, const std::
 		return;
 	}
 	const bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-	auto* target = direction.empty() ? NextTarget(targets, current, shift) : TargetTowards(targets, current, direction);
+	GameObject* target = direction.empty() ? NextTarget(targets, current, shift) : TargetTowards(targets, current, direction);
 	if (target)
 	{
 		SetFocus(target);
@@ -1399,21 +1406,21 @@ void ModuleUI::Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, flo
 	consumeKeys = false;
 	if (Scripts::syntheticInput)
 	{
-		auto& data = *Scripts::syntheticInput;
+		const nlohmann::ordered_json& data = *Scripts::syntheticInput;
 		textInput += data.value("text", "");
 		if (data.contains("pad"))
 		{
 			pad.insert(data.at("pad").get<int>());
 		}
-		if (const auto center = ScreenPosition(data.value("ui", "")))
+		if (const std::optional<float2> center = ScreenPosition(data.value("ui", "")))
 		{
 			x = center->x;
 			y = center->y;
 		}
 	}
-	auto text = std::exchange(textInput, {});
-	const auto gamepad = std::exchange(pad, {});
-	const auto reach = FindReach(x, y);
+	std::string text = std::exchange(textInput, {});
+	const std::set<int> gamepad = std::exchange(pad, {});
+	const ModuleUI::Reach reach = FindReach(x, y);
 	consumeKeys = reach.modal;
 	if (reach.hit && reach.hit->style.contains("option"))
 	{
@@ -1428,12 +1435,12 @@ void ModuleUI::Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, flo
 	UsePointer(reach, buttons);
 	Navigate(reach.targets, keys, gamepad);
 
-	auto* current = Reachable(focus);
+	GameObject* current = Reachable(focus);
 	if (!current)
 	{
 		return;
 	}
-	auto* field = Part(current, UI_INPUTFIELD);
+	ComponentUI* field = Part(current, UI_INPUTFIELD);
 	if (field)
 	{
 		EditText(current, keys, std::move(text));
@@ -1460,20 +1467,20 @@ void ModuleUI::Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, flo
 }
 Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& data)
 {
-	auto* c = Part(node, UI::Type(key), true);
+	ComponentUI* c = Part(node, UI::Type(key), true);
 	if (!c)
 		throw std::runtime_error("Missing UI component " + key);
 	if (data.is_null())
 		return c->properties;
 	if (c->type == UI_CANVAS && data.contains("$ray"))
 	{
-		auto& ray = data.at("$ray");
+		const nlohmann::ordered_json& ray = data.at("$ray");
 		if (ray.is_null())
 		{
 			c->pointerRay.reset();
 			return true;
 		}
-		auto p = ray.get<std::array<float, 6>>();
+		std::array<float, 6> p = ray.get<std::array<float, 6>>();
 		const float3 direction(p[3] - p[0], p[4] - p[1], p[5] - p[2]);
 		if (!std::isfinite(direction.LengthSq()) || direction.LengthSq() < 1e-12f)
 			throw std::runtime_error("Expected a finite nonzero UI pointer ray.");
@@ -1496,7 +1503,7 @@ Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& dat
 	if (data.contains("$focus"))
 	{
 		// A script can destroy the focused node before the next layout.
-		auto* root = node;
+		GameObject* root = node;
 		while (root->parent)
 		{
 			root = root->parent;
@@ -1510,9 +1517,9 @@ Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& dat
 	}
 	if (data.contains("$rect"))
 	{
-		if (auto* e = Lookup(node->uuid))
+		if (UI::Element* e = Lookup(node->uuid))
 		{
-			auto b = e->box;
+			UI::Rect b = e->box;
 			return Json::array({b.x, b.y, b.w, b.h});
 		}
 		return nullptr;
@@ -1525,7 +1532,7 @@ Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& dat
 
 void ModuleUI::MatchTarget(int& w, int& h, float& x, float& y)
 {
-	auto* target = CameraProperties::Instance()->gameView.renderer;
+	Renderer* target = CameraProperties::Instance()->gameView.renderer;
 	if ((Scripts::syntheticInput && !app->Offscreen()) || !target || w <= 0 || h <= 0 || target->size.x <= 0 || target->size.y <= 0)
 		return;
 	x *= target->size.x / w;
@@ -1558,8 +1565,8 @@ void ModuleUI::ResetScene()
 
 void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 {
-	auto& p = Part(node, UI_LISTVIEW)->properties;
-	auto* view = Part(node, UI_SCROLLVIEW);
+	nlohmann::ordered_json& p = Part(node, UI_LISTVIEW)->properties;
+	ComponentUI* view = Part(node, UI_SCROLLVIEW);
 	if (!view || rect.w <= 0 || rect.h <= 0)
 		return;
 	bool vertical = p.value("direction", "Vertical") != "Horizontal";
@@ -1574,11 +1581,11 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 	view->properties["direction"] = vertical ? "Vertical" : "Horizontal";
 	int start = std::min(count, int(offset / stride) * lanes);
 	int total = std::min({count - start, (int(std::min(4096.f, ceilf(visible / stride))) + 1) * lanes, 4096});
-	auto prefab = p.value("prefab", "");
+	std::string prefab = p.value("prefab", "");
 	std::vector<GameObject*> pool;
-	for (auto* child : node->children)
+	for (GameObject* child : node->children)
 	{
-		auto* t = Part(child, UI_RECTTRANSFORM, true);
+		ComponentUI* t = Part(child, UI_RECTTRANSFORM, true);
 		if (!t || t->pooledIndex < 0)
 			continue;
 		child->active = false;
@@ -1592,8 +1599,8 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 		{
 			rows = Prefabs::Load(prefab);
 			Prefabs::StripLinks(rows);
-			for (auto& row : rows)
-				for (auto& part : row.at("Components"))
+			for (nlohmann::ordered_json& row : rows)
+				for (nlohmann::ordered_json& part : row.at("Components"))
 				{
 					int type = part.at("Type");
 					if (!UI::IsType(type) || type == UI_CANVAS || type == UI_LISTVIEW)
@@ -1614,7 +1621,7 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 			item = UI::Create(node, "Text");
 		else
 		{
-			auto instance = SceneFormat::Instantiate(rows, true);
+			std::unique_ptr<GameObject> instance = SceneFormat::Instantiate(rows, true);
 			node->AddChildren(instance.get());
 			item = instance.release();
 		}
@@ -1622,7 +1629,7 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 			Scripts::RegisterUI(item);
 		item->active = true;
 		int index = start + i;
-		auto* t = UI::Attach(item, UI_RECTTRANSFORM);
+		ComponentUI* t = UI::Attach(item, UI_RECTTRANSFORM);
 		if (t->pooledIndex != index)
 		{
 			t->pooledIndex = index;
@@ -1631,7 +1638,7 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 				Part(item, UI_TEXT, true)->properties["content"] = std::to_string(index + 1);
 			Fire(node, "OnBind", {{"index", index}, {"item", item->uuid}});
 		}
-		auto& r = t->properties;
+		nlohmann::ordered_json& r = t->properties;
 		r["minX"] = r["maxX"] = r["pivotX"] = 0.f;
 		r["minY"] = r["maxY"] = r["pivotY"] = 1.f;
 		r["width"] = w;
@@ -1643,8 +1650,8 @@ void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
 
 void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 {
-	auto& p = Part(node, UI_INPUTFIELD)->properties;
-	auto value = p.value("content", "");
+	nlohmann::ordered_json& p = Part(node, UI_INPUTFIELD)->properties;
+	std::string value = p.value("content", "");
 	consumeKeys = true;
 	if (editing != node->uuid)
 	{
@@ -1661,7 +1668,10 @@ void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 	trim(selection);
 	bool ctrl = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
 	bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-	auto down = [&](SDL_Scancode code) { return keys[code] == KEY_DOWN; };
+	auto down = [&](SDL_Scancode code)
+	{
+		return keys[code] == KEY_DOWN;
+	};
 	auto next = [&](size_t pos)
 	{
 		if (pos < value.size())
@@ -1701,12 +1711,12 @@ void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 	{
 		if ((cut || down(SDL_SCANCODE_C)) && !password)
 		{
-			auto start = std::min(caret, selection);
+			uint64_t start = std::min(caret, selection);
 			SDL_SetClipboardText(value.substr(start, std::max(caret, selection) - start).c_str());
 		}
 		if (down(SDL_SCANCODE_V))
 		{
-			if (auto* raw = SDL_GetClipboardText())
+			if (char* raw = SDL_GetClipboardText())
 			{
 				text += raw;
 				SDL_free(raw);
@@ -1714,7 +1724,10 @@ void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 		}
 	}
 	bool integer = p.value("validation", "") == "Integer";
-	std::erase_if(text, [&](unsigned char c) { return c < 32 || (integer && !isdigit(c)); });
+	std::erase_if(text, [&](unsigned char c)
+	{
+		return c < 32 || (integer && !isdigit(c));
+	});
 	if (caret == selection)
 	{
 		if (down(SDL_SCANCODE_BACKSPACE))
@@ -1724,10 +1737,10 @@ void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 	}
 	if (cut || !text.empty() || down(SDL_SCANCODE_BACKSPACE) || down(SDL_SCANCODE_DELETE))
 	{
-		auto start = std::min(caret, selection);
+		uint64_t start = std::min(caret, selection);
 		value.erase(start, std::max(caret, selection) - start);
 		size_t length = SDL_utf8strlen(value.c_str());
-		auto limit = size_t(std::max(0, p.value("limit", 256)));
+		size_t limit = size_t(std::max(0, p.value("limit", 256)));
 		size_t bytes = 0;
 		while (bytes < text.size() && length < limit)
 		{
@@ -1750,7 +1763,7 @@ void ModuleUI::PreviewPrefab(GameObject* root, int width, int height)
 {
 	canvases.clear();
 	UI::Rect box{0, 0, float(width), float(height)};
-	auto& cv = canvases.emplace_back(UI::Canvas{root, box, UI::Defaults(UI_CANVAS), false});
+	UI::Canvas& cv = canvases.emplace_back(UI::Canvas{root, box, UI::Defaults(UI_CANVAS), false});
 	std::vector<std::string> sources{PlayerAPI::GetSettings().uiTheme};
 	Layout(cv, root, box, box, 1, 1, false, sources, 0);
 }
@@ -1761,9 +1774,9 @@ void ModuleUI::DrawPreview(GameObject* root, int width, int height, Camera& came
 	preview.styles = styles;
 	preview.Frame(root, width, height, camera);
 	Graphics::Viewport(0, 0, width, height, nullptr, false);
-	for (auto& canvas : preview.canvases)
+	for (UI::Canvas& canvas : preview.canvases)
 	{
-		auto mode = canvas.settings.value("mode", "");
+		std::string mode = canvas.settings.value("mode", "");
 		if (mode == "Texture" || (spatialOnly && mode != "World"))
 			continue;
 		DrawCanvas(renderer, canvas, width, height, camera);

@@ -1,7 +1,10 @@
 #pragma once
 #include "Graphics.h"
 
-namespace Animation { struct Influence; }
+namespace Animation
+{
+	struct Influence;
+}
 namespace Graphics
 {
 	struct JointData

@@ -32,7 +32,7 @@
       <Filter>Header\Tools\Prefabs</Filter>
     </ClInclude>
     <ClInclude Include="CurveEditor.h">
-      <Filter>Header\Tools\Authoring</Filter>
+      <Filter>Header\Tools\Scripting</Filter>
     </ClInclude>
     <ClCompile Include="PhysicsGizmos.cpp">
       <Filter>Source\Tools\Authoring</Filter>
@@ -41,73 +41,73 @@
       <Filter>Header\Tools\Authoring</Filter>
     </ClInclude>
     <ClCompile Include="ShaderAuthoring.cpp">
-      <Filter>Source</Filter>
+      <Filter>Source\Tools\Authoring</Filter>
     </ClCompile>
     <ClInclude Include="BakedLightingEditor.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ScenePreviews.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ModelPreviews.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ModelStage.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="GridSelection.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryTile.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ObjectPicker.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="TileHover.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PreviewFraming.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="MotionPreview.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PreviewInputs.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LightingBaker.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="IndirectBake.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowLighting.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowPostProcessing.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PostProcessingEditor.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ShaderAuthoring.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Tools\Authoring</Filter>
     </ClInclude>
     <ClCompile Include="External\GPUDetect\DeviceId.cpp">
       <Filter>External\GPUDetect</Filter>
     </ClCompile>
-    <ClInclude Include="ImGuiColorTextEditUtilities.h">
+    <ClInclude Include="Tools\ImGuiColorTextEditUtilities.h">
       <Filter>Header\Tools\Libraries</Filter>
     </ClInclude>
-    <ClCompile Include="ImGuiColorTextEditUtilities.cpp">
+    <ClCompile Include="Tools\ImGuiColorTextEditUtilities.cpp">
       <Filter>Source\Tools\Libraries</Filter>
     </ClCompile>
-    <ClInclude Include="MathGeoLibUtilities.h">
-      <Filter>Header\Tools\Libraries</Filter>
+    <ClInclude Include="EmberMath.h">
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
-    <ClCompile Include="MathGeoLibUtilities.cpp">
-      <Filter>Source\Tools\Libraries</Filter>
+    <ClCompile Include="EmberMath.cpp">
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp">
       <Filter>External\ImGuiColorTextEdit</Filter>
@@ -282,9 +282,6 @@
     </ClCompile>
     <ClInclude Include="EmberBrowser.h">
       <Filter>Header\Ember\UI</Filter>
-    </ClInclude>
-    <ClInclude Include="EmberPaths.h">
-      <Filter>Header\Ember\Storage</Filter>
     </ClInclude>
     <ClCompile Include="EmberSkills.cpp">
       <Filter>Source\Ember\Core</Filter>
@@ -884,10 +881,10 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ShaderCompiler.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Core\Render</Filter>
     </ClInclude>
     <ClInclude Include="ShaderFormat.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Core\Render</Filter>
     </ClInclude>
     <ClInclude Include="InspectorComponents.h">
       <Filter>Header\Core\Windows</Filter>
@@ -1208,5 +1205,58 @@
     <ClInclude Include="AudioEditor.h">
       <Filter>Header\Audio</Filter>
     </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Header\Core\Render">
+      <UniqueIdentifier>{FC2387F0-7562-5F15-931B-5D98A1914A97}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Scripting">
+      <UniqueIdentifier>{73C66676-58D2-5666-9E8C-F8211D8801FA}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="WindowAnimation.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClCompile Include="WindowAnimation.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowAnimator.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowTimeline.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClInclude Include="AnimationWidgets.h">
+      <Filter>Header\Tools\Authoring</Filter>
+    </ClInclude>
+    <ClCompile Include="AnimationWidgets.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClInclude Include="AnimationImport.h">
+      <Filter>Header\Tools\Authoring</Filter>
+    </ClInclude>
+    <ClCompile Include="AnimationImport.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClCompile Include="GltfImport.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClInclude Include="Tools\AssimpUtilities.h">
+      <Filter>Header\Tools\Libraries</Filter>
+    </ClInclude>
+    <ClCompile Include="Tools\AssimpUtilities.cpp">
+      <Filter>Source\Tools\Libraries</Filter>
+    </ClCompile>
+    <ClInclude Include="Tools\DevILUtilities.h">
+      <Filter>Header\Tools\Libraries</Filter>
+    </ClInclude>
+    <ClCompile Include="Tools\DevILUtilities.cpp">
+      <Filter>Source\Tools\Libraries</Filter>
+    </ClCompile>
+    <ClInclude Include="UIEditor.h">
+      <Filter>Header\Tools\Authoring</Filter>
+    </ClInclude>
+    <ClCompile Include="UIEditor.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

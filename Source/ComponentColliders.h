@@ -42,7 +42,8 @@ public:
 	// The mesh that a mesh collider on this object uses.
 	static const Meshe* MeshOf(GameObject* object);
 
-	std::vector<ColliderSettings> entries;
+	using Entries = std::vector<ColliderSettings>;
+	Entries entries;
 
 private:
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;

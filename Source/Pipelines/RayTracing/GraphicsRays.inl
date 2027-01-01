@@ -20,14 +20,15 @@ namespace
 
 		~Acceleration() override
 		{
-			if (structure) destroyAcceleration(device, structure, nullptr);
+			if (structure)
+				destroyAcceleration(device, structure, nullptr);
 		}
 
 		void Create(VkDeviceSize length, VkAccelerationStructureTypeKHR type)
 		{
 			bytes = length;
-			data.Create(bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
-				VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, Buffer::Access::Device);
+			data.Create(bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+				Buffer::Access::Device);
 			VkAccelerationStructureCreateInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
 			info.buffer = data.buffer;
 			info.type = type;
@@ -47,9 +48,9 @@ namespace
 		vkCmdPipelineBarrier(commands, src, dst, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 	}
 
-	constexpr auto buildStage = VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
-	constexpr auto buildRead = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
-	constexpr auto buildWrite = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+	constexpr VkPipelineStageFlagBits buildStage = VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+	constexpr VkAccessFlagBits buildRead = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+	constexpr VkAccessFlagBits buildWrite = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
 
 	struct RayScratch : Resource
 	{
@@ -94,7 +95,8 @@ namespace
 
 		~RayFrame() override
 		{
-			if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
+			if (pool)
+				vkDestroyDescriptorPool(device, pool, nullptr);
 		}
 
 		void Create(VkDeviceSize length)
@@ -102,10 +104,8 @@ namespace
 			bytes = length;
 			result.Create(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Device);
 			uniform.Create(sizeof(RayParameters), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Access::Write);
-			const VkDescriptorPoolSize sizes[] = {
-				{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-				{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, rayTextures ? rayTextureCount + 3 : 3},
-				{VK_DESCRIPTOR_TYPE_SAMPLER, 2},
+			const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
+				{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, rayTextures ? rayTextureCount + 3 : 3}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
 				{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3}, {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}};
 			VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
 			info.maxSets = 1;
@@ -119,44 +119,47 @@ namespace
 			Check(vkAllocateDescriptorSets(device, &alloc, &set), "Ray descriptors");
 		}
 
-		VkDeviceAddress Build(std::unique_ptr<Resource>& owner, const VkAccelerationStructureGeometryKHR& geometry,
-			uint32_t count, bool dynamic)
+		VkDeviceAddress Build(
+			std::unique_ptr<Resource>& owner, const VkAccelerationStructureGeometryKHR& geometry, uint32_t count, bool dynamic)
 		{
 			VkAccelerationStructureBuildGeometryInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
-			info.type = geometry.geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR ?
-				VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR : VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-			info.flags = dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR :
-				VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+			info.type = geometry.geometryType == VK_GEOMETRY_TYPE_INSTANCES_KHR ? VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR
+																				: VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+			info.flags =
+				dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
 			info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
 			info.geometryCount = 1;
 			info.pGeometries = &geometry;
-			auto* target = static_cast<Acceleration*>(owner.get());
-			if (target && (!dynamic || target->built == current.serial)) return target->address;
+			Graphics::Acceleration* target = static_cast<Acceleration*>(owner.get());
+			if (target && (!dynamic || target->built == current.serial))
+				return target->address;
 			VkAccelerationStructureBuildSizesInfoKHR size{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
 			accelerationSizes(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &count, &size);
 			if (!target || target->bytes < size.accelerationStructureSize)
 			{
-				if (owner) retiring.push_back(std::move(owner));
-				auto fresh = std::make_unique<Acceleration>();
+				if (owner)
+					retiring.push_back(std::move(owner));
+				std::unique_ptr<Graphics::Acceleration> fresh = std::make_unique<Acceleration>();
 				fresh->Create(size.accelerationStructureSize, info.type);
 				target = fresh.get();
 				owner = std::move(fresh);
 			}
 			if (!scratch || scratch->capacity < size.buildScratchSize)
 			{
-				if (scratch) retiring.push_back(std::move(scratch));
-				auto fresh = std::make_unique<RayScratch>();
+				if (scratch)
+					retiring.push_back(std::move(scratch));
+				std::unique_ptr<Graphics::RayScratch> fresh = std::make_unique<RayScratch>();
 				const VkDeviceSize alignment = rayLimits.minAccelerationStructureScratchOffsetAlignment;
 				fresh->capacity = size.buildScratchSize;
-				fresh->buffer.Create(size.buildScratchSize + alignment, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Device);
+				fresh->buffer.Create(size.buildScratchSize + alignment,
+					VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Device);
 				fresh->aligned = (DeviceAddress(fresh->buffer) + alignment - 1) & ~(alignment - 1);
 				scratch = std::move(fresh);
 			}
 			info.dstAccelerationStructure = target->structure;
 			info.scratchData.deviceAddress = scratch->aligned;
 			VkAccelerationStructureBuildRangeInfoKHR range{count};
-			const auto* ranges = &range;
+			const VkAccelerationStructureBuildRangeInfoKHR* ranges = &range;
 			buildAcceleration(commands, 1, &info, &ranges);
 			// Serialize scratch reuse and make each BLAS visible to the TLAS build.
 			RayBarrier(buildStage, buildWrite, buildStage, buildRead | buildWrite);
@@ -166,23 +169,29 @@ namespace
 
 		void BindMap(RayMap& map, Handle handle)
 		{
-			if (!handle || !rayTextures) return;
-			const auto* texture = Find<Texture>(handle);
+			if (!handle || !rayTextures)
+				return;
+			const Graphics::Texture* texture = Find<Texture>(handle);
 			// Only immutable imported textures can participate. Render targets have
 			// their own layouts and HDR panoramas use the scaled CPU fallback.
 			if (!texture || texture->depth.view || texture->hdr || texture->generated ||
-				texture->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return;
+				texture->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+				return;
 			const VkImageView view = map.parameters[3] == 1 ? texture->color.view : texture->color.shaded;
-			if (!view) return;
+			if (!view)
+				return;
 			uint32_t index = 0;
-			while (index < imageCount && images[index].imageView != view) ++index;
-			if (index == images.size()) return;
+			while (index < imageCount && images[index].imageView != view)
+				++index;
+			if (index == images.size())
+				return;
 			if (index == imageCount)
 			{
 				images[index] = {nullptr, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				++imageCount;
 			}
-			if (texture->sampler == nearestSampler || texture->sampler == nearestClamp) map.parameters[2] += 32;
+			if (texture->sampler == nearestSampler || texture->sampler == nearestClamp)
+				map.parameters[2] += 32;
 			map.parameters[3] = -float(index + 1);
 		}
 
@@ -191,24 +200,25 @@ namespace
 			streams.resize(draws.size());
 			for (size_t i = 0; i < draws.size(); ++i)
 			{
-				const auto& draw = draws[i];
-				auto* mesh = Find<Mesh>(draw.mesh);
-				if (!mesh || mesh->vertices < 3) continue;
+				const Graphics::RaySurfaceDraw& draw = draws[i];
+				Graphics::Mesh* mesh = Find<Mesh>(draw.mesh);
+				if (!mesh || mesh->vertices < 3)
+					continue;
 				const VkDeviceSize length = VkDeviceSize(mesh->vertices) * sizeof(VertexData);
 				if (length > properties.limits.maxStorageBufferRange)
 					throw std::runtime_error("Ray surface vertex stream exceeds the device storage buffer range");
-				auto& stream = streams[i];
+				std::unique_ptr<Graphics::RayStream>& stream = streams[i];
 				if (!stream || stream->capacity < length)
 				{
-					auto fresh = std::make_unique<RayStream>();
+					std::unique_ptr<Graphics::RayStream> fresh = std::make_unique<RayStream>();
 					fresh->vertices.Create(length, RayInputFlags() | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Device);
 					fresh->capacity = length;
 					stream = std::move(fresh);
 				}
-				auto output = Write(nullptr, 0).batch->Allocate(Layouts().rayOutput);
+				VkDescriptorSet output = Write(nullptr, 0).batch->Allocate(Layouts().rayOutput);
 				VkDescriptorBufferInfo range{stream->vertices.buffer, 0, length};
-				VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, output, 0, 0, 1,
-					VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &range, nullptr};
+				VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, output, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+					nullptr, &range, nullptr};
 				vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 				RecordDraw(draw.mesh, draw.material.program, {}, draw.material, &draw.object, nullptr, output);
 			}
@@ -218,8 +228,8 @@ namespace
 		{
 			if (capacity < items.size())
 			{
-				auto collection = std::make_unique<Buffer>();
-				auto surfaces = std::make_unique<Buffer>();
+				std::unique_ptr<Graphics::Buffer> collection = std::make_unique<Buffer>();
+				std::unique_ptr<Graphics::Buffer> surfaces = std::make_unique<Buffer>();
 				collection->Create(items.size() * sizeof(VkAccelerationStructureInstanceKHR), RayInputFlags(), Buffer::Access::Write);
 				surfaces->Create(items.size() * sizeof(HitMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Write);
 				instances = std::move(collection);
@@ -228,32 +238,36 @@ namespace
 			}
 			uint32_t count = 0;
 			imageCount = 0;
-			const auto* previous = static_cast<Acceleration*>(top.get());
+			const Graphics::Acceleration* previous = static_cast<Acceleration*>(top.get());
 			bool rebuild = !previous;
-			for (const auto& item : items)
+			for (const Graphics::RayInstance& item : items)
 			{
-				auto* mesh = Find<Mesh>(item.mesh);
-				if (!mesh || !mesh->vertices) continue;
-				const auto primitives = (mesh->indices ? mesh->indices : mesh->vertices) / 3;
-				if (!primitives || primitives > rayLimits.maxPrimitiveCount) continue;
+				Graphics::Mesh* mesh = Find<Mesh>(item.mesh);
+				if (!mesh || !mesh->vertices)
+					continue;
+				const uint32_t primitives = (mesh->indices ? mesh->indices : mesh->vertices) / 3;
+				if (!primitives || primitives > rayLimits.maxPrimitiveCount)
+					continue;
 				VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
 				geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-				auto& triangles = geometry.geometry.triangles;
+				VkAccelerationStructureGeometryTrianglesDataKHR& triangles = geometry.geometry.triangles;
 				triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 				triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
 				triangles.maxVertex = mesh->vertices - 1;
 				triangles.vertexStride = sizeof(VertexData);
-				auto* stream = item.surface == unused ? nullptr : streams.at(item.surface).get();
-				auto& acceleration = stream ? stream->acceleration : mesh->acceleration;
-				const auto source = DeviceAddress(mesh->data);
+				Graphics::RayStream* stream = item.surface == unused ? nullptr : streams.at(item.surface).get();
+				std::unique_ptr<Graphics::Resource>& acceleration = stream ? stream->acceleration : mesh->acceleration;
+				const VkDeviceAddress source = DeviceAddress(mesh->data);
 				triangles.vertexData.deviceAddress = stream ? DeviceAddress(stream->vertices) : source;
 				triangles.indexType = mesh->indices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR;
-				if (mesh->indices) triangles.indexData.deviceAddress = source + mesh->indexOffset;
+				if (mesh->indices)
+					triangles.indexData.deviceAddress = source + mesh->indexOffset;
 				VkAccelerationStructureInstanceKHR entry{};
 				memcpy(&entry.transform, item.transform, sizeof entry.transform);
 				entry.mask = uint8_t(item.mask);
 				entry.instanceCustomIndex = count;
-				if (item.albedo.parameters[0] <= 0) entry.flags = VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+				if (item.albedo.parameters[0] <= 0)
+					entry.flags = VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
 				entry.accelerationStructureReference = Build(acceleration, geometry, primitives, stream || mesh->streamSlot != framesInFlight);
 				if (count == lastInstances.size())
 				{
@@ -262,9 +276,8 @@ namespace
 				}
 				else
 				{
-					const auto* bottom = static_cast<Acceleration*>(acceleration.get());
-					if (!previous || bottom->built > previous->built ||
-						memcmp(&entry, &lastInstances[count], sizeof entry) != 0)
+					const Graphics::Acceleration* bottom = static_cast<Acceleration*>(acceleration.get());
+					if (!previous || bottom->built > previous->built || memcmp(&entry, &lastInstances[count], sizeof entry) != 0)
 					{
 						lastInstances[count] = entry;
 						rebuild = true;
@@ -276,7 +289,8 @@ namespace
 				static_assert(offsetof(HitMaterial, vertices) == sizeof(RayInstance) - offsetof(RayInstance, albedo));
 				surface.albedo = item.albedo;
 				// RaySurface packs tint at color and emission/factors at tangent.
-				if (stream) surface.albedo.parameters[2] += 128;
+				if (stream)
+					surface.albedo.parameters[2] += 128;
 				surface.emission = item.emission;
 				surface.factors = item.factors;
 				BindMap(surface.albedo, item.textures[0]);
@@ -287,10 +301,12 @@ namespace
 				memcpy(static_cast<HitMaterial*>(materials->mapped) + count, &surface, sizeof surface);
 				++count;
 			}
-			if (!count) return false;
+			if (!count)
+				return false;
 			Check(vmaFlushAllocation(allocator, materials->memory, 0, VK_WHOLE_SIZE), "Publish ray hit materials");
 			// Material changes alone do not affect hierarchy bounds or intersection masks.
-			if (!rebuild && count == lastInstances.size()) return true;
+			if (!rebuild && count == lastInstances.size())
+				return true;
 			lastInstances.resize(count);
 			instances->Write(lastInstances.data(), count * sizeof(VkAccelerationStructureInstanceKHR));
 			VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
@@ -303,20 +319,20 @@ namespace
 
 		void Dispatch(const Texture& input, RayParameters& params, RayFrame* old, const Texture* vectors)
 		{
-			if (!old || old == this || old->bytes != bytes) params.history = 0;
+			if (!old || old == this || old->bytes != bytes)
+				params.history = 0;
 			params.captureSurface = !input.depthOnly;
-			params.useMotion = vectors && vectors->extent.width == input.extent.width &&
-				vectors->extent.height == input.extent.height;
+			params.useMotion = vectors && vectors->extent.width == input.extent.width && vectors->extent.height == input.extent.height;
 			uniform.Write(&params, sizeof params);
-			auto* tlas = static_cast<Acceleration*>(top.get());
+			Graphics::Acceleration* tlas = static_cast<Acceleration*>(top.get());
 			VkWriteDescriptorSetAccelerationStructureKHR acceleration{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
 			acceleration.accelerationStructureCount = 1;
 			acceleration.pAccelerationStructures = &tlas->structure;
 			VkDescriptorImageInfo image{nullptr, input.depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-			VkDescriptorImageInfo surface{nullptr, input.depthOnly ? input.depth.view : input.color.view,
-				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-			VkDescriptorImageInfo motion{nullptr, params.useMotion ? vectors->color.view : input.depth.view,
-				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+			VkDescriptorImageInfo surface{
+				nullptr, input.depthOnly ? input.depth.view : input.color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+			VkDescriptorImageInfo motion{
+				nullptr, params.useMotion ? vectors->color.view : input.depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 			VkDescriptorBufferInfo buffers[] = {{materials->buffer, 0, VK_WHOLE_SIZE}, {result.buffer, 0, bytes},
 				{params.history ? old->result.buffer : result.buffer, 0, bytes}, {uniform.buffer, 0, sizeof params}};
 			VkDescriptorImageInfo filters[] = {{linearSampler}, {nearestClamp}};
@@ -330,7 +346,7 @@ namespace
 			}
 			for (uint32_t i = 0; i < writeCount; ++i)
 			{
-				auto& write = writes[i];
+				VkWriteDescriptorSet& write = writes[i];
 				write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 				write.dstSet = set;
 				write.dstBinding = i;
@@ -369,8 +385,8 @@ namespace
 			vkCmdDispatch(commands, (params.width + 7) / 8, (params.height + 7) / 8, 1);
 			if (params.flags)
 			{
-				RayBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+				RayBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+					VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 				vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, rayFilterPipeline->pipeline);
 				vkCmdDispatch(commands, (params.width + 7) / 8, (params.height + 7) / 8, 1);
 			}
@@ -381,8 +397,9 @@ namespace
 
 	VkDescriptorBufferInfo RayBuffer(Handle handle)
 	{
-		auto* frame = Find<RayFrame>(handle);
-		if (!frame) return {};
+		Graphics::RayFrame* frame = Find<RayFrame>(handle);
+		if (!frame)
+			return {};
 		return {frame->result.buffer, 0, frame->bytes};
 	}
 }
@@ -402,31 +419,33 @@ bool RaySurfacesSupported()
 	return rayQueries && rayVertexWrites;
 }
 
-Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces,
-	RayParameters& params, RayHistory& history)
+Handle TraceLighting(
+	Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces, RayParameters& params, RayHistory& history)
 {
 	RequireOwner();
-	if (ProjectGraphicsPipeline() != GraphicsPipeline::RayTracing) return 0;
-	auto* input = Find<Texture>(depth);
+	if (ProjectGraphicsPipeline() != GraphicsPipeline::RayTracing)
+		return 0;
+	Graphics::Texture* input = Find<Texture>(depth);
 	// Forward+ reads 32 bytes per sample. Each enabled radiance signal keeps
 	// an independent half4 history so the filter never feeds back into itself.
 	const uint32_t stride = 32 + ((params.flags & 1u) ? 8 : 0) + ((params.flags & 2u) ? 8 : 0);
 	// Keep ray effects available on devices with smaller storage buffers.
 	while (uint64_t(params.width) * params.height > properties.limits.maxStorageBufferRange / stride)
 	{
-		if (params.width <= 1 && params.height <= 1) return 0;
+		if (params.width <= 1 && params.height <= 1)
+			return 0;
 		params.width = (params.width + 1) / 2;
 		params.height = (params.height + 1) / 2;
 	}
-	if (history.width != params.width || history.height != params.height) params.history = 0;
+	if (history.width != params.width || history.height != params.height)
+		params.history = 0;
 	const VkDeviceSize bytes = uint64_t(params.width) * params.height * stride;
-	if (!rayQueries || !input || !Recording() || !activeTarget || items.empty() || !bytes ||
-		items.size() > rayLimits.maxInstanceCount || items.size() > 0xffffff ||
-		items.size() > properties.limits.maxStorageBufferRange / sizeof(HitMaterial)) return 0;
+	if (!rayQueries || !input || !Recording() || !activeTarget || items.empty() || !bytes || items.size() > rayLimits.maxInstanceCount ||
+		items.size() > 0xffffff || items.size() > properties.limits.maxStorageBufferRange / sizeof(HitMaterial))
+		return 0;
 	if (!rayPipeline || (params.flags && !rayFilterPipeline))
 	{
-		VkDescriptorSetLayoutBinding bindings[] = {
-			{0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_COMPUTE_BIT},
+		VkDescriptorSetLayoutBinding bindings[] = {{0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 			{1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 			{2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 			{3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
@@ -435,12 +454,11 @@ Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span
 			{6, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 			{7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 			{8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, rayTextureCount, VK_SHADER_STAGE_COMPUTE_BIT},
-			{9, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
-			{10, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT}};
-		auto layout = std::span(bindings).first(rayTextures ? std::size(bindings) : 8);
+			{9, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT}, {10, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT}};
+		std::span<VkDescriptorSetLayoutBinding> layout = std::span(bindings).first(rayTextures ? std::size(bindings) : 8);
 		if (!rayPipeline)
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			if (rayTextures)
 				pipeline->Create(rayTexturedSpirv, sizeof rayTexturedSpirv, "Trace", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, false, layout);
 			else
@@ -449,24 +467,24 @@ Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span
 		}
 		if (params.flags && !rayFilterPipeline)
 		{
-			auto pipeline = std::make_unique<StoragePipeline>();
+			std::unique_ptr<Graphics::StoragePipeline> pipeline = std::make_unique<StoragePipeline>();
 			pipeline->Create(rayFilterSpirv, sizeof rayFilterSpirv, "FilterRadiance", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, false, layout);
 			rayFilterPipeline = std::move(pipeline);
 		}
 	}
-	auto& handle = history.output[slot];
-	auto* frame = Find<RayFrame>(handle);
+	unsigned int& handle = history.output[slot];
+	Graphics::RayFrame* frame = Find<RayFrame>(handle);
 	if (!frame || frame->bytes != bytes || frame->serial == current.serial)
 	{
-		auto fresh = std::make_unique<RayFrame>();
+		std::unique_ptr<Graphics::RayFrame> fresh = std::make_unique<RayFrame>();
 		fresh->Create(bytes);
 		Destroy(handle);
 		frame = fresh.get();
 		handle = Store(std::move(fresh));
 	}
 	frame->PrepareStreams(surfaces);
-	auto parent = activeHandle;
-	auto area = activeArea;
+	unsigned int parent = activeHandle;
+	VkRect2D area = activeArea;
 	EndTarget();
 	bool ready = false;
 	try
@@ -478,7 +496,8 @@ Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span
 			VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | buildRead);
 		frame->serial = current.serial;
 		ready = frame->Assemble(items);
-		if (ready) frame->Dispatch(*input, params, Find<RayFrame>(history.output[history.lastSlot]), Find<Texture>(history.vectors));
+		if (ready)
+			frame->Dispatch(*input, params, Find<RayFrame>(history.output[history.lastSlot]), Find<Texture>(history.vectors));
 	}
 	catch (...)
 	{

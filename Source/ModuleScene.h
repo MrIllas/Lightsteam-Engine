@@ -25,6 +25,7 @@ struct SceneDocument
 struct SceneProperties
 {
 	friend class ModuleScene;
+
 public:
 	GameObject* root = nullptr;
 	std::function<bool(GameObject*)> hidden, locked;
@@ -42,7 +43,7 @@ public:
 	void Select(GameObject* object, bool toggle);
 	void SetSelected(GameObject* object, bool selected);
 
-	bool Intersect(GameObject* go, LineSegment ray);
+	bool Intersect(GameObject* go, LineSegment ray, bool toggle);
 
 	bool loadSceneRequest = false;
 	std::string scenePath = "";
@@ -73,15 +74,11 @@ public:
 
 	UpdateStatus PreUpdate() override;
 	UpdateStatus Update() override;
-	UpdateStatus PostUpdate() override;
-
-	void SaveSettingsData(pugi::xml_node& save) override;
-	void LoadSettingsData(pugi::xml_node& load) override;
 
 	std::function<void(const std::string&)> beforeSave, afterSave;
 	bool LoadSnapshot(const std::string& path, const std::string& content);
 	bool editingPrefab = false;
-	bool Locked() const { return editingPrefab; }
+	bool Locked() const;
 	uint64_t generation = 1;
 	void NewScene();
 	void CreateLighting(const std::string& scenePath);
@@ -99,9 +96,9 @@ public:
 	void Play(const nlohmann::ordered_json& data, std::vector<std::string> scenes, const std::string& assembly);
 	void Stop();
 	void Step(double delta, bool tick = false);
-	GameObject* Authored() const { return authored ? authored : sProps->root; }
-	const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
-	bool Playing() const { return authored != nullptr; }
+	GameObject* Authored() const;
+	const std::string& Path(bool edit) const;
+	bool Playing() const;
 	std::unique_ptr<PlayInspection> inspection;
 	std::vector<std::string> included;
 
@@ -113,8 +110,8 @@ private:
 	std::vector<ComponentCamera*> cameras;
 
 public:
-	const std::string& CurrentPath() const { return currentPath; }
-	const std::string& LastError() const { return lastError; }
+	const std::string& CurrentPath() const;
+	const std::string& LastError() const;
 
 private:
 	void InitGameObjects(GameObject* go);

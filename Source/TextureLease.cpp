@@ -57,7 +57,8 @@ namespace
 					const float inverseLength = 1 / std::sqrt(hx * hx + hy2 + hz * hz);
 					const float vh = std::min((vx * hx + nv * hz) * inverseLength, 1.f);
 					const float nl = 2 * vh * hz * inverseLength - nv;
-					if (nl <= 0) continue;
+					if (nl <= 0)
+						continue;
 					const float lightMask = std::sqrt(nl * nl * (1 - a2) + a2);
 					const float weight = nl * (viewMask + nv) / (nl * viewMask + nv * lightMask);
 					const float f = 1 - vh;
@@ -67,10 +68,10 @@ namespace
 				}
 				// Split two UNORM16 coefficients across RG and BA. Decoding after
 				// interpolation preserves precision on devices with only RGBA8 filtering.
-				auto* pixel = pixels.data() + (row * size + column) * 4;
+				unsigned char* pixel = pixels.data() + (row * size + column) * 4;
 				auto pack = [](float sum, uint8_t* channel)
 				{
-					const auto value = unsigned(std::clamp(sum / samples, 0.f, 1.f) * 65535 + .5f);
+					const unsigned int value = unsigned(std::clamp(sum / samples, 0.f, 1.f) * 65535 + .5f);
 					channel[0] = uint8_t(value >> 8);
 					channel[2] = uint8_t(value & 255);
 				};
@@ -93,10 +94,12 @@ TextureLease::~TextureLease()
 
 void TextureLease::Release()
 {
-	if (!resource) return;
+	if (!resource)
+		return;
 	// A resource that changed since the last lookup may already be deleted.
-	auto* current = revision == Resource::Changes() ? resource : ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
-	if (current && current->serial == serial) current->DecreaseRC();
+	ResourceTexture* current = revision == Resource::Changes() ? resource : ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
+	if (current && current->serial == serial)
+		current->DecreaseRC();
 	resource = nullptr;
 }
 
@@ -104,27 +107,34 @@ void TextureLease::Acquire()
 {
 	revision = Resource::Changes();
 	resource = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
-	if (!resource) return;
+	if (!resource)
+		return;
 	try
 	{
-		if (!TextureImporter::ImportFromProject(resource).id) resource = nullptr;
+		if (!TextureImporter::ImportFromProject(resource).id)
+			resource = nullptr;
 	}
 	catch (const std::exception& e)
 	{
 		LOG(LOG_TYPE::ERRO, "Could not load texture '%s': %s", resource->GetName().c_str(), e.what());
 		resource = nullptr;
 	}
-	if (resource) serial = resource->serial;
+	if (resource)
+		serial = resource->serial;
 }
 
 Graphics::TextureBinding TextureLease::Binding()
 {
-	if (id.empty()) return {};
-	if (IsBuiltin(id)) return Builtin(id);
-	if (auto* feed = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE))
+	if (id.empty())
+		return {};
+	if (IsBuiltin(id))
+		return Builtin(id);
+	if (CameraAsset* feed = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE))
 	{
-		if (!Graphics::Inspecting()) feed->Generate(Graphics::FrameCount() + 1);
-		if (!feed->image) return Builtin("black");
+		if (!Graphics::Inspecting())
+			feed->Generate(Graphics::FrameCount() + 1);
+		if (!feed->image)
+			return Builtin("black");
 		return {feed->image, false};
 	}
 	if (revision != Resource::Changes() || (resource && !resource->texture))
@@ -132,9 +142,9 @@ Graphics::TextureBinding TextureLease::Binding()
 		Release();
 		Acquire();
 	}
-	if (!resource) return {};
-	return {resource->texture->texture.id, resource->linear, false,
-		resource->environment ? TextureSampling{} : resource->sampling};
+	if (!resource)
+		return {};
+	return {resource->texture->texture.id, resource->linear, false, resource->environment ? TextureSampling{} : resource->sampling};
 }
 
 bool TextureLease::IsBuiltin(const std::string& id)
@@ -144,23 +154,28 @@ bool TextureLease::IsBuiltin(const std::string& id)
 
 Graphics::TextureBinding TextureLease::Builtin(const std::string& id)
 {
-	auto& handle = builtins[id];
+	unsigned int& handle = builtins[id];
 	if (id == "LS_Daylight" || id == "LS_Clouds")
 	{
-		if (!handle) handle = TextureImporter::CreateDaylight(id == "LS_Daylight");
+		if (!handle)
+			handle = TextureImporter::CreateDaylight(id == "LS_Daylight");
 		return {handle, true, false, {TextureWrap::Repeat, TextureWrap::Clamp}};
 	}
 	if (id == "LS_BRDF")
 	{
-		if (!handle) handle = CreateBrdfLookup();
+		if (!handle)
+			handle = CreateBrdfLookup();
 		return {handle, true, false, {TextureWrap::Clamp, TextureWrap::Clamp}};
 	}
 	if (!handle)
 	{
 		uint8_t pixel[4] = {255, 255, 255, 255};
-		if (id == "black") pixel[0] = pixel[1] = pixel[2] = 0;
-		if (id == "gray") pixel[0] = pixel[1] = pixel[2] = 128;
-		if (id == "bump") pixel[0] = pixel[1] = 128;
+		if (id == "black")
+			pixel[0] = pixel[1] = pixel[2] = 0;
+		if (id == "gray")
+			pixel[0] = pixel[1] = pixel[2] = 128;
+		if (id == "bump")
+			pixel[0] = pixel[1] = 128;
 		handle = Graphics::CreateTexture(1, 1, pixel);
 	}
 	return {handle, id == "bump"};
@@ -168,9 +183,15 @@ Graphics::TextureBinding TextureLease::Builtin(const std::string& id)
 
 void TextureLease::ReleaseBuiltins()
 {
-	for (auto& [id, handle] : builtins)
+	for (std::pair<const std::string, unsigned int>& idEntry : builtins)
 	{
+		unsigned int& handle = idEntry.second;
 		Graphics::Destroy(handle);
 	}
 	builtins.clear();
+}
+
+const std::string& TextureLease::Id() const
+{
+	return id;
 }

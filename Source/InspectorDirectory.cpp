@@ -49,47 +49,46 @@ namespace Inspector
 	namespace
 	{
 		// Draw the text separately so a user-supplied name can't change the ImGui ID.
-		bool Tile(const char* id, const std::string& title, const char* icon, float width, bool selected,
-				  int count = -1, const Section* part = nullptr, bool locked = false)
+		bool Tile(const char* id, const std::string& title, const char* icon, float width, bool selected, int count = -1,
+			const Section* part = nullptr, bool locked = false)
 		{
 			const bool warning = part && part->missing;
 			const bool disabled = part && !part->data.front().at(part->Entry() ? "enabled" : "Active").get<bool>();
 			const bool overridden = part && part->overridden;
 			const float font = ImGui::GetFontSize();
 			const float height = ImGui::GetFrameHeight() + 4;
-			const auto p = ImGui::GetCursorScreenPos();
+			const ImVec2 p = ImGui::GetCursorScreenPos();
 			const ImVec2 end{p.x + width, p.y + height};
 			bool clicked = ImGui::InvisibleButton(id, {width, height}, ImGuiButtonFlags_EnableNav);
 			bool hovered = ImGui::IsItemHovered();
-			auto* list = ImGui::GetWindowDrawList();
-			const auto accent = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
-			const auto background = ImGui::GetColorU32(hovered ? ImGuiCol_HeaderHovered : ImGuiCol_Button);
+			ImDrawList* list = ImGui::GetWindowDrawList();
+			const ImU32 accent = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
+			const ImU32 background = ImGui::GetColorU32(hovered ? ImGuiCol_HeaderHovered : ImGuiCol_Button);
 			list->AddRectFilled(p, end, background, 4.f);
 			if (selected)
 			{
 				list->AddRectFilled(p, end, ImGui::GetColorU32(ImGuiCol_PlotHistogram, .18f), 4.f);
 				list->AddRect(p, end, ImGui::GetColorU32(ImGuiCol_PlotHistogram, .7f), 4.f);
 			}
-			auto color = selected ? accent : ImGui::GetColorU32(disabled ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+			ImU32 color = selected ? accent : ImGui::GetColorU32(disabled ? ImGuiCol_TextDisabled : ImGuiCol_Text);
 			const float top = p.y + (height - font) * .5f;
 			float x = p.x + 7;
 			float right = end.x - 6;
 			if (count >= 0)
 			{
-				auto number = std::to_string(count);
-				const auto length = ImGui::CalcTextSize(number.c_str()).x;
+				std::string number = std::to_string(count);
+				const float length = ImGui::CalcTextSize(number.c_str()).x;
 				list->AddText({right - length, top}, ImGui::GetColorU32(ImGuiCol_TextDisabled), number.c_str());
 				right -= length + 4;
 			}
-			const auto alias = title.rfind(" (");
-			const bool compact = alias != std::string::npos && !warning &&
-				ImGui::CalcTextSize(title.c_str()).x + font + 5 > right - x;
+			const size_t alias = title.rfind(" (");
+			const bool compact = alias != std::string::npos && !warning && ImGui::CalcTextSize(title.c_str()).x + font + 5 > right - x;
 			if (compact)
 			{
 				x = p.x + 4;
 				right += 2;
 			}
-			else if (auto image = ImGui::GetLabelIcon(warning ? "Icon.Warning" : icon))
+			else if (ImTextureID image = ImGui::GetLabelIcon(warning ? "Icon.Warning" : icon))
 			{
 				ImU32 tint = warning ? IM_COL32(245, 106, 92, 255) : color;
 				if (!warning && !disabled && !selected && !strcmp(icon, "Library.CSharp"))
@@ -104,7 +103,7 @@ namespace Inspector
 			}
 			if (locked)
 			{
-				if (auto lock = ImGui::GetLabelIcon("Hierarchy.lock"))
+				if (ImTextureID lock = ImGui::GetLabelIcon("Hierarchy.lock"))
 					list->AddImage(lock, {right - font, top}, {right, top + font}, {0, 0}, {1, 1}, color);
 				right -= font + 4;
 			}
@@ -116,7 +115,8 @@ namespace Inspector
 					list->AddText({x, top}, color, text, text + alias);
 					x += ImGui::CalcTextSize(text, text + alias).x;
 					text += alias;
-					if (!selected && !disabled) color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+					if (!selected && !disabled)
+						color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 				}
 				ImGui::PushStyleColor(ImGuiCol_Text, color);
 				ImGui::RenderTextEllipsis(list, {x, top}, {right, end.y}, right, text, text + strlen(text), nullptr);
@@ -125,11 +125,16 @@ namespace Inspector
 			if (hovered)
 			{
 				std::string tip = title;
-				if (part && count >= 0) tip += "\nExecution order: " + std::to_string(count);
-				if (warning) tip += "\nMissing script";
-				if (disabled) tip += "\nDisabled";
-				if (overridden) tip += "\nPrefab override";
-				if (locked) tip += "\nRead only";
+				if (part && count >= 0)
+					tip += "\nExecution order: " + std::to_string(count);
+				if (warning)
+					tip += "\nMissing script";
+				if (disabled)
+					tip += "\nDisabled";
+				if (overridden)
+					tip += "\nPrefab override";
+				if (locked)
+					tip += "\nRead only";
 				ImGui::SetItemTooltip("%s", tip.c_str());
 			}
 			return clicked;
@@ -138,9 +143,11 @@ namespace Inspector
 
 	void Objects::Navigate(const std::string& id)
 	{
-		auto& nav = *navigation;
-		if (nav.current.empty()) nav.directoryQuery = panel.filter;
-		if (!id.empty()) nav.recent = id;
+		Inspector::Navigation& nav = *navigation;
+		if (nav.current.empty())
+			nav.directoryQuery = panel.filter;
+		if (!id.empty())
+			nav.recent = id;
 		nav.current = id;
 		panel.filter = id.empty() ? nav.directoryQuery : "";
 		panel.jumpField.clear();
@@ -154,8 +161,12 @@ namespace Inspector
 		const float width = ImGui::GetContentRegionAvail().x;
 		ImGui::BeginDisabled(locked);
 		bool active = first->active;
-		if (Toggle("##Active", active, std::ranges::any_of(nodes, [&](auto* o) { return o->active != active; })))
-			for (auto* o : nodes)
+		if (Toggle("##Active", active,
+				std::ranges::any_of(nodes, [&](GameObject* o)
+		{
+			return o->active != active;
+		})))
+			for (GameObject* o : nodes)
 				o->active = active;
 		ImGui::SetItemTooltip("Node active");
 		ImGui::SameLine();
@@ -165,7 +176,8 @@ namespace Inspector
 		{
 			ImGui::SetNextItemWidth(nameWidth);
 			ImGui::InputText("##Name", &first->name);
-			if (ImGui::IsItemDeactivated() && first->name.empty()) first->name = "NoName";
+			if (ImGui::IsItemDeactivated() && first->name.empty())
+				first->name = "NoName";
 		}
 		else
 		{
@@ -175,13 +187,16 @@ namespace Inspector
 		ImGui::SameLine();
 		ImGui::SetCursorPosX(start + width - layerWidth);
 		ImGui::SetNextItemWidth(layerWidth);
-		const bool mixed = std::ranges::any_of(nodes, [&](auto* o) { return o->layer != first->layer; });
+		const bool mixed = std::ranges::any_of(nodes, [&](GameObject* o)
+		{
+			return o->layer != first->layer;
+		});
 		if (ImGui::BeginCombo("##Layer", mixed ? "-" : config.layers.at(first->layer).c_str()))
 		{
 			ImGui::SeparatorText("Layer");
 			for (int i = 0; i < config.layers.size(); ++i)
 				if (!config.layers[i].empty() && ImGui::Selectable(config.layers[i].c_str(), !mixed && i == first->layer))
-					for (auto* o : nodes)
+					for (GameObject* o : nodes)
 						o->layer = i;
 			ImGui::EndCombo();
 		}
@@ -191,13 +206,17 @@ namespace Inspector
 
 	void Objects::PrefabMenu()
 	{
-		if (playing || nodes.size() != 1 || !nodes.front()->parent) return;
+		if (playing || nodes.size() != 1 || !nodes.front()->parent)
+			return;
 		const GameObject* instance = nodes.front();
-		while (instance && instance->prefab.is_null()) instance = instance->parent;
-		if (!instance) return;
+		while (instance && instance->prefab.is_null())
+			instance = instance->parent;
+		if (!instance)
+			return;
 
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (!ImGui::BeginCombo("##Prefab", "Prefab", ImGuiComboFlags_HeightLarge)) return;
+		if (!ImGui::BeginCombo("##Prefab", "Prefab", ImGuiComboFlags_HeightLarge))
+			return;
 		ImGui::BeginDisabled(locked);
 		PrefabEditor::Inspector(*nodes.front());
 		ImGui::EndDisabled();
@@ -207,10 +226,14 @@ namespace Inspector
 	void Objects::AddButton()
 	{
 		ImGui::BeginDisabled(locked);
-		if (panel.addMenu.Button("Add Component", -FLT_MIN)) panel.dropScript.clear();
+		if (panel.addMenu.Button("Add Component", -FLT_MIN))
+			panel.dropScript.clear();
 		PasteMenu();
 		AttachDrop();
-		panel.addMenu.Draw([this] { return Addable(); });
+		panel.addMenu.Draw([this]
+		{
+			return Addable();
+		});
 		ImGui::EndDisabled();
 		EditorProperties::Instance()->newScript.DrawStatus(*nodes.front());
 	}
@@ -218,18 +241,21 @@ namespace Inspector
 	void Objects::ComponentBar(Section& part)
 	{
 		const float h = ImGui::GetFrameHeight();
-		if (ImGui::ArrowButton("##Back", ImGuiDir_Left)) Navigate({});
+		if (ImGui::ArrowButton("##Back", ImGuiDir_Left))
+			Navigate({});
 		ImGui::SetItemTooltip("Back to components (Esc)");
 		ImGui::SameLine();
 		const float reserve = (play ? ImGui::CalcTextSize("Keep").x + h + 15 : 0) + 2 * h + 12;
 		ImGui::SetNextItemWidth((std::max)(45.f, ImGui::GetContentRegionAvail().x - reserve));
 		if (ImGui::BeginCombo("##Switch", part.title.c_str(), ImGuiComboFlags_HeightLarge))
 		{
-			for (auto& other : sections)
+			for (Inspector::Section& other : sections)
 			{
 				ImGui::PushID(other.Id(0).c_str());
-				if (ImGui::Selectable(other.title.c_str(), &other == &part)) Navigate(other.Id(0));
-				if (&other == &part) ImGui::SetItemDefaultFocus();
+				if (ImGui::Selectable(other.title.c_str(), &other == &part))
+					Navigate(other.Id(0));
+				if (&other == &part)
+					ImGui::SetItemDefaultFocus();
 				ImGui::PopID();
 			}
 			ImGui::EndCombo();
@@ -244,12 +270,17 @@ namespace Inspector
 		ImGui::BeginDisabled(locked);
 		const char* key = part.Entry() ? "enabled" : "Active";
 		bool value = part.data.front().at(key);
-		bool mixed = std::ranges::any_of(part.data, [&](const Json& data) { return data.at(key) != value; });
-		if (Toggle("##Enabled", value, mixed)) SetEnabled(part, value);
+		bool mixed = std::ranges::any_of(part.data, [&](const Json& data)
+		{
+			return data.at(key) != value;
+		});
+		if (Toggle("##Enabled", value, mixed))
+			SetEnabled(part, value);
 		ImGui::SetItemTooltip("Enabled");
 		ImGui::EndDisabled();
 		ImGui::SameLine(0, 4);
-		if (ImGui::IconButton("Icon.More", "Component actions")) ImGui::OpenPopup("Component actions");
+		if (ImGui::IconButton("Icon.More", "Component actions"))
+			ImGui::OpenPopup("Component actions");
 		if (ImGui::BeginPopup("Component actions"))
 		{
 			Menu(part);
@@ -260,11 +291,12 @@ namespace Inspector
 	void Objects::Header(const GameConfig& config)
 	{
 		cameraLayers = &config;
-		auto* first = nodes.front();
+		GameObject* first = nodes.front();
 		std::string selection = first->uuid;
-		for (size_t i = 1; i < nodes.size(); ++i) selection += "/" + nodes[i]->uuid;
+		for (size_t i = 1; i < nodes.size(); ++i)
+			selection += "/" + nodes[i]->uuid;
 		navigation = &panel.history[selection];
-		auto& nav = *navigation;
+		Inspector::Navigation& nav = *navigation;
 		if (panel.selection != selection)
 		{
 			panel.selection = selection;
@@ -274,24 +306,44 @@ namespace Inspector
 			nav.directoryQuery.clear();
 		}
 		const bool root = nodes.size() == 1 && !first->parent;
-		const bool add = !playing && std::ranges::all_of(nodes, [](auto* node) { return node->parent; });
-		if (!root) BuildDirectory();
-		auto current = [&] { return std::ranges::find_if(sections, [&](auto& part) { return part.Id(0) == nav.current; }); };
+		const bool add = !playing &&
+			std::ranges::all_of(nodes, [](GameObject* node)
+		{
+			return node->parent;
+		});
+		if (!root)
+			BuildDirectory();
+		auto current = [&]
+		{
+			return std::ranges::find_if(sections, [&](Inspector::Section& part)
+			{
+				return part.Id(0) == nav.current;
+			});
+		};
 		const std::string attached = EditorProperties::Instance()->newScript.TakeAttached();
-		if (!attached.empty() && std::ranges::any_of(sections, [&attached](const Section& part) { return part.Id(0) == attached; })) Navigate(attached);
-		if (!nav.current.empty() && current() == sections.end()) Navigate({});
+		if (!attached.empty() &&
+			std::ranges::any_of(sections, [&attached](const Section& part)
+		{
+			return part.Id(0) == attached;
+		}))
+			Navigate(attached);
+		if (!nav.current.empty() && current() == sections.end())
+			Navigate({});
 		Rename();
-		const auto& pick = EditorProperties::Instance()->referencePick;
+		const Inspector::ReferencePick& pick = EditorProperties::Instance()->referencePick;
 		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
 			!pick.Active() && !pick.Cancelled())
 		{
-			if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false)) panel.focusFilter = true;
-			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive() &&
-				!ImGui::GetCurrentContext()->ActiveIdPreviousFrame)
+			if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
+				panel.focusFilter = true;
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive() && !ImGui::GetCurrentContext()->ActiveIdPreviousFrame)
 			{
-				if (!panel.filter.empty()) panel.filter.clear();
-				else if (!nav.current.empty()) Navigate({});
-				else panel.closeRequested = true;
+				if (!panel.filter.empty())
+					panel.filter.clear();
+				else if (!nav.current.empty())
+					Navigate({});
+				else
+					panel.closeRequested = true;
 			}
 		}
 
@@ -305,10 +357,11 @@ namespace Inspector
 			ImGui::SameLine();
 			Keep();
 		}
-		if (locked) ImGui::TextDisabled("Selection contains locked nodes");
+		if (locked)
+			ImGui::TextDisabled("Selection contains locked nodes");
 		if (!root)
 		{
-			auto it = current();
+			std::vector<Inspector::Section>::iterator it = current();
 			if (it == sections.end())
 			{
 				int scripts = int(std::ranges::count(sections, SCRIPT, &Section::type));
@@ -319,7 +372,8 @@ namespace Inspector
 				if (Tile("##Scripts", "Scripts", "Library.CSharp", columnWidth, nav.scriptsOnly, scripts))
 					nav.scriptsOnly = true;
 			}
-			else ComponentBar(*it);
+			else
+				ComponentBar(*it);
 			if (panel.focusFilter)
 			{
 				ImGui::SetKeyboardFocusHere();
@@ -327,10 +381,12 @@ namespace Inspector
 			}
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::SearchField("##Find", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
-			if (ImGui::IsItemEdited()) panel.scrollPage.clear();
+			if (ImGui::IsItemEdited())
+				panel.scrollPage.clear();
 			ImGui::SetItemTooltip("Find (Ctrl+F)");
 		}
-		if (add) AddButton();
+		if (add)
+			AddButton();
 		ImGui::PopStyleVar();
 	}
 
@@ -347,8 +403,10 @@ namespace Inspector
 		for (Section& part : sections)
 		{
 			const CO_TYPE type = part.type;
-			if (nav.scriptsOnly && type != SCRIPT) continue;
-			if (index++ % columns) ImGui::SameLine();
+			if (nav.scriptsOnly && type != SCRIPT)
+				continue;
+			if (index++ % columns)
+				ImGui::SameLine();
 			const std::string id = part.Id(0);
 			ImGui::PushID(id.c_str());
 			// Selected nodes can hold the same script at different positions, so number only one node's scripts.
@@ -360,7 +418,8 @@ namespace Inspector
 			}
 			if (Tile("##Tile", part.title, ComponentIcon(type), tileWidth, nav.recent == id, order, &part, locked))
 				Navigate(id);
-			if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("Component actions");
+			if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+				ImGui::OpenPopup("Component actions");
 			if (type == SCRIPT && !playing && !locked && nodes.size() == 1)
 			{
 				if (ImGui::BeginDragDropSource())
@@ -377,9 +436,12 @@ namespace Inspector
 							std::vector<ScriptEntry>& list = nodes.front()->GetComponent<ComponentScript>(SCRIPT)->entries;
 							std::vector<ScriptEntry>::iterator src = std::ranges::find(list, from, &ScriptEntry::instanceId);
 							std::vector<ScriptEntry>::iterator dst = std::ranges::find(list, id, &ScriptEntry::instanceId);
-							if (src == list.end() || dst == list.end()) return;
-							if (src < dst) std::rotate(src, src + 1, dst + 1);
-							if (dst < src) std::rotate(dst, src, src + 1);
+							if (src == list.end() || dst == list.end())
+								return;
+							if (src < dst)
+								std::rotate(src, src + 1, dst + 1);
+							if (dst < src)
+								std::rotate(dst, src, src + 1);
 						};
 					ImGui::EndDragDropTarget();
 				}
@@ -391,7 +453,8 @@ namespace Inspector
 			}
 			ImGui::PopID();
 		}
-		if (index > 0) drewSection = true;
+		if (index > 0)
+			drewSection = true;
 		if (nav.scriptsOnly && !drewSection)
 		{
 			ImGui::TextDisabled("No attached scripts");
@@ -404,34 +467,40 @@ namespace Inspector
 	{
 		if (nodes.size() == 1 && !nodes.front()->parent)
 		{
-			if (ImGui::Button("Open Lighting")) EditorProperties::Instance()->openLighting();
-			if (ImGui::Button("Open Post-Processing")) EditorProperties::Instance()->openPostProcessing();
+			if (ImGui::Button("Open Lighting"))
+				EditorProperties::Instance()->openLighting();
+			if (ImGui::Button("Open Post-Processing"))
+				EditorProperties::Instance()->openPostProcessing();
 			return;
 		}
-		auto& nav = *navigation;
+		Inspector::Navigation& nav = *navigation;
 		const std::string page = nav.current.empty() ? (nav.scriptsOnly ? "scripts" : "components") : nav.current;
-		const auto scrollKey = panel.filter.empty() ? page : page + "/search";
-		const auto scrollPage = panel.selection + "/" + scrollKey;
+		const std::string scrollKey = panel.filter.empty() ? page : page + "/search";
+		const std::string scrollPage = panel.selection + "/" + scrollKey;
 		if (panel.scrollPage != scrollPage)
 		{
 			ImGui::SetScrollY(panel.scrollPage.empty() ? 0.f : nav.scroll[scrollKey]);
 			panel.scrollPage = scrollPage;
 		}
-		else nav.scroll[scrollKey] = ImGui::GetScrollY();
+		else
+			nav.scroll[scrollKey] = ImGui::GetScrollY();
 
 		panel.inResults = nav.current.empty() && !panel.filter.empty();
-		if (panel.inResults) Results();
+		if (panel.inResults)
+			Results();
 		else if (nav.current.empty())
 		{
-			if (ambiguous) ImGui::TextWrapped("Give repeated components unique names to edit them together.");
+			if (ambiguous)
+				ImGui::TextWrapped("Give repeated components unique names to edit them together.");
 			Directory();
 		}
 		else
 		{
-			for (auto& part : sections)
+			for (Inspector::Section& part : sections)
 			{
-				if (part.Id(0) != nav.current) continue;
-				const auto start = ImGui::GetCursorPosY();
+				if (part.Id(0) != nav.current)
+					continue;
+				const float start = ImGui::GetCursorPosY();
 				Details(part, panel.filter.empty());
 				drewSection = panel.filter.empty() || ImGui::GetCursorPosY() > start;
 				break;

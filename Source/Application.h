@@ -1,9 +1,9 @@
 #ifndef __APPLICATION_H__
 #define __APPLICATION_H__
 
-#include "List.h"
-#include "Timer.hpp"
-
+#include "Globals.h"
+#include <SDL3/SDL.h>
+#include <vector>
 
 #define CONFIG_FILENAME "Resources/config.xml"
 
@@ -61,7 +61,7 @@ private:
 	Uint64 frameStart = 0;
 	Uint64 deadline = 0;
 	int previousLimit = 0;
-	List<Module*> listModules;
+	std::vector<Module*> modules;
 
 	bool isStopping = false;
 	bool offscreen = false;
@@ -78,11 +78,11 @@ public:
 	~Application();
 
 	bool Init(bool offscreen = false);
-	bool Offscreen() const { return offscreen; }
+	bool Offscreen() const;
 	UpdateStatus Step(bool tick);
 	UpdateStatus Update();
 	bool CleanUp();
-	bool SaveOnExit() const { return persist; }
+	bool SaveOnExit() const;
 
 	void StopEngine();
 	bool (*canQuit)() = nullptr;

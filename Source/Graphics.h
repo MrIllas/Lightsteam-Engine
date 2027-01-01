@@ -118,10 +118,10 @@ namespace Graphics
 	inline constexpr int shadowTiles = 28;
 	struct LightData
 	{
-		float position[4];	// w is zero for directional lights.
+		float position[4]; // w is zero for directional lights.
 		float direction[4]; // From the light into the scene.
-		float color[4];		// Linear color times intensity. w is the range.
-		float spot[4];		// Cone scale and offset.
+		float color[4]; // Linear color times intensity. w is the range.
+		float spot[4]; // Cone scale and offset.
 	};
 	inline constexpr int irradianceCount = 5 * 4 * 5;
 	inline constexpr int detailVolumeCount = 2;
@@ -245,7 +245,7 @@ namespace Graphics
 		uint32_t slot = framesInFlight;
 		uint64_t serial = 0;
 		bool inspection = false;
-		bool Recording() const { return status == FrameStatus::Ready; }
+		bool Recording() const;
 	};
 	[[nodiscard]] Frame BeginFrame(bool inspection = false);
 	bool Recording();
@@ -258,8 +258,8 @@ namespace Graphics
 	Handle CreateLightmapCoordinates(std::span<const float> coordinates);
 	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices = {});
 	void ReduceMip(const uint8_t* src, uint8_t* dst, int width, int height, bool linear);
-	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false, bool mipmaps = false,
-		bool linear = false, bool suppliedMipChain = false);
+	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false, bool mipmaps = false, bool linear = false,
+		bool suppliedMipChain = false);
 	Handle CreateTarget(int width, int height, bool nearest = false, bool clamp = false);
 	std::vector<uint8_t> CaptureTarget(Handle source);
 	void RestoreTarget(Handle target, std::span<const uint8_t> rgba);
@@ -308,10 +308,9 @@ namespace Graphics
 	};
 	Handle BeginMotion(int outputWidth, int outputHeight);
 	void EndMotion(std::span<MotionStream*> streams);
-	void EndLayer(int x, int y, int width, int height, const float* crop,
-		bool opaque = true, bool fxaa = false, const PostSettings& post = {},
-		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr, CameraFinish* finish = nullptr,
-		const FinalEffects& finalEffects = {});
+	void EndLayer(int x, int y, int width, int height, const float* crop, bool opaque = true, bool fxaa = false, const PostSettings& post = {},
+		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr,
+		CameraFinish* finish = nullptr, const FinalEffects& finalEffects = {});
 	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth);
 	struct DrawCounts
 	{
@@ -329,6 +328,6 @@ namespace Graphics
 		const ReflectionMaps& reflections = {}, SceneInputs inputs = {}, bool reuseClusters = false);
 	MaterialBinding BindMaterial(Handle program, const std::vector<uint8_t>& data, const std::vector<TextureBinding>& textures);
 	bool IsBound(const MaterialBinding&);
-	void Draw(Handle mesh, Handle program, const DrawOptions&, const MaterialBinding&,
-		const ObjectData* object = nullptr, const InstanceData* instances = nullptr);
+	void Draw(Handle mesh, Handle program, const DrawOptions&, const MaterialBinding&, const ObjectData* object = nullptr,
+		const InstanceData* instances = nullptr);
 }

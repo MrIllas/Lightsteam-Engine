@@ -39,7 +39,8 @@ void EditorTabs::UpdateFocus(bool playing)
 		return;
 	}
 	const ImGuiWindow* root = window->RootWindow;
-	if ((root->Flags & ImGuiWindowFlags_Popup) || root->ID == ImHashStr("##MainMenuBar")) return;
+	if ((root->Flags & ImGuiWindowFlags_Popup) || root->ID == ImHashStr("##MainMenuBar"))
+		return;
 
 	focused = nullptr;
 	for (PanelEditor* editor : editors)
@@ -54,8 +55,10 @@ void EditorTabs::UpdateFocus(bool playing)
 
 PanelEditor* EditorTabs::Focused() const
 {
-	if (!focused || !focused->enabled) return nullptr;
-	if (focused->Docked() && focused != Front()) return nullptr;
+	if (!focused || !focused->enabled)
+		return nullptr;
+	if (focused->Docked() && focused != Front())
+		return nullptr;
 	return focused;
 }
 
@@ -66,9 +69,11 @@ bool EditorTabs::TookFocus() const
 
 void EditorTabs::Draw(const char* view, bool playing)
 {
-	if (front && !Front()) Show(nullptr);
+	if (front && !Front())
+		Show(nullptr);
 	// Only the view has a tab during Play. Select the tab of the editor again on Stop.
-	if (playing) select = true;
+	if (playing)
+		select = true;
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 4));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
@@ -83,7 +88,8 @@ void EditorTabs::Draw(const char* view, bool playing)
 		for (size_t i = 0; i <= editors.size(); ++i)
 		{
 			PanelEditor* editor = i ? editors[i - 1] : nullptr;
-			if (editor && (playing || !editor->enabled || !editor->Docked())) continue;
+			if (editor && (playing || !editor->enabled || !editor->Docked()))
+				continue;
 			// ImGui switches the tab on the next frame. Until then, its selection is the old one.
 			const ImGuiTabItemFlags flags = selecting && editor == shown ? ImGuiTabItemFlags_SetSelected : 0;
 			ImGui::PushID(int(i));
@@ -92,10 +98,12 @@ void EditorTabs::Draw(const char* view, bool playing)
 			const ImGuiTabItemFlags unsaved = editor && editor->Unsaved() ? ImGuiTabItemFlags_UnsavedDocument : 0;
 			if (ImGui::BeginTabItem(label.c_str(), editor ? &open : nullptr, flags | unsaved))
 			{
-				if (!selecting) front = editor;
+				if (!selecting)
+					front = editor;
 				ImGui::EndTabItem();
 			}
-			if (editor) DrawTab(editor);
+			if (editor)
+				DrawTab(editor);
 			ImGui::PopID();
 			if (!open)
 			{
@@ -114,14 +122,18 @@ void EditorTabs::DrawTab(PanelEditor* editor)
 	const ImVec2 corner = ImGui::GetItemRectMin();
 	if (ImGui::BeginPopupContextItem("##TabOptions"))
 	{
-		if (ImGui::MenuItem("Move to Own Window")) editor->Float(corner + ImVec2(32, 2 * StripHeight()), false);
-		if (ImGui::MenuItem("Close")) editor->Close();
+		if (ImGui::MenuItem("Move to Own Window"))
+			editor->Float(corner + ImVec2(32, 2 * StripHeight()), false);
+		if (ImGui::MenuItem("Close"))
+			editor->Close();
 		ImGui::EndPopup();
 	}
-	if (!ImGui::IsItemActive() || !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+	if (!ImGui::IsItemActive() || !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+		return;
 	const ImVec2 mouse = ImGui::GetMousePos();
 	const float height = StripHeight();
-	if (mouse.y > corner.y - height && mouse.y < corner.y + 2 * height) return;
+	if (mouse.y > corner.y - height && mouse.y < corner.y + 2 * height)
+		return;
 	editor->Float(mouse - ImVec2(90, EditorTitleBar::Height() * .5f), true);
 }
 
@@ -146,13 +158,25 @@ void EditorTabs::DropTarget()
 	}
 
 	const std::vector<PanelEditor*>::const_iterator moving = std::ranges::find_if(editors, &PanelEditor::Dragged);
-	if (moving == editors.end()) return;
+	if (moving == editors.end())
+		return;
 
-	if (!strip.Contains(ImGui::GetMousePos())) return;
+	if (!strip.Contains(ImGui::GetMousePos()))
+		return;
 	dropped = *moving;
 	ImDrawList* draw = ImGui::GetForegroundDrawList(viewport);
 	draw->AddRectFilled(strip.Min, strip.Max, ImGui::GetColorU32(ImGuiCol_MenuBarBg));
 	draw->AddRectFilled(strip.Min, strip.Max, ImGui::GetColorU32(ImGuiCol_DockingPreview, .5f));
 	const char* hint = "Drop to open as a tab";
 	draw->AddText(strip.GetCenter() - ImGui::CalcTextSize(hint) * .5f, ImGui::GetColorU32(ImGuiCol_Text), hint);
+}
+
+void EditorTabs::Add(PanelEditor& editor)
+{
+	editors.push_back(&editor);
+}
+
+const std::vector<PanelEditor*>& EditorTabs::Editors() const
+{
+	return editors;
 }

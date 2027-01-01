@@ -47,7 +47,7 @@ public:
 	std::vector<ClipTrack> Tracks() const;
 	// The settings of every key on a track.
 	Json Keys(ClipKey::Kind kind, const std::string& track) const;
-	bool Edited() const { return !edit.is_null(); }
+	bool Edited() const;
 
 	void KeyPose(const std::string& bone, float time, const Animation::Pose& pose);
 	void KeyShape(const std::string& shape, float time, float value);
@@ -72,7 +72,7 @@ public:
 	void Revert();
 
 private:
-	const Animation::Clip& Clip() const { return source.clips.front(); }
+	const Animation::Clip& Clip() const;
 	Json& Edit();
 	Json& Rows(ClipKey::Kind kind, const std::string& track);
 	Json SourceRows(ClipKey::Kind kind, const std::string& track) const;

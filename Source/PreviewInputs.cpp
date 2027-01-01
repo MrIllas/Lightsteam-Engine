@@ -21,7 +21,8 @@ namespace
 	std::string Stamp(const std::string& id)
 	{
 		Resource* resource = ResourceProperties::Instance()->Find<Resource>(id.c_str());
-		if (!resource) return {};
+		if (!resource)
+			return {};
 		std::string stamp = std::to_string(resource->serial) + ":" + resource->GetProjectFile();
 		if (const ResourceMaterial* material = dynamic_cast<ResourceMaterial*>(resource))
 		{
@@ -37,7 +38,8 @@ namespace
 		}
 		else if (const ResourceShader* shader = dynamic_cast<ResourceShader*>(resource))
 		{
-			if (shader->GetShader()) stamp += ":" + std::to_string(shader->GetShader()->Revision());
+			if (shader->GetShader())
+				stamp += ":" + std::to_string(shader->GetShader()->Revision());
 		}
 		return stamp;
 	}
@@ -60,7 +62,8 @@ void PreviewInputs::AddFile(const std::string& path)
 
 void PreviewInputs::AddAsset(const std::string& id)
 {
-	if (!id.empty()) assets.try_emplace(id, Stamp(id));
+	if (!id.empty())
+		assets.try_emplace(id, Stamp(id));
 }
 
 void PreviewInputs::AddMaterial(const Material& material)
@@ -69,7 +72,8 @@ void PreviewInputs::AddMaterial(const Material& material)
 	AddAsset(material.ShaderId());
 	for (const std::pair<const std::string, ShaderValue>& property : material.Values())
 	{
-		if (const TextureReference* texture = std::get_if<TextureReference>(&property.second)) AddAsset(texture->id);
+		if (const TextureReference* texture = std::get_if<TextureReference>(&property.second))
+			AddAsset(texture->id);
 	}
 }
 
@@ -83,13 +87,16 @@ bool PreviewInputs::Changed()
 {
 	for (const std::pair<const std::string, std::string>& asset : assets)
 	{
-		if (Stamp(asset.first) != asset.second) return true;
+		if (Stamp(asset.first) != asset.second)
+			return true;
 	}
 	for (const std::pair<const std::string, std::filesystem::file_time_type>& file : files)
 	{
-		if (Modified(file.first) != file.second) return true;
+		if (Modified(file.first) != file.second)
+			return true;
 	}
-	if (!modelLookup || modelLookup == Resource::Changes()) return false;
+	if (!modelLookup || modelLookup == Resource::Changes())
+		return false;
 	modelLookup = Resource::Changes();
 	return Models() != models;
 }

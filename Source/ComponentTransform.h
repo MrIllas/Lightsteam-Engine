@@ -11,9 +11,6 @@ public:
 	ComponentTransform(GameObject* owner, std::string uuid);
 	~ComponentTransform() override;
 
-	void Init() override;
-	void Update() override;
-
 	void UpdateGUI() override;
 
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;

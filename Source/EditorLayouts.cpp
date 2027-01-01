@@ -1,4 +1,5 @@
 #include "EditorLayouts.h"
+#include "Tools/NlohmannUtilities.h"
 #include "EditorWorkspace.h"
 #include "GameConfig.h"
 #include "PanelMaximizer.h"
@@ -17,8 +18,9 @@ namespace
 
 	std::string Trim(const std::string& value)
 	{
-		const auto first = value.find_first_not_of(" \t");
-		if (first == std::string::npos) return {};
+		const size_t first = value.find_first_not_of(" \t");
+		if (first == std::string::npos)
+			return {};
 		return value.substr(first, value.find_last_not_of(" \t") - first + 1);
 	}
 }
@@ -32,8 +34,10 @@ std::string EditorLayouts::CaptureDocking()
 	bool include = false;
 	while (std::getline(settings, line))
 	{
-		if (line.starts_with('[')) include = line.starts_with("[Window]") || line == "[Docking][Data]";
-		if (include) result += line + '\n';
+		if (line.starts_with('['))
+			include = line.starts_with("[Window]") || line == "[Docking][Data]";
+		if (include)
+			result += line + '\n';
 	}
 	return result;
 }
@@ -46,17 +50,21 @@ void EditorLayouts::Load(std::filesystem::path path)
 		if (path.empty())
 		{
 			std::unique_ptr<char, decltype(&SDL_free)> prefs(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
-			if (!prefs) throw std::runtime_error(SDL_GetError());
-			const auto key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
+			if (!prefs)
+				throw std::runtime_error(SDL_GetError());
+			const size_t key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
 			path = Projects::FromUtf8(prefs.get()) / "Workspaces" / (std::to_string(key) + ".json");
 		}
 		if (std::filesystem::exists(path))
 		{
-			auto data = Json::parse(GameFiles::Read(path));
-			if (!data.is_object()) throw std::runtime_error("Invalid layout list.");
-			for (const auto& [title, item] : data.items())
+			nlohmann::ordered_json data = Json::parse(GameFiles::Read(path));
+			if (!data.is_object())
+				throw std::runtime_error("Invalid layout list.");
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& titleEntry : data.items())
 			{
-				auto& layout = presets[title];
+				const std::string& title = titleEntry.key();
+				nlohmann::ordered_json& item = titleEntry.value();
+				EditorLayouts::Layout& layout = presets[title];
 				item.at("docking").get_to(layout.docking);
 				item.at("panels").get_to(layout.panels);
 			}
@@ -74,15 +82,21 @@ void EditorLayouts::Load(std::filesystem::path path)
 std::vector<std::string> EditorLayouts::Names() const
 {
 	std::vector<std::string> names;
-	for (const auto& [title, layout] : presets) names.push_back(title);
+	for (const std::pair<const std::string, EditorLayouts::Layout>& titleEntry : presets)
+	{
+		const std::string& title = titleEntry.first;
+		names.push_back(title);
+	}
 	return names;
 }
 
 void EditorLayouts::Store(Presets next)
 {
 	Json data = Json::object();
-	for (const auto& [title, layout] : next)
+	for (const std::pair<const std::string, EditorLayouts::Layout>& titleEntry : next)
 	{
+		const std::string& title = titleEntry.first;
+		const EditorLayouts::Layout& layout = titleEntry.second;
 		data[title] = {{"docking", layout.docking}, {"panels", layout.panels}};
 	}
 	GameFiles::Replace(file, data.dump());
@@ -93,18 +107,19 @@ void EditorLayouts::Save(const std::string& title, const std::vector<Window*>& w
 {
 	Layout layout;
 	layout.docking = CaptureDocking();
-	for (const auto* window : windows)
+	for (const Window* window : windows)
 	{
-		if (window->enabled && !window->Backdrop()) layout.panels.insert(window->name);
+		if (window->enabled && !window->Backdrop())
+			layout.panels.insert(window->name);
 	}
-	auto next = presets;
+	std::map<std::string, EditorLayouts::Layout> next = presets;
 	next[title] = std::move(layout);
 	Store(std::move(next));
 }
 
 void EditorLayouts::Remove(const std::string& title)
 {
-	auto next = presets;
+	std::map<std::string, EditorLayouts::Layout> next = presets;
 	next.erase(title);
 	Store(std::move(next));
 }
@@ -121,7 +136,8 @@ bool EditorLayouts::Pending() const
 
 void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer)
 {
-	if (!pending) return;
+	if (!pending)
+		return;
 	try
 	{
 		const Layout layout = pending->empty() ? Layout{} : presets.at(*pending);
@@ -142,10 +158,12 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 				panel->ResetLayout();
 			}
 		}
-		else ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
+		else
+			ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
 		for (Window* window : windows)
 		{
-			if (window->Backdrop()) continue;
+			if (window->Backdrop())
+				continue;
 			window->enabled = window->Unsaved() || layout.panels.contains(window->name);
 			window->keepFocus = window->enabled;
 		}
@@ -166,23 +184,29 @@ void EditorLayouts::SaveAs()
 
 void EditorLayouts::Menu()
 {
-	if (!ImGui::BeginMenu("Layouts")) return;
-	if (ImGui::MenuItem("Save Layout...", nullptr, false, !file.empty())) SaveAs();
-	if (ImGui::MenuItem("Restore Default Layout")) Request({});
+	if (!ImGui::BeginMenu("Layouts"))
+		return;
+	if (ImGui::MenuItem("Save Layout...", nullptr, false, !file.empty()))
+		SaveAs();
+	if (ImGui::MenuItem("Restore Default Layout"))
+		Request({});
 	if (!presets.empty())
 	{
 		ImGui::Separator();
-		for (const auto& [title, layout] : presets)
+		for (const std::pair<const std::string, EditorLayouts::Layout>& titleEntry : presets)
 		{
+			const std::string& title = titleEntry.first;
 			ImGui::PushID(title.c_str());
-			if (ImGui::MenuItem(title.c_str())) Request(title);
+			if (ImGui::MenuItem(title.c_str()))
+				Request(title);
 			ImGui::PopID();
 		}
 		ImGui::Separator();
 		if (ImGui::BeginMenu("Delete Layout"))
 		{
-			for (const auto& [title, layout] : presets)
+			for (const std::pair<const std::string, EditorLayouts::Layout>& titleEntry : presets)
 			{
+				const std::string& title = titleEntry.first;
 				if (ImGui::MenuItem(title.c_str()))
 				{
 					name = title;
@@ -204,21 +228,25 @@ void EditorLayouts::Dialogs(const std::vector<Window*>& windows, PanelMaximizer&
 		deleting = false;
 	}
 	const bool remove = ImGui::IsPopupOpen("Delete Layout");
-	const auto flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
+	const int flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
 	if (ImGui::BeginPopupModal(remove ? "Delete Layout" : "Save Layout", nullptr, flags))
 	{
 		bool entered = false;
-		if (remove) ImGui::Text("Delete the saved layout \"%s\"?", name.c_str());
+		if (remove)
+			ImGui::Text("Delete the saved layout \"%s\"?", name.c_str());
 		else
 		{
-			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetKeyboardFocusHere();
 			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 18);
 			entered = ImGui::InputTextWithHint("##LayoutName", "Layout name", &name, ImGuiInputTextFlags_EnterReturnsTrue);
 		}
-		const auto trimmed = Trim(name);
+		const std::string trimmed = Trim(name);
 		const bool replace = presets.contains(trimmed);
-		if (!remove && replace) ImGui::TextUnformatted("A layout with this name already exists.");
-		if (trimmed.contains("##")) ImGui::TextUnformatted("Choose a name without ##.");
+		if (!remove && replace)
+			ImGui::TextUnformatted("A layout with this name already exists.");
+		if (trimmed.contains("##"))
+			ImGui::TextUnformatted("Choose a name without ##.");
 		const bool valid = !trimmed.empty() && !trimmed.contains("##") && !file.empty();
 		ImGui::BeginDisabled(!valid);
 		const char* action = replace ? "Replace" : "Save";
@@ -226,7 +254,8 @@ void EditorLayouts::Dialogs(const std::vector<Window*>& windows, PanelMaximizer&
 		{
 			try
 			{
-				if (remove) Remove(name);
+				if (remove)
+					Remove(name);
 				else
 				{
 					maximizer.Restore();
@@ -241,10 +270,12 @@ void EditorLayouts::Dialogs(const std::vector<Window*>& windows, PanelMaximizer&
 		}
 		ImGui::EndDisabled();
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+			ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
-	if (!error.empty() && !ImGui::IsPopupOpen("Layout error")) ImGui::OpenPopup("Layout error");
+	if (!error.empty() && !ImGui::IsPopupOpen("Layout error"))
+		ImGui::OpenPopup("Layout error");
 	if (ImGui::BeginPopupModal("Layout error", nullptr, flags))
 	{
 		ImGui::TextWrapped("%s", error.c_str());

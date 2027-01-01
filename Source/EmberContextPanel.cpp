@@ -63,8 +63,8 @@ namespace
 		const float needed = ImGui::CalcTextSize(text.c_str()).x;
 		width = ImMax(1.f, ImMin(width, needed));
 		ImGui::Dummy({width, ImGui::GetFontSize()});
-		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), position, position + ImVec2(width, ImGui::GetFontSize()),
-			position.x + width, text.data(), text.data() + text.size(), nullptr);
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), position, position + ImVec2(width, ImGui::GetFontSize()), position.x + width,
+			text.data(), text.data() + text.size(), nullptr);
 		if (width < needed)
 		{
 			ImGui::SetItemTooltip("%s", text.c_str());
@@ -126,7 +126,7 @@ namespace
 
 	void DrawItems(const ContextUsage& usage, ContextKind kind)
 	{
-		const auto count = std::ranges::count(usage.items, kind, &ContextItem::kind);
+		const std::ptrdiff_t count = std::ranges::count(usage.items, kind, &ContextItem::kind);
 		if (!count)
 		{
 			return;
@@ -200,8 +200,7 @@ namespace
 			const Turn& turn = chat.turns[i];
 			if (turn.cost || turn.unpriced)
 			{
-				DrawValue(std::format("#{}  {}", i + 1, turn.modelName),
-					turn.cost ? CostText(turn.cost, turn.unpriced) : "Unpriced");
+				DrawValue(std::format("#{}  {}", i + 1, turn.modelName), turn.cost ? CostText(turn.cost, turn.unpriced) : "Unpriced");
 			}
 		}
 		ImGui::TreePop();
@@ -237,29 +236,34 @@ namespace
 
 	void DrawTimes(const Conversation& chat)
 	{
-		const auto times = chat.TeamTimes();
+		const std::array<uint64_t, 34> times = chat.TeamTimes();
 		std::vector<size_t> rows;
 		for (size_t i = 0; i < times.size(); ++i)
 		{
-			if (times[i]) rows.push_back(i);
+			if (times[i])
+				rows.push_back(i);
 		}
 		if (rows.empty())
 		{
 			DrawNote("No activity recorded yet.");
 			return;
 		}
-		std::stable_sort(rows.begin(), rows.end(), [&](size_t a, size_t b) { return times[a] > times[b]; });
+		std::stable_sort(rows.begin(), rows.end(), [&](size_t a, size_t b)
+		{
+			return times[a] > times[b];
+		});
 		const float font = ImGui::GetFontSize();
 		const float side = ImTrunc(font * 1.5f);
-		for (const auto i : rows)
+		for (const uint64_t i : rows)
 		{
-			const auto activity = static_cast<Activity>(i);
-			const auto seconds = times[i] / 1000000;
-			const auto time = std::format("{}h {}m {}s", seconds / 3600, seconds / 60 % 60, seconds % 60);
-			const auto pos = ImGui::GetCursorScreenPos();
+			const Ember::Activity activity = static_cast<Activity>(i);
+			const uint64_t seconds = times[i] / 1000000;
+			const std::string time = std::format("{}h {}m {}s", seconds / 3600, seconds / 60 % 60, seconds % 60);
+			const ImVec2 pos = ImGui::GetCursorScreenPos();
 			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
 			ImGui::Dummy({side, side});
-			if (!ImGui::IsItemVisible()) continue;
+			if (!ImGui::IsItemVisible())
+				continue;
 			Mascot::DrawActivity(activity, pos, side);
 			ImGui::SameLine(0, font * .55f);
 			ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, pos.y + ImTrunc((side - font) * .5f)});
@@ -292,8 +296,8 @@ void EmberContextPanel::Draw(ModuleAI& ai, const Conversation& chat, ImVec2 posi
 
 	const ImGuiViewport* viewport = ImGui::GetWindowViewport();
 	const float popupWidth = ImMin(font * 23, viewport->WorkSize.x - font);
-	const float left = ImClamp(position.x, viewport->WorkPos.x + font * .5f,
-		viewport->WorkPos.x + viewport->WorkSize.x - popupWidth - font * .5f);
+	const float left =
+		ImClamp(position.x, viewport->WorkPos.x + font * .5f, viewport->WorkPos.x + viewport->WorkSize.x - popupWidth - font * .5f);
 	const float bottom = position.y - font * .7f;
 	const float available = ImMax(font * 4, bottom - viewport->WorkPos.y - font * .5f);
 	ImGui::SetNextWindowPos({left, bottom}, ImGuiCond_Always, {0, 1});
@@ -321,7 +325,10 @@ bool EmberContextPanel::DrawUsage(const Conversation& chat, uint64_t window, ImV
 		meter = 0; // The cost matters more than the bar when only one fits.
 	}
 	const float room = width - (meter ? meter + font * .45f : 0);
-	const auto fits = [room](const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x <= room; };
+	const auto fits = [room](const std::string& text)
+	{
+		return ImGui::CalcTextSize(text.c_str()).x <= room;
+	};
 
 	const std::string time = FormatDuration(chat.elapsedMs / 1000);
 	const std::string count = chat.tokens ? TokenCount(*chat.tokens) + (chat.partialUsage ? "+ tokens" : " tokens") : "";
@@ -381,8 +388,8 @@ bool EmberContextPanel::DrawUsage(const Conversation& chat, uint64_t window, ImV
 	{
 		const ImVec2 start = position + ImVec2(width - room, 0);
 		ImGui::PushStyleColor(ImGuiCol_Text, ink);
-		ImGui::RenderTextEllipsis(draw, start, start + ImVec2(textWidth, font), start.x + textWidth,
-			text.data(), text.data() + text.size(), nullptr);
+		ImGui::RenderTextEllipsis(
+			draw, start, start + ImVec2(textWidth, font), start.x + textWidth, text.data(), text.data() + text.size(), nullptr);
 		ImGui::PopStyleColor();
 	}
 
@@ -391,16 +398,21 @@ bool EmberContextPanel::DrawUsage(const Conversation& chat, uint64_t window, ImV
 
 void EmberContextPanel::DrawPopup(ModuleAI& ai, const Conversation& chat)
 {
-	if (!ImGui::BeginTabBar("##conversationUsage")) return;
+	if (!ImGui::BeginTabBar("##conversationUsage"))
+		return;
 	for (const char* tab : {"Context", "Token price", "Time"})
 	{
-		if (!ImGui::BeginTabItem(tab)) continue;
+		if (!ImGui::BeginTabItem(tab))
+			continue;
 		ImGui::Spacing();
 		if (ImGui::BeginChild("##details"))
 		{
-			if (std::string_view(tab) == "Context") DrawContext(ai, chat);
-			else if (std::string_view(tab) == "Token price") DrawCost(chat);
-			else DrawTimes(chat);
+			if (std::string_view(tab) == "Context")
+				DrawContext(ai, chat);
+			else if (std::string_view(tab) == "Token price")
+				DrawCost(chat);
+			else
+				DrawTimes(chat);
 		}
 		ImGui::EndChild();
 		ImGui::EndTabItem();

@@ -10,7 +10,6 @@
 #define PROJECT_TEXTURES "Project/Textures"
 #define PROJECT_SHADERS "Project/Shaders"
 
-
 class ProjectFolder;
 
 namespace ProjectManager
@@ -27,16 +26,8 @@ namespace ProjectManager
 	std::string GetFilename(std::string file, bool extension = false);
 
 	bool AddPath(std::string path);
-	std::string NormalizePath(std::string path);
-	std::string UnNormalizePath(std::string path);
-
 	unsigned int Load(std::string filePath, char** buffer);
 
-	unsigned int Save(std::string filePath, char* data, uint size = 0, bool append = false);
-	unsigned int Copy(std::string filePath, std::string dir);
-
 	void SaveJSON(std::string filePath, std::string jsonDump);
-	std::string LoadJSON(std::string filePath);
-
 	void FolderSystemUpdate(ProjectFolder* folder, bool recursive = false);
 };

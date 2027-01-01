@@ -1,6 +1,6 @@
 #pragma once
 #include "AssetGrid.h"
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 #include "LibraryTile.h"
 #include <functional>
 #include <map>
@@ -105,8 +105,18 @@ namespace Inspector
 		std::function<void()> record;
 
 	private:
-		enum class Closing { No, Accept, Cancel };
-		enum class Event { None, Opened, Cancelled };
+		enum class Closing
+		{
+			No,
+			Accept,
+			Cancel
+		};
+		enum class Event
+		{
+			None,
+			Opened,
+			Cancelled
+		};
 
 		bool Current() const;
 		void End();

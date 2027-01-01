@@ -1,8 +1,7 @@
 #pragma once
 
-// #include "ImGui/imgui.h"
 #include "AddMenu.h"
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 
 #include <functional>
 #include <string>
@@ -13,40 +12,36 @@ bool BeginEditorBackdrop(const char* name, const ImRect& area);
 class Window
 {
 public:
-	Window(bool enabled = false)
-	{
-		name = "NONE";
-		this->enabled = enabled;
-	};
-	virtual ~Window() {};
+	Window(bool enabled = false);
+	virtual ~Window() = default;
 
-	virtual void Start() {};
+	virtual void Start();
 
-	virtual void Update() {};
+	virtual void Update();
 
 	// Windows with their own entries in the options menu override both.
-	virtual bool HasOptions() const { return false; }
-	virtual void DrawOptions() {}
+	virtual bool HasOptions() const;
+	virtual void DrawOptions();
 
 	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding);
 
 	// Moves the window to a tab of the dock node the next time it draws.
-	void DockTo(ImGuiID node) { dockTo = node; }
+	void DockTo(ImGuiID node);
 
 	// Opt in after resolving this frame's selection. Returns true when the lock changes.
 	bool DrawLock(bool& locked, bool canLock);
 
 	// The window fills the editor behind the other tools, so hiding tools leaves it alone.
-	virtual bool Backdrop() const { return false; }
+	virtual bool Backdrop() const;
 
 	// Has changes that closing the window would lose.
-	virtual bool Unsaved() const { return false; }
+	virtual bool Unsaved() const;
 
 	// Returns the panels inside the window to their first places.
-	virtual void ResetLayout() {}
+	virtual void ResetLayout();
 
 	// XML element names cannot contain the spaces used in window titles.
-	virtual const char* SettingsKey() const { return name.c_str(); }
+	virtual const char* SettingsKey() const;
 
 public:
 	bool enabled = false;

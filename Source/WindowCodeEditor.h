@@ -6,7 +6,7 @@
 #undef min
 #undef max
 #include "Authoring.h"
-#include "ImGuiColorTextEditUtilities.h"
+#include "Tools/ImGuiColorTextEditUtilities.h"
 #include "PanelEditor.h"
 #include "EmberTranscript.h"
 #pragma pop_macro("max")
@@ -24,11 +24,11 @@ class WindowCodeEditor : public PanelEditor
 
 public:
 	explicit WindowCodeEditor(Application& application);
-	const char* SettingsKey() const override { return "CodeEditor"; }
+	const char* SettingsKey() const override;
 	bool showWhitespace = true;
 	void Start() override;
 	void Close() override;
-	bool Unsaved() const override { return Dirty(); }
+	bool Unsaved() const override;
 
 	// These run even when the window is hidden.
 	void PollProject();
@@ -84,9 +84,9 @@ private:
 		std::string shaderId, savedText;
 		bool fileDirty = false, saveError = false, compilationError = false;
 		std::string Text() const;
-		bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json || kind == Kind::ShaderInclude; }
-		bool IsHlsl() const { return kind == Kind::Shader || kind == Kind::ShaderInclude; }
-		bool IsScript() const { return kind == Kind::Script; }
+		bool IsDocument() const;
+		bool IsHlsl() const;
+		bool IsScript() const;
 		bool Dirty(const std::string& path) const;
 	};
 	Tab& DocumentTab(const std::string& path);

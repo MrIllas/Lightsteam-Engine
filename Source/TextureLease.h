@@ -15,7 +15,7 @@ public:
 	TextureLease(const TextureLease&) = delete;
 	TextureLease& operator=(const TextureLease&) = delete;
 
-	const std::string& Id() const { return id; }
+	const std::string& Id() const;
 	// Loads the texture on first use. The texture is zero while the asset is missing.
 	Graphics::TextureBinding Binding();
 

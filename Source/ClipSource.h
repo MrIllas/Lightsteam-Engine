@@ -18,7 +18,7 @@ struct ClipSource
 	std::string name;
 	bool file = false;
 
-	std::string Key() const { return asset + "/" + name; }
+	std::string Key() const;
 	std::string Path() const;
 	bool Writable() const;
 

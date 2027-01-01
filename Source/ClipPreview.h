@@ -34,22 +34,22 @@ public:
 	// Call it when the assets of the project changed.
 	void Reload();
 	void Clear();
-	bool Loaded() const { return !take.bones.empty(); }
-	bool HasMesh() const { return stage != nullptr; }
+	bool Loaded() const;
+	bool HasMesh() const;
 	// Tells that the meshes were replaced, so the character must load again.
 	bool Outdated() const;
 
 	// The edited clip, and how much of the start of the source it leaves out.
 	void SetClip(const Animation::Clip& clip, float offset);
-	const Animation::Clip& Clip() const { return take.clips.front(); }
+	const Animation::Clip& Clip() const;
 	void Pose(float seconds);
 	// The pose of a bone relative to its parent.
-	const Animation::Pose& LocalPose(int bone) const { return local.at(bone); }
+	const Animation::Pose& LocalPose(int bone) const;
 
 	// Draws the view. A click selects a bone. Returns true when the handles changed the pose.
 	bool Draw(ImVec2 size, std::string& bone, Animation::Pose& pose, bool editable);
 	void Focus(const std::string& bone);
-	bool Dragging() const { return dragging; }
+	bool Dragging() const;
 
 	Options options;
 

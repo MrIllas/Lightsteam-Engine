@@ -86,15 +86,18 @@ is a UI component.
 
 | Property | Range and behavior |
 | --- | --- |
+| `int LayerMask` | Selects object layers. The default `-1` selects everything and `0` selects nothing. Combine named layers with [LayerMask.GetMask](LayerMask.md#getmask). |
 | `float Opacity` | Line strength from 0 to 1 |
 | `int Width` | 1 to 4 pixels of the camera grid. At 4x enlargement, a two-pixel line spans eight output pixels. |
 | `Color Color` | sRGB line color for renderers with `InkMode.Camera`. Alpha is ignored. |
 | `float Crease` | Also draws lines where surface normals differ by 1 to 180 degrees. Try 45 for sharp corners. 0 turns creases off. |
 
-Override the color or exclude a mesh with [MeshRenderer.Ink](MeshRenderer.md#ink). Per-mesh ink and
-crease lines need a camera layer with readable depth and high dynamic range support. Cameras
-sharing a `DontClear` layer use a depth outline. The depth-only fallback skips outlines when Polyx
-wall fade is active to avoid tracing the cutouts.
+For example, `outline.LayerMask = LayerMask.GetMask("Default", "Water");` outlines just those layers.
+Override the color or exclude a selected mesh with [MeshRenderer.Ink](MeshRenderer.md#ink).
+Excluded meshes still occlude outlines. Layer filtering, per-mesh ink and crease lines require
+readable depth and high dynamic range support. If the ink pass is unavailable, a filtered outline
+is skipped. With **Everything**, cameras sharing a `DontClear` layer use a depth outline. This
+fallback skips outlines during Polyx wall fade to avoid tracing cutouts.
 
 ## ColorReduction
 

@@ -16,28 +16,28 @@ const RenderPipeline& RenderPipeline::For(GraphicsPipeline pipeline)
 	switch (pipeline)
 	{
 #if !defined(LIGHTSTEAM_PLAYER_PIPELINE) || defined(LIGHTSTEAM_PLAYER_RASTERIZED)
-	case GraphicsPipeline::Rasterized:
-	{
-		static const RasterizedPipeline rasterized;
-		return rasterized;
-	}
+		case GraphicsPipeline::Rasterized:
+		{
+			static const RasterizedPipeline rasterized;
+			return rasterized;
+		}
 #endif
 #if LIGHTSTEAM_HAS_RAYS
-	case GraphicsPipeline::RayTracing:
-	{
-		static const RayTracingPipeline rayTracing;
-		return rayTracing;
-	}
+		case GraphicsPipeline::RayTracing:
+		{
+			static const RayTracingPipeline rayTracing;
+			return rayTracing;
+		}
 #endif
 #if LIGHTSTEAM_HAS_POLYX
-	case GraphicsPipeline::Polyx:
-	{
-		static const PolyxPipeline polyx;
-		return polyx;
-	}
+		case GraphicsPipeline::Polyx:
+		{
+			static const PolyxPipeline polyx;
+			return polyx;
+		}
 #endif
-	default:
-		throw std::runtime_error("Rendering pipeline unavailable in this player.");
+		default:
+			throw std::runtime_error("Rendering pipeline unavailable in this player.");
 	}
 }
 

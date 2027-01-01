@@ -1,4 +1,5 @@
 #include "UIStyle.h"
+#include "Tools/NlohmannUtilities.h"
 #include "GameObject.h"
 #include "ModuleResources.h"
 #include "GameConfig.h"
@@ -13,14 +14,14 @@ namespace UI
 {
 	static std::string Trim(std::string s)
 	{
-		auto i = s.find_first_not_of(" \t\r\n");
+		size_t i = s.find_first_not_of(" \t\r\n");
 		if (i == s.npos)
 			return {};
 		return s.substr(i, s.find_last_not_of(" \t\r\n") - i + 1);
 	}
 	std::string AssetText(const std::string& id)
 	{
-		auto* r = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+		Resource* r = ResourceProperties::Instance()->Find<Resource>(id.c_str());
 		if (!r || r->GetType() < RESOURCE_TYPE::UI_STYLE)
 			return {};
 		if (r->GetAssetsFile().empty())
@@ -38,7 +39,7 @@ namespace UI
 		};
 		for (size_t i = 0; (i = s.find("/*", i)) != s.npos;)
 		{
-			auto j = s.find("*/", i + 2);
+			size_t j = s.find("*/", i + 2);
 			require(j != s.npos, "Unclosed comment");
 			std::fill(s.begin() + i, s.begin() + j + 2, ' ');
 			i = j + 2;
@@ -58,21 +59,21 @@ namespace UI
 			}
 			if (s.compare(pos, 7, "@import") == 0)
 			{
-				auto end = s.find(';', pos);
+				size_t end = s.find(';', pos);
 				require(end != s.npos, "Expected ; after import");
-				auto file = Trim(s.substr(pos + 7, end - pos - 7));
+				std::string file = Trim(s.substr(pos + 7, end - pos - 7));
 				require(file.size() > 2 && file.front() == '"' && file.back() == '"', "Expected quoted import");
 				result.imports.push_back(file.substr(1, file.size() - 2));
 				pos = end + 1;
 				continue;
 			}
-			auto start = s.find('{', pos);
+			size_t start = s.find('{', pos);
 			require(start != s.npos, "Expected { after selector");
-			auto selector = Trim(s.substr(pos, start - pos));
+			std::string selector = Trim(s.substr(pos, start - pos));
 			pos = start + 1;
 			if (selector.starts_with("@media"))
 			{
-				auto colon = selector.find(':');
+				size_t colon = selector.find(':');
 				require(!media && colon != selector.npos, "Invalid media query");
 				int value = std::stoi(selector.substr(colon + 1));
 				if (selector.contains("min-width"))
@@ -84,7 +85,7 @@ namespace UI
 				media = true;
 				continue;
 			}
-			auto end = s.find('}', pos);
+			size_t end = s.find('}', pos);
 			require(end != s.npos, "Missing closing brace");
 			size_t offset = pos;
 			std::istringstream decl(s.substr(pos, end - pos));
@@ -96,13 +97,13 @@ namespace UI
 			r.fields = Json::object();
 			while (std::getline(decl, part, ';'))
 			{
-				auto begin = offset;
+				size_t begin = offset;
 				offset += part.size() + 1;
 				if (Trim(part).empty())
 					continue;
-				auto colon = part.find(':');
+				size_t colon = part.find(':');
 				require(colon != part.npos, "Expected property: value");
-				auto k = Trim(part.substr(0, colon)), v = Trim(part.substr(colon + 1));
+				std::string k = Trim(part.substr(0, colon)), v = Trim(part.substr(colon + 1));
 				require(!v.empty(), "Missing value for " + k);
 				if (declarations)
 					declarations->push_back({selector, k, begin + part.find(v, colon + 1), v.size()});
@@ -113,24 +114,10 @@ namespace UI
 				}
 				static const std::map<std::string, std::string> names = {{"sound-click", "soundClick"}, {"sound-hover", "soundHover"},
 					{"sound-select", "soundSelect"}, {"sound-change", "soundChange"}, {"sound-submit", "soundSubmit"},
-					{"background", "background"},
-																		 {"background-color", "background"},
-																		 {"color", "color"},
-																		 {"font-size", "fontSize"},
-																		 {"border-radius", "radius"},
-																		 {"border-color", "borderColor"},
-																		 {"border-width", "border"},
-																		 {"gap", "spacing"},
-																		 {"padding", "padding"},
-																		 {"width", "width"},
-																		 {"height", "height"},
-																		 {"opacity", "opacity"},
-																		 {"scale", "scale"},
-																		 {"rotation", "rotation"},
-																		 {"transition", "fade"},
-																		 {"fill", "fill"},
-																		 {"x", "x"},
-																		 {"y", "y"}};
+					{"background", "background"}, {"background-color", "background"}, {"color", "color"}, {"font-size", "fontSize"},
+					{"border-radius", "radius"}, {"border-color", "borderColor"}, {"border-width", "border"}, {"gap", "spacing"},
+					{"padding", "padding"}, {"width", "width"}, {"height", "height"}, {"opacity", "opacity"}, {"scale", "scale"},
+					{"rotation", "rotation"}, {"transition", "fade"}, {"fill", "fill"}, {"x", "x"}, {"y", "y"}};
 				require(names.contains(k), "Unknown property " + k);
 				bool variable = v.starts_with("var(--") && v.ends_with(")");
 				if (!variable && !k.starts_with("sound-"))
@@ -138,8 +125,8 @@ namespace UI
 					if (k == "color" || k == "background-color" || k == "background" || k == "border-color")
 					{
 						require((v.size() == 7 || v.size() == 9) && v.front() == '#' &&
-									v.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos,
-								"Expected #RRGGBB or #RRGGBBAA for " + k);
+								v.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos,
+							"Expected #RRGGBB or #RRGGBBAA for " + k);
 					}
 					else
 					{
@@ -148,8 +135,8 @@ namespace UI
 						require(suffix != v.c_str() && std::isfinite(number) && fabsf(number) <= 100000, "Invalid number for " + k);
 						std::string unit = suffix;
 						require(unit.empty() || unit == "px" || (k == "transition" && (unit == "s" || unit == "ms")) ||
-									(k == "rotation" && unit == "deg"),
-								"Unsupported unit for " + k);
+								(k == "rotation" && unit == "deg"),
+							"Unsupported unit for " + k);
 						if (unit == "ms")
 							v = std::to_string(number * .001f);
 					}
@@ -168,7 +155,7 @@ namespace UI
 				while (words >> word)
 				{
 					r.path.push_back(word);
-					for (auto c : word)
+					for (char c : word)
 					{
 						if (c == '#')
 							r.priority += 100;
@@ -187,15 +174,15 @@ namespace UI
 	}
 	static bool Match(GameObject* node, const std::string& selector, std::string_view state)
 	{
-		auto* r = Part(node, UI_RECTTRANSFORM);
+		ComponentUI* r = Part(node, UI_RECTTRANSFORM);
 		if (!r)
 			return false;
 		for (size_t i = 0; i < selector.size();)
 		{
 			char c = selector[i];
-			auto j = selector.find_first_of("#.:", i + 1);
+			size_t j = selector.find_first_of("#.:", i + 1);
 			size_t begin = i + (c == '#' || c == '.' || c == ':');
-			auto token = selector.substr(begin, j - begin);
+			std::string token = selector.substr(begin, j - begin);
 			if (c == '#')
 			{
 				if (r->properties.value("id", "") != token)
@@ -220,7 +207,7 @@ namespace UI
 	static bool Matches(GameObject* n, const Rule& rule, std::string_view state)
 	{
 		bool direct = true;
-		for (auto i = rule.path.rbegin(); i != rule.path.rend(); ++i)
+		for (std::reverse_iterator<std::vector<std::string>::const_iterator> i = rule.path.rbegin(); i != rule.path.rend(); ++i)
 		{
 			if (*i == ">")
 			{
@@ -245,7 +232,7 @@ namespace UI
 	{
 		try
 		{
-			auto next = Parse(text);
+			UI::Sheet next = Parse(text);
 			next.id = id;
 			sheets[id] = std::move(next);
 			return {};
@@ -262,18 +249,22 @@ namespace UI
 			revision = Resource::Changes();
 			imports.clear();
 		}
-		auto [entry, added] = imports.try_emplace(name);
+		std::pair<std::map<std::string, std::string>::iterator, bool> entryPair = imports.try_emplace(name);
+		std::map<std::string, std::string>::iterator& entry = entryPair.first;
+		bool& added = entryPair.second;
 		if (!added)
 		{
 			return entry->second;
 		}
-		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		for (std::pair<const std::string, Resource*>& idEntry : ResourceProperties::Instance()->resources)
 		{
+			const std::string& id = idEntry.first;
+			Resource*& resource = idEntry.second;
 			if (resource->GetType() != RESOURCE_TYPE::UI_STYLE)
 			{
 				continue;
 			}
-			const auto file = std::filesystem::path(resource->GetAssetsFile()).filename();
+			const std::filesystem::path file = std::filesystem::path(resource->GetAssetsFile()).filename();
 			if (id == name || file == name || resource->GetName() == name || resource->GetName() + ".lssui" == name)
 			{
 				entry->second = id;
@@ -291,7 +282,7 @@ namespace UI
 		{
 			try
 			{
-				auto issue = Edit(id, AssetText(id));
+				std::string issue = Edit(id, AssetText(id));
 				if (!issue.empty())
 					sheets.try_emplace(id);
 			}
@@ -300,8 +291,8 @@ namespace UI
 				return;
 			}
 		}
-		auto& sheet = sheets.at(id);
-		for (auto& name : sheet.imports)
+		UI::Sheet& sheet = sheets.at(id);
+		for (std::string& name : sheet.imports)
 		{
 			Collect(FindImport(name), list, visited);
 		}
@@ -309,28 +300,34 @@ namespace UI
 	}
 	Json Styles::Resolve(GameObject* node, const std::vector<std::string>& sources, int width, std::string_view state)
 	{
-		auto* rect = Part(node, UI_RECTTRANSFORM);
+		ComponentUI* rect = Part(node, UI_RECTTRANSFORM);
 		rect->inherited.clear();
 		Json result = Json::object();
 		std::vector<const Sheet*> list;
 		std::vector<std::string> visited;
-		for (auto& id : sources)
+		for (const std::string& id : sources)
 			Collect(id, list, visited);
 		std::map<std::string, std::string> vars;
-		for (auto* sheet : list)
+		for (const UI::Sheet* sheet : list)
 		{
-			for (auto& [k, v] : sheet->variables)
+			for (const std::pair<const std::string, std::string>& kEntry : sheet->variables)
+			{
+				const std::string& k = kEntry.first;
+				const std::string& v = kEntry.second;
 				vars[k] = v;
+			}
 			std::map<std::string, int> priorities;
-			for (auto& r : sheet->rules)
+			for (const UI::Rule& r : sheet->rules)
 			{
 				if (width < r.minWidth || width > r.maxWidth || !Matches(node, r, state))
 					continue;
-				for (auto& [k, raw] : r.fields.items())
+				for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& kEntry : r.fields.items())
 				{
+					const std::string& k = kEntry.key();
+					const nlohmann::ordered_json& raw = kEntry.value();
 					if (priorities[k] > r.priority)
 						continue;
-					auto v = raw.get<std::string>();
+					std::string v = raw.get<std::string>();
 					if (v.starts_with("var(") && v.ends_with(")"))
 						v = vars[v.substr(4, v.size() - 5)];
 					if (v.empty())
@@ -350,13 +347,14 @@ namespace UI
 				}
 			}
 		}
-		for (auto type : {UI_RECTTRANSFORM, UI_TEXT, UI_IMAGE, UI_SHAPE, UI_LAYOUTGROUP, UI_GRIDLAYOUTGROUP})
+		for (CO_TYPE type : {UI_RECTTRANSFORM, UI_TEXT, UI_IMAGE, UI_SHAPE, UI_LAYOUTGROUP, UI_GRIDLAYOUTGROUP})
 		{
-			if (auto* c = Part(node, type))
+			if (ComponentUI* c = Part(node, type))
 			{
-				for (auto& [key, v] : c->overrides.items())
+				for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : c->overrides.items())
 				{
-					auto property = key == "color" && type != UI_TEXT ? "background" : key;
+					const std::string& key = keyEntry.key();
+					std::string property = key == "color" && type != UI_TEXT ? "background" : key;
 					result[property] = c->properties.at(key);
 					rect->inherited.erase(property);
 				}
@@ -370,13 +368,14 @@ namespace UI
 {
 	void Styles::Override(ComponentUI& c, const Json& patch, bool reset)
 	{
-		auto values = c.properties;
+		nlohmann::ordered_json values = c.properties;
 		Assign(values, patch);
 		c.properties = std::move(values);
-		static const std::set<std::string> keys = {"width",	 "height", "x",			  "y",		 "rotation", "fontSize", "color",
-												   "radius", "border", "borderColor", "padding", "spacing",	 "fill"};
-		for (auto& [key, v] : patch.items())
+		static const std::set<std::string> keys = {
+			"width", "height", "x", "y", "rotation", "fontSize", "color", "radius", "border", "borderColor", "padding", "spacing", "fill"};
+		for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& keyEntry : patch.items())
 		{
+			const std::string& key = keyEntry.key();
 			if (!keys.contains(key) && !key.starts_with("sound"))
 				continue;
 			if (reset)
@@ -391,7 +390,7 @@ namespace UI
 			return std::lerp(from.get<float>(), to.get<float>(), t);
 		if (!from.is_string() || !to.is_string())
 			return to;
-		auto start = from.get<std::string>(), end = to.get<std::string>();
+		std::string start = from.get<std::string>(), end = to.get<std::string>();
 		if (start.size() == 7)
 			start += "ff";
 		if (end.size() == 7)
@@ -423,11 +422,11 @@ namespace UI
 	{
 		if (GameTime::IsStopped() || PlayerAPI::GetSettings().reducedMotion)
 			return;
-		auto id = Part(node, UI_RECTTRANSFORM)->properties.value("animation", "");
+		std::string id = Part(node, UI_RECTTRANSFORM)->properties.value("animation", "");
 		fade = values.value("fade", fade);
 		if (id.empty() && fade <= 0)
 			return;
-		auto& player = playing[node->uuid];
+		UI::Styles::Playback& player = playing[node->uuid];
 		double now = GameTime::GetElapsed();
 		if (player.state != state)
 		{
@@ -438,9 +437,13 @@ namespace UI
 		if (fade > 0 && now - player.transition < fade)
 		{
 			float t = float((now - player.transition) / fade);
-			for (auto& [key, v] : values.items())
+			for (const NlohmannUtilities::Item<nlohmann::ordered_json>& keyEntry : values.items())
+			{
+				const std::string& key = keyEntry.key();
+				nlohmann::ordered_json& v = keyEntry.value();
 				if (player.previous.contains(key))
 					v = Blend(player.previous[key], v, t);
+			}
 		}
 		player.current = values;
 		if (id.empty())
@@ -459,7 +462,7 @@ namespace UI
 				animations[id] = nullptr;
 			}
 		}
-		auto& clip = animations.at(id);
+		nlohmann::ordered_json& clip = animations.at(id);
 		if (!clip.contains("tracks"))
 			return;
 		try
@@ -474,18 +477,17 @@ namespace UI
 			double time = clock - player.begin;
 			if (clip.value("loop", false))
 				time = fmod(time, duration);
-			static const std::set<std::string> numeric = {"shadowX",  "shadowY",  "x",		 "y",	   "width", "height",
-														  "rotation", "fontSize", "opacity", "radius", "scale", "fill"};
+			static const std::set<std::string> numeric = {
+				"shadowX", "shadowY", "x", "y", "width", "height", "rotation", "fontSize", "opacity", "radius", "scale", "fill"};
 			std::set<std::string> started;
-			for (auto& track : clip.at("tracks"))
+			for (nlohmann::ordered_json& track : clip.at("tracks"))
 			{
-				auto key = track.at("property").get<std::string>();
-				auto& from = track.at("from");
-				auto& to = track.at("to");
+				std::string key = track.at("property").get<std::string>();
+				nlohmann::ordered_json& from = track.at("from");
+				nlohmann::ordered_json& to = track.at("to");
 				if (numeric.contains(key))
 				{
-					if (!from.is_number() || !to.is_number() || std::abs(from.get<double>()) > 100000 ||
-						std::abs(to.get<double>()) > 100000)
+					if (!from.is_number() || !to.is_number() || std::abs(from.get<double>()) > 100000 || std::abs(to.get<double>()) > 100000)
 						continue;
 				}
 				else if ((key != "background" && key != "color" && key != "shadowColor") || !from.is_string() || !to.is_string())
@@ -495,7 +497,7 @@ namespace UI
 					continue;
 				started.insert(key);
 				float t = float(std::clamp((time - delay) / std::max(.0001, track.value("duration", duration)), 0., 1.));
-				auto easing = track.value("easing", "");
+				std::string easing = track.value("easing", "");
 				if (easing == "ease-in")
 					t *= t;
 				else if (easing == "ease-out")

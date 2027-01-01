@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGuiUtilities.h"
+#include "Tools/ImGuiUtilities.h"
 #include <string>
 #include <vector>
 
@@ -11,7 +11,12 @@ struct VisualPick;
 class SceneSelection
 {
 public:
-	enum class Action { Select, Inspect, Context };
+	enum class Action
+	{
+		Select,
+		Inspect,
+		Context
+	};
 
 	void Poll(VisualPick& picking, uint64_t generation);
 	static ImRect MeshBounds(GameObject& object);
@@ -21,7 +26,12 @@ public:
 	Action TakeAction();
 
 private:
-	enum class Mode { Replace, Add, Toggle };
+	enum class Mode
+	{
+		Replace,
+		Add,
+		Toggle
+	};
 	void Apply(std::vector<std::string>& hits);
 	uint64_t scene = 0, revision = 0;
 	int lastFrame = 0;

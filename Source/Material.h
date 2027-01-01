@@ -1,6 +1,6 @@
 #pragma once
 
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 #include "Shader.h"
 
 #include <map>
@@ -58,7 +58,7 @@ public:
 	static const char* InitialShader();
 	Material(std::string name = "Material", std::string shader = InitialShader());
 
-	const std::string& ShaderId() const { return shaderId; }
+	const std::string& ShaderId() const;
 	// Shared material roles follow the binding names in the selected shader.
 	void SetShader(const std::string& id);
 	// Null while the shader is missing or does not compile.
@@ -73,13 +73,13 @@ public:
 	std::optional<ShaderValue> Get(const std::string& name) const;
 	void Set(const std::string& name, const ShaderValue& value);
 	void Reset(const std::string& name);
-	const std::map<std::string, ShaderValue>& Values() const { return inputs.values; }
+	const std::map<std::string, ShaderValue>& Values() const;
 	void BindForExport(const CompiledShader& shader);
 
-	const MaterialState& Overrides() const { return overrides; }
+	const MaterialState& Overrides() const;
 	void SetOverrides(const MaterialState& state);
 	Graphics::RenderState State() const;
-	bool Transparent() const { return State().blend != Graphics::BlendMode::Opaque; }
+	bool Transparent() const;
 
 	nlohmann::ordered_json Save() const;
 	// Checks everything first. A failure leaves the material unchanged.
@@ -121,7 +121,7 @@ public:
 	void SetMaterial(std::shared_ptr<Material> next);
 	void AssignMaterial(const std::string& id);
 	void CopyMaterial(MaterialSlot& source);
-	const std::string& MaterialId() const { return materialId; }
+	const std::string& MaterialId() const;
 
 private:
 	std::string materialId;

@@ -1,8 +1,7 @@
 #pragma once
 #include "ProjectManager.h"
 
-
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 enum class RESOURCE_TYPE
 {
 	TEXTURE,
@@ -46,34 +45,33 @@ public:
 
 	std::string GetUUID() const;
 
-	std::string GetAssetsFile() const { return assetsFile; }
-	void SetAssetsFile(std::string path) { assetsFile = path; }
-	std::string GetProjectFile() const { return projectFile; }
-	void SetProjectFile(std::string path) { projectFile = path; }
+	std::string GetAssetsFile() const;
+	void SetAssetsFile(std::string path);
+	std::string GetProjectFile() const;
+	void SetProjectFile(std::string path);
 
-	virtual bool IsLoadedToMemory();
 	virtual bool LoadToMemory();
 
-	void IncreaseRC() { ++referenceCount; }
+	void IncreaseRC();
 	void DecreaseRC();
-	uint GetRC() { return referenceCount; }
+	uint GetRC();
 
-	std::string GetName() { return name; }
-	void SetName(std::string value) { this->name = value; }
+	std::string GetName();
+	void SetName(std::string value);
 
-	std::string GetVersion() { return version; }
-	void SetVersion(std::string version) { this->version = version; }
+	std::string GetVersion();
+	void SetVersion(std::string version);
 
 	void Save();
 	bool Load();
 
 	// Called by resources when the reference count is 0. Unloads
 	virtual void CleanInstance();
-	virtual void PlanDelete() {}
+	virtual void PlanDelete();
 
 	// Lookups by UUID can be cached until this number changes.
-	static uint64_t Changes() { return changes; }
-	static void NotifyChanged() { ++changes; }
+	static uint64_t Changes();
+	static void NotifyChanged();
 	// Tells apart two resources that had the same UUID or address.
 	const uint64_t serial;
 

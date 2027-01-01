@@ -25,11 +25,11 @@ namespace
 		ImGui::SetCursorScreenPos(pos);
 		ImGui::BeginDisabled(!busy && !ready);
 		const bool pressed = ImGui::InvisibleButton(busy ? "##stop" : "##send", {size, size}, ImGuiButtonFlags_EnableNav);
-		const auto center = pos + ImVec2(size, size) * .5f;
-		auto* draw = ImGui::GetWindowDrawList();
-		auto fill = ImGui::IsItemHovered() ? ImGuiCol_TextLink : ImGuiCol_Text;
+		const ImVec2 center = pos + ImVec2(size, size) * .5f;
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		ImGuiCol_ fill = ImGui::IsItemHovered() ? ImGuiCol_TextLink : ImGuiCol_Text;
 		draw->AddCircleFilled(center, size * .5f, ImGui::GetColorU32(fill));
-		const auto ink = ImGui::GetColorU32(ImGuiCol_WindowBg);
+		const ImU32 ink = ImGui::GetColorU32(ImGuiCol_WindowBg);
 		const float r = size * .2f;
 		if (busy)
 		{
@@ -37,7 +37,7 @@ namespace
 		}
 		else
 		{
-			const auto tip = center - ImVec2(0, r);
+			const ImVec2 tip = center - ImVec2(0, r);
 			const float stroke = ImMax(1.5f, size * .06f);
 			draw->AddLine(tip, center + ImVec2(0, r), ink, stroke);
 			draw->AddLine(tip, center - ImVec2(r, 0), ink, stroke);
@@ -60,8 +60,10 @@ float EmberComposer::Height(const std::string& draft, float width, float maxHeig
 	while (p < end && lines < 8)
 	{
 		p = ImFontCalcWordWrapPositionEx(ImGui::GetFont(), ui.font, p, end, wrap, ImDrawTextFlags_WrapKeepBlanks);
-		if (p == end) break;
-		if (*p == '\n') ++p;
+		if (p == end)
+			break;
+		if (*p == '\n')
+			++p;
 		++lines;
 	}
 	return ImMax(ui.chrome + ui.font, ImMin(maxHeight, ui.chrome + ui.font * lines));
@@ -71,10 +73,11 @@ namespace
 {
 	void Label(const std::string& text, ImVec2 pos, float width, ImVec4 color)
 	{
-		if (width <= 0) return;
+		if (width <= 0)
+			return;
 		ImGui::PushStyleColor(ImGuiCol_Text, color);
-		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, pos + ImVec2(width, ImGui::GetFontSize()),
-			pos.x + width, text.data(), text.data() + text.size(), nullptr);
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, pos + ImVec2(width, ImGui::GetFontSize()), pos.x + width, text.data(),
+			text.data() + text.size(), nullptr);
 		ImGui::PopStyleColor();
 	}
 
@@ -83,20 +86,18 @@ namespace
 		Label(text, pos, width, ImGui::GetStyleColorVec4(color));
 	}
 
-	bool ChoiceRow(const std::string& id, const std::string& text, bool selected, const std::string& badge = {},
-		const std::string& detail = {})
+	bool ChoiceRow(const std::string& id, const std::string& text, bool selected, const std::string& badge = {}, const std::string& detail = {})
 	{
 		const float em = ImGui::GetFontSize();
 		const float height = ImGui::GetFrameHeight();
 		const float width = ImGui::GetContentRegionAvail().x;
-		const auto pos = ImGui::GetCursorScreenPos() + ImVec2(.25f * em, (height - em) / 2);
+		const ImVec2 pos = ImGui::GetCursorScreenPos() + ImVec2(.25f * em, (height - em) / 2);
 		const bool pressed = ImGui::Selectable(id.c_str(), false, ImGuiSelectableFlags_NoAutoClosePopups, {0, height});
-		auto* draw = ImGui::GetWindowDrawList();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
 		float limit = width - 2 * em;
 		if (selected)
 		{
-			ImGui::RenderCheckMark(draw, pos + ImVec2(limit + .25f * em, .1f * em),
-				ImGui::GetColorU32(ImGuiCol_Text), .85f * em);
+			ImGui::RenderCheckMark(draw, pos + ImVec2(limit + .25f * em, .1f * em), ImGui::GetColorU32(ImGuiCol_Text), .85f * em);
 		}
 		const float detailWidth = ImGui::CalcTextSize(detail.c_str()).x;
 		if (!detail.empty() && limit - detailWidth > 6 * em)
@@ -131,15 +132,16 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 	{
 		return filter.empty() || ImStristr(value.c_str(), nullptr, filter.c_str(), nullptr);
 	};
-	for (const auto& profile : ai.Profiles())
+	for (const Ember::Profile& profile : ai.Profiles())
 	{
 		const std::string provider = ProviderName(profile.provider);
 		const bool entireGroup = matches(profile.name) || matches(provider);
-		const auto prices = ai.Prices(profile.provider);
+		const std::shared_ptr<const Ember::PriceList> prices = ai.Prices(profile.provider);
 		bool heading = false;
 		auto row = [&](const std::string& id, const ModelInfo& info)
 		{
-			if (!entireGroup && !matches(id) && !matches(info.name)) return;
+			if (!entireGroup && !matches(id) && !matches(info.name))
+				return;
 			if (!heading)
 			{
 				if (any)
@@ -147,14 +149,14 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 					ImGui::Separator();
 				}
 				heading = any = true;
-				const auto name = ImStricmp(provider.c_str(), profile.name.c_str()) == 0
+				const std::string name = ImStricmp(provider.c_str(), profile.name.c_str()) == 0
 					? provider + (Local(profile.provider) ? "" : " Account")
 					: profile.name;
-				const auto refresh = discoveries.find(profile.id);
+				const std::map<std::string, EmberComposer::Discovery>::iterator refresh = discoveries.find(profile.id);
 				const bool pending = refresh != discoveries.end() && refresh->second.job;
 				const std::string shown = pending ? name + "   Refreshing..." : name;
 				const float room = ImGui::GetContentRegionAvail().x;
-				const auto pos = ImGui::GetCursorScreenPos();
+				const ImVec2 pos = ImGui::GetCursorScreenPos();
 				ImGui::Dummy({ImMax(1.f, room), ImGui::GetTextLineHeight()});
 				Label(shown, pos, room, ImGuiCol_TextDisabled);
 				if (!pending && refresh != discoveries.end() && !refresh->second.error.empty())
@@ -167,15 +169,20 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 				}
 				ImGui::SetItemTooltip("%s / %s", provider.c_str(), profile.name.c_str());
 			}
-			const auto& name = info.name.empty() ? id : info.name;
+			const std::string& name = info.name.empty() ? id : info.name;
 			bool selected = choice.id == profile.id && choice.model == id;
 			const ModelPrice* price = nullptr;
-			if (prices && prices->contains(id)) price = &prices->at(id);
+			if (prices && prices->contains(id))
+				price = &prices->at(id);
 			std::string rates;
-			if (profile.provider == Provider::ChatGPT) rates = "ChatGPT plan";
-			else if (profile.provider == Provider::ClaudeCode) rates = "Claude Code";
-			else if (price) rates = FormatRate(price->base.input) + "/" + FormatRate(price->base.output);
-			else if (!id.empty() && !Local(profile.provider)) rates = "Unpriced";
+			if (profile.provider == Provider::ChatGPT)
+				rates = "ChatGPT plan";
+			else if (profile.provider == Provider::ClaudeCode)
+				rates = "Claude Code";
+			else if (price)
+				rates = FormatRate(price->base.input) + "/" + FormatRate(price->base.output);
+			else if (!id.empty() && !Local(profile.provider))
+				rates = "Unpriced";
 			if (ChoiceRow("##model/" + profile.id + "/" + id, id.empty() ? "No model selected" : name, selected, info.revision, rates))
 			{
 				choice = profile;
@@ -192,74 +199,81 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 		{
 			row(profile.model, profile.GetModelInfo());
 		}
-		for (const auto* entry : profile.ListedModels()) row(entry->first, entry->second);
+		for (const std::pair<const std::string, Ember::ModelInfo>* entry : profile.ListedModels())
+			row(entry->first, entry->second);
 	}
-	if (!any) ImGui::TextDisabled("No matching models");
+	if (!any)
+		ImGui::TextDisabled("No matching models");
 	return clicked;
 }
 
 bool EmberComposer::Picker(ModuleAI& ai, float width)
 {
-	for (auto& [id, refresh] : discoveries)
+	for (std::pair<const std::string, EmberComposer::Discovery>& idEntry : discoveries)
 	{
-		if (!refresh.job || !refresh.job->Done()) continue;
-		const auto& result = refresh.job->GetResult();
+		EmberComposer::Discovery& refresh = idEntry.second;
+		if (!refresh.job || !refresh.job->Done())
+			continue;
+		const Ember::Result& result = refresh.job->GetResult();
 		refresh.error = result.error;
 		ai.RememberModels(refresh.source, refresh.error.empty() ? std::make_shared<Models>(result.models) : nullptr);
 		refresh.job.reset();
 	}
 
-	const auto* active = ai.Active();
+	const Ember::Profile* active = ai.Active();
 	const float em = ImGui::GetFontSize();
 	const float height = ImGui::GetFrameHeight();
-	const auto anchor = ImGui::GetCursorScreenPos();
+	const ImVec2 anchor = ImGui::GetCursorScreenPos();
 	ImGui::BeginDisabled(ai.Profiles().empty());
 	if (ImGui::InvisibleButton("##picker", {width, height}, ImGuiButtonFlags_EnableNav))
 	{
 		filter.clear();
 		error.clear();
-		std::erase_if(discoveries, [](const auto& entry) { return !entry.second.job; });
+		std::erase_if(discoveries, [](const std::pair<const std::string, EmberComposer::Discovery>& entry)
+		{
+			return !entry.second.job;
+		});
 		if (ai.IsEnabled())
 		{
-			for (const auto& profile : ai.Profiles())
+			for (const Ember::Profile& profile : ai.Profiles())
 			{
-				if (!Local(profile.provider) && !UsesPlan(profile.provider) && !profile.hasKey) continue;
-				auto& refresh = discoveries[profile.id];
+				if (!Local(profile.provider) && !UsesPlan(profile.provider) && !profile.hasKey)
+					continue;
+				EmberComposer::Discovery& refresh = discoveries[profile.id];
 				if (refresh.job && SameConnection(refresh.source, profile))
 				{
 					continue; // Reopening while a refresh is pending reuses the same request.
 				}
-				if (refresh.job) refresh.job->Cancel();
+				if (refresh.job)
+					refresh.job->Cancel();
 				refresh = {profile, ai.Discover(profile), {}};
 				refresh.source.models.reset();
 			}
 		}
 		ImGui::OpenPopup("##models");
 	}
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	if (ImGui::IsItemHovered() || ImGui::IsPopupOpen("##models"))
 	{
 		draw->AddRectFilled(anchor, anchor + ImVec2(width, height), ImGui::GetColorU32(ImGuiCol_ButtonHovered), em * .4f);
 	}
-	const auto pos = anchor + ImVec2(.3f * em, (height - em) * .5f);
+	const ImVec2 pos = anchor + ImVec2(.3f * em, (height - em) * .5f);
 	const float room = width - 1.65f * em;
-	Label(!active ? "Select profile" : active->model.empty() ? active->name
-															 : active->ModelName(),
-		pos, room, ImGuiCol_Text);
-	ImGui::RenderArrow(draw, anchor + ImVec2(width - em, (height - .7f * em) / 2),
-		ImGui::GetColorU32(ImGuiCol_TextDisabled), ImGuiDir_Up, .7f);
+	Label(!active ? "Select profile" : active->model.empty() ? active->name : active->ModelName(), pos, room, ImGuiCol_Text);
+	ImGui::RenderArrow(draw, anchor + ImVec2(width - em, (height - .7f * em) / 2), ImGui::GetColorU32(ImGuiCol_TextDisabled), ImGuiDir_Up, .7f);
 	if (active && ImGui::IsItemHovered())
 	{
-		ImGui::SetTooltip("%s / %s\n%s", ProviderName(active->provider),
-			active->name.c_str(), active->GetModelInfo().Description(active->model).c_str());
+		ImGui::SetTooltip(
+			"%s / %s\n%s", ProviderName(active->provider), active->name.c_str(), active->GetModelInfo().Description(active->model).c_str());
 	}
 	ImGui::EndDisabled();
-	if (!ImGui::IsPopupOpen("##models")) return false;
+	if (!ImGui::IsPopupOpen("##models"))
+		return false;
 
-	const auto* viewport = ImGui::GetWindowViewport();
+	const ImGuiViewport* viewport = ImGui::GetWindowViewport();
 	const float popupWidth = ImMin(em * 21, viewport->WorkSize.x - em);
-	const float x = ImClamp(anchor.x + width - popupWidth, viewport->WorkPos.x + .5f * em,
-		viewport->WorkPos.x + viewport->WorkSize.x - popupWidth - .5f * em);
+	const float x = ImClamp(
+		anchor.x + width - popupWidth, viewport->WorkPos.x + .5f * em, viewport->WorkPos.x + viewport->WorkSize.x - popupWidth - .5f * em);
 	const float bottom = anchor.y - .35f * em;
 	const float available = ImMax(4.f * em, bottom - viewport->WorkPos.y - .5f * em);
 	ImGui::SetNextWindowPos({x, bottom}, ImGuiCond_Always, {0, 1});
@@ -273,7 +287,7 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		ImGui::InputTextWithHint("##filter", "Search models", &filter, ImGuiInputTextFlags_EscapeClearsAll);
 		const float row = ImGui::GetFrameHeightWithSpacing();
 		ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, ImClamp(available * .42f, row * 2, row * 8)});
-		auto choice = active ? *active : Profile{};
+		Ember::Profile choice = active ? *active : Profile{};
 		if (ImGui::BeginChild("Accounts", {0, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize))
 		{
 			apply = ModelList(ai, choice);
@@ -281,11 +295,14 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		ImGui::EndChild();
 		if (apply)
 		{
-			if (!SupportsTemperature(choice)) choice.temperature = -1;
+			if (!SupportsTemperature(choice))
+				choice.temperature = -1;
 			error = ai.Save(choice, {}, false, true);
-			if (error.empty()) ImGui::CloseCurrentPopup();
+			if (error.empty())
+				ImGui::CloseCurrentPopup();
 		}
-		if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+		if (!error.empty())
+			ImGui::TextWrapped("%s", error.c_str());
 		ImGui::EndPopup();
 	}
 	ImGui::PopStyleVar(2);
@@ -294,43 +311,48 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 
 bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 {
-	const auto* profile = ai.Active();
-	const auto options = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
+	const Ember::Profile* profile = ai.Active();
+	const std::vector<std::string> options = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
 	const bool enabled = !options.empty();
-	const auto label = EffortPreview(profile);
+	const std::string label = EffortPreview(profile);
 	const float em = ImGui::GetFontSize();
 	const float height = ImGui::GetFrameHeight();
-	const auto anchor = ImGui::GetCursorScreenPos();
+	const ImVec2 anchor = ImGui::GetCursorScreenPos();
 	ImGui::BeginDisabled(!enabled);
 	if (ImGui::InvisibleButton("##effortPicker", {width, height}, ImGuiButtonFlags_EnableNav))
 	{
 		error.clear();
 		ImGui::OpenPopup("##efforts");
 	}
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	if (ImGui::IsItemHovered() || ImGui::IsPopupOpen("##efforts"))
 	{
 		draw->AddRectFilled(anchor, anchor + ImVec2(width, height), ImGui::GetColorU32(ImGuiCol_ButtonHovered), em * .4f);
 	}
-	const auto color = enabled ? ImGuiCol_TextLink : ImGuiCol_TextDisabled;
-	const auto pos = anchor + ImVec2(.25f * em, (height - em) * .5f);
-	const auto ink = ImGui::GetColorU32(color);
+	const ImGuiCol_ color = enabled ? ImGuiCol_TextLink : ImGuiCol_TextDisabled;
+	const ImVec2 pos = anchor + ImVec2(.25f * em, (height - em) * .5f);
+	const ImU32 ink = ImGui::GetColorU32(color);
 	if (width >= 1.25f * em)
 	{
 		draw->AddTriangleFilled(pos + ImVec2(.53f, .04f) * em, pos + ImVec2(0, .56f) * em, pos + ImVec2(.4f, .56f) * em, ink);
 		draw->AddTriangleFilled(pos + ImVec2(.22f, .96f) * em, pos + ImVec2(.74f, .4f) * em, pos + ImVec2(.33f, .4f) * em, ink);
 	}
 	Label(label, pos + ImVec2(em, 0), width - 2.5f * em, color);
-	if (width > 2.3f * em) ImGui::RenderArrow(draw, anchor + ImVec2(width - em, (height - .7f * em) / 2), ink, ImGuiDir_Up, .7f);
+	if (width > 2.3f * em)
+		ImGui::RenderArrow(draw, anchor + ImVec2(width - em, (height - .7f * em) / 2), ink, ImGuiDir_Up, .7f);
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 	{
-		if (enabled) ImGui::SetTooltip("Reasoning effort: %s", label.c_str());
-		else if (label == "Unknown") ImGui::SetTooltip("Could not verify effort levels. Open the model picker to refresh.");
-		else ImGui::SetTooltip("This API and model have no available effort controls.");
+		if (enabled)
+			ImGui::SetTooltip("Reasoning effort: %s", label.c_str());
+		else if (label == "Unknown")
+			ImGui::SetTooltip("Could not verify effort levels. Open the model picker to refresh.");
+		else
+			ImGui::SetTooltip("This API and model have no available effort controls.");
 	}
-	if (!enabled || !ImGui::IsPopupOpen("##efforts")) return false;
-	const auto* viewport = ImGui::GetWindowViewport();
+	if (!enabled || !ImGui::IsPopupOpen("##efforts"))
+		return false;
+	const ImGuiViewport* viewport = ImGui::GetWindowViewport();
 	const float popupWidth = ImMin(16 * em, viewport->WorkSize.x - em);
 	const float x = ImMax(viewport->WorkPos.x + .5f * em, anchor.x + width - popupWidth);
 	const float bottom = anchor.y - .35f * em;
@@ -340,10 +362,10 @@ bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 	bool changed = false;
 	if (ImGui::BeginPopup("##efforts", ImGuiWindowFlags_NoMove))
 	{
-		auto choice = *profile;
+		Ember::Profile choice = *profile;
 		auto select = [&](const std::string& value)
 		{
-			auto text = EffortLabel(value);
+			std::string text = EffortLabel(value);
 			if (value == "default" && !choice.GetModelInfo().defaultEffort.empty())
 			{
 				text += " (" + EffortLabel(choice.GetModelInfo().defaultEffort) + ")";
@@ -357,13 +379,16 @@ bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 		select("");
 		select("default");
 		ImGui::Separator();
-		for (const auto& option : options) select(option);
+		for (const std::string& option : options)
+			select(option);
 		if (changed)
 		{
 			error = ai.Save(choice, {}, false, true);
-			if (error.empty()) ImGui::CloseCurrentPopup();
+			if (error.empty())
+				ImGui::CloseCurrentPopup();
 		}
-		if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+		if (!error.empty())
+			ImGui::TextWrapped("%s", error.c_str());
 		ImGui::EndPopup();
 	}
 	ImGui::PopStyleVar();
@@ -372,68 +397,76 @@ bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 
 const Worker* EmberComposer::Recipient(const std::string& draft, const Team* team)
 {
-	if (!team) return nullptr;
-	const auto first = draft.find_first_not_of(" \t\r\n");
-	if (first == draft.npos || draft[first] != '@') return nullptr;
-	const auto end = draft.find_first_of(" \t\r\n,:", first);
-	const auto name = LowerCase(draft.substr(first + 1, end - first - 1));
-	for (const auto& member : team->workers)
+	if (!team)
+		return nullptr;
+	const size_t first = draft.find_first_not_of(" \t\r\n");
+	if (first == draft.npos || draft[first] != '@')
+		return nullptr;
+	const size_t end = draft.find_first_of(" \t\r\n,:", first);
+	const std::string name = LowerCase(draft.substr(first + 1, end - first - 1));
+	for (const std::unique_ptr<Ember::Worker>& member : team->workers)
 	{
-		if (LowerCase(member->name) == name) return member.get();
+		if (LowerCase(member->name) == name)
+			return member.get();
 	}
 	return nullptr;
 }
 
 std::string EmberComposer::MessageBody(const std::string& draft)
 {
-	const auto first = draft.find_first_not_of(" \t\r\n");
-	if (first == draft.npos || draft[first] != '@') return draft;
-	const auto end = draft.find_first_of(" \t\r\n,:", first);
-	if (end == draft.npos) return {};
-	const auto body = draft.find_first_not_of(" \t\r\n,:", end);
+	const size_t first = draft.find_first_not_of(" \t\r\n");
+	if (first == draft.npos || draft[first] != '@')
+		return draft;
+	const size_t end = draft.find_first_of(" \t\r\n,:", first);
+	if (end == draft.npos)
+		return {};
+	const size_t body = draft.find_first_not_of(" \t\r\n,:", end);
 	return body == draft.npos ? std::string{} : draft.substr(body);
 }
 
 EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, ChatSession* chatSession)
 {
-	auto& draft = chat.draft;
+	std::string& draft = chat.draft;
 	const bool busy = chat.Busy();
 	const Layout ui;
-	const auto pos = ImGui::GetCursorScreenPos();
+	const ImVec2 pos = ImGui::GetCursorScreenPos();
 	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
-	const auto end = pos + ImVec2(width, height);
-	auto* draw = ImGui::GetWindowDrawList();
+	const ImVec2 end = pos + ImVec2(width, height);
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	draw->AddRectFilled(pos, end, ImGui::GetColorU32(ImGuiCol_Button), ui.font * 1.1f);
 	ImGui::BeginGroup();
 	ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
-	const auto top = pos + ImVec2(ui.inset, ui.inset);
+	const ImVec2 top = pos + ImVec2(ui.inset, ui.inset);
 	ImGui::SetCursorScreenPos(top);
 	if (std::exchange(chat.addSkill, false))
 	{
-		if (!draft.empty() && !std::isspace((unsigned char)draft.back())) draft += " ";
+		if (!draft.empty() && !std::isspace((unsigned char)draft.back()))
+			draft += " ";
 		draft += "$";
 		focus = true;
 	}
 	if (focus)
 	{
 		// A quotation can be inserted while the composer already owns keyboard focus.
-		if (auto* input = ImGui::GetInputTextState(ImGui::GetID("##draft")))
+		if (ImGuiInputTextState* input = ImGui::GetInputTextState(ImGui::GetID("##draft")))
 		{
 			input->ReloadUserBufAndMoveToEnd();
 		}
 		ImGui::SetKeyboardFocusHere();
 	}
-	const bool enter = mentions.Draw("##draft", draft,
-		{ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chatSession);
-	const auto* team = chatSession ? chatSession->ActiveTeam() : nullptr;
-	const auto* recipient = Recipient(draft, team);
+	const bool enter =
+		mentions.Draw("##draft", draft, {ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chatSession);
+	const Ember::Team* team = chatSession ? chatSession->ActiveTeam() : nullptr;
+	const Ember::Worker* recipient = Recipient(draft, team);
 	// Keep the address in the draft so SendDraft can reject a stale destination.
-	if (recipient && (team->closed || recipient->status == "Closed")) recipient = nullptr;
-	const bool ready = recipient ? !MessageBody(draft).empty() :
-		canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
-	if (enter && (busy || !ready)) ImGui::SetKeyboardFocusHere(-1);
+	if (recipient && (team->closed || recipient->status == "Closed"))
+		recipient = nullptr;
+	const bool ready =
+		recipient ? !MessageBody(draft).empty() : canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
+	if (enter && (busy || !ready))
+		ImGui::SetKeyboardFocusHere(-1);
 	if (draft.empty())
 	{
 		draw->PushClipRect(pos, end, true);
@@ -448,10 +481,10 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	}
 	ImGui::PopStyleVar();
 
-	const auto* active = ai.Active();
+	const Ember::Profile* active = ai.Active();
 	ImGui::PopStyleVar();
 	ImGui::PopStyleColor();
-	const auto button = end - ImVec2(ui.footer + ui.button, ui.footer + ui.button);
+	const ImVec2 button = end - ImVec2(ui.footer + ui.button, ui.footer + ui.button);
 	const float y = button.y + (ui.button - ImGui::GetFrameHeight()) * .5f;
 	const bool steering = busy && (recipient || ((chat.task || (chatSession && !chatSession->workingScene.empty())) && !chat.image));
 	const float sendWidth = steering && ready ? ui.button + ui.footer : 0;
@@ -463,9 +496,8 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 		left = pos.x + ui.footer * 2 + ui.button;
 	}
 	const float room = ImMax(0.f, button.x - left - ui.footer - sendWidth);
-	const char* model = !active ? "Select profile" : active->model.empty() ? active->name.c_str()
-																		   : active->ModelName().c_str();
-	const auto level = EffortPreview(active);
+	const char* model = !active ? "Select profile" : active->model.empty() ? active->name.c_str() : active->ModelName().c_str();
+	const std::string level = EffortPreview(active);
 	const float reserve = room >= 9 * ui.font ? 3.8f * ui.font : 0;
 	const float space = room - reserve;
 	const float fullWidth = ImGui::CalcTextSize(level.c_str()).x + 2.8f * ui.font;
@@ -474,8 +506,9 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	bool applying = false;
 	if (recipient)
 	{
-		auto target = "To " + recipient->name;
-		if (!recipient->model.empty()) target += "   " + recipient->model;
+		std::string target = "To " + recipient->name;
+		if (!recipient->model.empty())
+			target += "   " + recipient->model;
 		Label(target, {left, button.y + (ui.button - ui.font) * .5f}, room, ImGuiCol_TextLink);
 	}
 	else
@@ -489,7 +522,8 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 		ImGui::SetCursorScreenPos({right - effortWidth - pickerWidth, y});
 		applying = Picker(ai, pickerWidth);
 		ImGui::SetCursorScreenPos({right - effortWidth, y});
-		if (EffortPicker(ai, effortWidth)) applying = true;
+		if (EffortPicker(ai, effortWidth))
+			applying = true;
 		ImGui::PopID();
 	}
 	const bool pressed = SendButton(button, ui.button, busy, ready);
@@ -497,8 +531,21 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	ImGui::SetCursorScreenPos(pos);
 	ImGui::Dummy({width, height});
 	ImGui::EndGroup();
-	if (applying) return Action::None;
-	if (steering && ready && (enter || steer)) return Action::Send;
-	if (busy) return pressed ? Action::Stop : Action::None;
+	if (applying)
+		return Action::None;
+	if (steering && ready && (enter || steer))
+		return Action::Send;
+	if (busy)
+		return pressed ? Action::Stop : Action::None;
 	return (enter || pressed) && ready ? Action::Send : Action::None;
+}
+
+bool EmberComposer::Writing() const
+{
+	return mentions.Active();
+}
+
+bool EmberComposer::Suggesting() const
+{
+	return mentions.Suggesting();
 }

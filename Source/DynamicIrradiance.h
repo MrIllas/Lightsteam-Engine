@@ -13,8 +13,8 @@ public:
 	DynamicIrradiance();
 	~DynamicIrradiance();
 	void Bind(const RenderScene& scene, const SceneLighting& lighting, Graphics::ViewData& view, uint64_t frame);
-	double Milliseconds() const { return milliseconds; }
-	int Updated() const { return updated; }
+	double Milliseconds() const;
+	int Updated() const;
 
 private:
 	struct Geometry;

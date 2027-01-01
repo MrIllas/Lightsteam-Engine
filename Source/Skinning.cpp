@@ -26,18 +26,20 @@ namespace
 	{
 		PaletteEntry entry;
 		entry.matrix = matrix;
-		auto inverse = matrix;
+		float4x4 inverse = matrix;
 		entry.normal = inverse.Inverse(1e-10f) ? inverse.Transposed() : matrix;
-		if (!dual) return entry;
+		if (!dual)
+			return entry;
 		entry.rigid = fabsf(matrix.Determinant3() - 1) < .0001f;
 		for (int i = 0; i < 3; ++i)
 		{
-			if (fabsf(matrix.Col3(i).LengthSq() - 1) > .0001f) entry.rigid = false;
+			if (fabsf(matrix.Col3(i).LengthSq() - 1) > .0001f)
+				entry.rigid = false;
 		}
 		if (entry.rigid)
 		{
 			entry.rotation = Quat(matrix).Normalized();
-			auto t = matrix.TranslatePart();
+			float3 t = matrix.TranslatePart();
 			entry.dual = Quat(t.x * .5f, t.y * .5f, t.z * .5f, 0) * entry.rotation;
 		}
 		return entry;
@@ -45,8 +47,8 @@ namespace
 
 	void Deform(Vertex& vertex, const Animation::Influence& influence, const std::vector<PaletteEntry>& palette, bool dual)
 	{
-		const auto sourceTangent = vertex.tangent.xyz();
-		const auto sourceBitangent = vertex.normal.Cross(sourceTangent) * vertex.tangent.w;
+		const float3 sourceTangent = vertex.tangent.xyz();
+		const float3 sourceBitangent = vertex.normal.Cross(sourceTangent) * vertex.tangent.w;
 		float3 tangent = float3::zero;
 		float3 bitangent = float3::zero;
 		if (influence.weights[0] == 0)
@@ -62,21 +64,23 @@ namespace
 			float3 position = float3::zero, normal = float3::zero;
 			for (int j = 0; j < 8 && influence.weights[j] > 0; ++j)
 			{
-				auto& joint = palette[influence.joints[j]];
+				const PaletteEntry& joint = palette[influence.joints[j]];
 				float weight = influence.weights[j];
 				position += joint.matrix.TransformPos(vertex.position) * weight;
 				normal += joint.normal.TransformDir(vertex.normal) * weight;
 				tangent += joint.matrix.TransformDir(sourceTangent) * weight;
 				bitangent += joint.matrix.TransformDir(sourceBitangent) * weight;
 				dual = dual && joint.rigid;
-				if (!dual) continue;
-				if (real.Dot(joint.rotation) < 0) weight = -weight;
+				if (!dual)
+					continue;
+				if (real.Dot(joint.rotation) < 0)
+					weight = -weight;
 				real = Accumulate(real, joint.rotation, weight);
 				offset = Accumulate(offset, joint.dual, weight);
 			}
 			if (dual && real.LengthSq() > 1e-10f)
 			{
-				auto translation = Accumulate(Quat(0, 0, 0, 0), offset * real.Conjugated(), 2.f / real.LengthSq());
+				Quat translation = Accumulate(Quat(0, 0, 0, 0), offset * real.Conjugated(), 2.f / real.LengthSq());
 				real = real.Normalized();
 				position = real * vertex.position + float3(translation.x, translation.y, translation.z);
 				normal = real * vertex.normal;
@@ -86,7 +90,8 @@ namespace
 			vertex.position = position;
 			vertex.normal = normal;
 		}
-		if (vertex.normal.LengthSq() > 1e-12f) vertex.normal.Normalize();
+		if (vertex.normal.LengthSq() > 1e-12f)
+			vertex.normal.Normalize();
 		tangent -= vertex.normal * tangent.Dot(vertex.normal);
 		if (tangent.LengthSq() <= 1e-12f)
 		{
@@ -103,14 +108,17 @@ void Animation::PoseVertices(std::vector<Vertex>& vertices, const Skin& skin, co
 {
 	if (clip)
 	{
-		for (const auto& [name, deltas] : skin.shapes)
+		for (const std::pair<const std::string, std::vector<Animation::Delta>>& nameEntry : skin.shapes)
 		{
-			auto curve = clip->shapes.find(name);
-			if (curve == clip->shapes.end()) continue;
+			const std::string& name = nameEntry.first;
+			const std::vector<Animation::Delta>& deltas = nameEntry.second;
+			std::map<std::string, std::vector<Animation::Key<float>>>::const_iterator curve = clip->shapes.find(name);
+			if (curve == clip->shapes.end())
+				continue;
 			float weight = SampleCurve(curve->second, time);
-			for (const auto& delta : deltas)
+			for (const Animation::Delta& delta : deltas)
 			{
-				auto& vertex = vertices.at(delta.vertex);
+				Vertex& vertex = vertices.at(delta.vertex);
 				vertex.position += delta.position * weight;
 				vertex.normal += delta.normal * weight;
 				vertex.tangent += float4(delta.tangent * weight, 0.f);
@@ -119,15 +127,17 @@ void Animation::PoseVertices(std::vector<Vertex>& vertices, const Skin& skin, co
 	}
 	std::vector<PaletteEntry> palette;
 	palette.reserve(skin.joints.size() + 1);
-	for (const auto& joint : skin.joints) palette.push_back(MakeEntry(world.at(joint.bone) * joint.inverseBind, false));
+	for (const Animation::Joint& joint : skin.joints)
+		palette.push_back(MakeEntry(world.at(joint.bone) * joint.inverseBind, false));
 	palette.push_back(MakeEntry(world.at(skin.node), false));
 	const Influence rigid;
 	for (size_t i = 0; i < vertices.size(); ++i)
 	{
-		const auto& influence = skin.influences.empty() ? rigid : skin.influences.at(i);
+		const Animation::Influence& influence = skin.influences.empty() ? rigid : skin.influences.at(i);
 		for (size_t j = 0; j < 8 && influence.weights[j] > 0; ++j)
 		{
-			if (influence.joints[j] >= skin.joints.size()) throw std::runtime_error("Invalid skin joint.");
+			if (influence.joints[j] >= skin.joints.size())
+				throw std::runtime_error("Invalid skin joint.");
 		}
 		Deform(vertices[i], influence, palette, false);
 	}
@@ -156,20 +166,24 @@ struct SkinInstance
 
 	~SkinInstance()
 	{
-		for (auto handle : geometry) Graphics::Destroy(handle);
-		for (auto handle : edges) Graphics::Destroy(handle);
+		for (Graphics::Handle handle : geometry)
+			Graphics::Destroy(handle);
+		for (Graphics::Handle handle : edges)
+			Graphics::Destroy(handle);
 	}
 
 	void Update(const Meshe& mesh, const Animation::Skin& binding, const ComponentAnimator& animator,
 		const ComponentAnimator::VisualPose* held = nullptr)
 	{
-		const auto& bones = held ? held->matrices : animator.matrices;
-		const auto& weights = held ? held->morphs : animator.morphs;
+		const std::vector<float4x4>& bones = held ? held->matrices : animator.matrices;
+		const std::map<std::string, float>& weights = held ? held->morphs : animator.morphs;
 		uint64_t revision = held ? held->generation : animator.generation;
 		if (generation == revision && source == &animator && rig == animator.rig && bindingData == &binding &&
-			cpu == animator.settings.value("cpuSkinning", false) && dual == animator.settings.value("dualQuaternion", false)) return;
+			cpu == animator.settings.value("cpuSkinning", false) && dual == animator.settings.value("dualQuaternion", false))
+			return;
 		cpu = animator.settings.value("cpuSkinning", false);
-		if (rig != animator.rig || bindingData != &binding) boxes.clear();
+		if (rig != animator.rig || bindingData != &binding)
+			boxes.clear();
 		source = &animator;
 		rig = animator.rig;
 		generation = revision;
@@ -177,22 +191,27 @@ struct SkinInstance
 		dual = animator.settings.value("dualQuaternion", false);
 		const bool newSource = boxes.empty();
 		const bool changedVertices = newSource || (!binding.shapes.empty() && previousMorphs != weights);
-		if (evaluated || changedVertices) posed.vertices = mesh.vertices;
+		if (evaluated || changedVertices)
+			posed.vertices = mesh.vertices;
 		if (newSource)
 		{
 			posed.indices = mesh.indices;
 			posed.numFaces = mesh.numFaces;
-			for (auto& uploaded : sourceUploaded) uploaded = false;
+			for (bool& uploaded : sourceUploaded)
+				uploaded = false;
 		}
 		if (evaluated || changedVertices)
 		{
-			for (const auto& [name, deltas] : binding.shapes)
+			for (const std::pair<const std::string, std::vector<Animation::Delta>>& nameEntry : binding.shapes)
 			{
-				auto it = weights.find(name);
-				if (it == weights.end() || it->second == 0) continue;
-				for (const auto& d : deltas)
+				const std::string& name = nameEntry.first;
+				const std::vector<Animation::Delta>& deltas = nameEntry.second;
+				std::map<std::string, float>::const_iterator it = weights.find(name);
+				if (it == weights.end() || it->second == 0)
+					continue;
+				for (const Animation::Delta& d : deltas)
 				{
-					auto& vertex = posed.vertices[d.vertex];
+					Vertex& vertex = posed.vertices[d.vertex];
 					vertex.position += d.position * it->second;
 					vertex.normal += d.normal * it->second;
 					vertex.tangent += float4(d.tangent * it->second, 0.f);
@@ -201,7 +220,7 @@ struct SkinInstance
 		}
 		evaluated = false;
 		palette.clear();
-		for (auto& joint : binding.joints)
+		for (const Animation::Joint& joint : binding.joints)
 		{
 			palette.push_back(MakeEntry(bones[joint.bone] * joint.inverseBind, dual));
 		}
@@ -214,40 +233,50 @@ struct SkinInstance
 		}
 		if (changedVertices)
 		{
-			for (auto& dirty : verticesDirty) dirty = true;
-			if (!binding.shapes.empty()) previousMorphs = weights;
+			for (bool& dirty : verticesDirty)
+				dirty = true;
+			if (!binding.shapes.empty())
+				previousMorphs = weights;
 			boxes.resize(palette.size());
-			for (auto& box : boxes) box.SetNegativeInfinity();
+			for (AABB& box : boxes)
+				box.SetNegativeInfinity();
 			inputs.resize(posed.vertices.size());
 			for (size_t i = 0; i < posed.vertices.size(); ++i)
 			{
-				auto& v = posed.vertices[i];
-				auto& inf = binding.influences[i];
-				if (!inf.weights[0]) boxes.back().Enclose(v.position);
-				for (int k = 0; k < 8 && inf.weights[k] > 0; ++k) boxes[inf.joints[k]].Enclose(v.position);
+				Vertex& v = posed.vertices[i];
+				const Animation::Influence& inf = binding.influences[i];
+				if (!inf.weights[0])
+					boxes.back().Enclose(v.position);
+				for (int k = 0; k < 8 && inf.weights[k] > 0; ++k)
+					boxes[inf.joints[k]].Enclose(v.position);
 				inputs[i] = v.Data();
 			}
 		}
 		posed.localAABB.SetNegativeInfinity();
 		for (size_t i = 0; i < boxes.size(); ++i)
 		{
-			if (!boxes[i].IsFinite()) continue;
+			if (!boxes[i].IsFinite())
+				continue;
 			posed.localAABB.Enclose(MathGeoLibUtilities::AffineBounds(boxes[i], palette[i].matrix));
 		}
-		if (dual) EvaluateCPU();
-		for (auto& value : submitted) value = 0;
-		for (auto& value : outlined) value = 0;
+		if (dual)
+			EvaluateCPU();
+		for (uint64_t& value : submitted)
+			value = 0;
+		for (uint64_t& value : outlined)
+			value = 0;
 	}
 
 	void EvaluateCPU()
 	{
-		if (evaluated) return;
+		if (evaluated)
+			return;
 		evaluated = true;
 		posed.localAABB.SetNegativeInfinity();
 		stream.resize(posed.vertices.size());
 		for (size_t i = 0; i < posed.vertices.size(); ++i)
 		{
-			auto& v = posed.vertices[i];
+			Vertex& v = posed.vertices[i];
 			Deform(v, bindingData->influences[i], palette, dual);
 			posed.localAABB.Enclose(v.position);
 			stream[i] = v.Data();
@@ -259,20 +288,25 @@ ComponentAnimator* ComponentMeshRenderer::ResolveSkin(ComponentAnimator* previou
 {
 	if (!heldSkins.empty())
 	{
-		auto frame = Graphics::FrameCount();
-		std::erase_if(heldSkins, [frame](const auto& entry) { return entry.second->lastView + 2 < frame; });
+		uint64_t frame = Graphics::FrameCount();
+		std::erase_if(heldSkins, [frame](const std::pair<const int, std::shared_ptr<SkinInstance>>& entry)
+		{
+			return entry.second->lastView + 2 < frame;
+		});
 	}
-	auto* animator = owner->parent ? owner->parent->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
+	ComponentAnimator* animator = owner->parent ? owner->parent->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
 	if (animator && animator->active && resource && resource->meshRenderer && !resource->meshRenderer->planDelete)
 	{
-		if (animator != previous) animator->Resolve();
+		if (animator != previous)
+			animator->Resolve();
 		if (animator->rig && size_t(skinIndex) < animator->rig->skins.size())
 		{
-			auto& binding = animator->rig->skins[skinIndex];
-			auto& mesh = resource->meshRenderer->mesh;
+			const Animation::Skin& binding = animator->rig->skins[skinIndex];
+			Meshe& mesh = resource->meshRenderer->mesh;
 			if (binding.influences.size() == mesh.vertices.size())
 			{
-				if (!skin) skin = std::make_shared<SkinInstance>();
+				if (!skin)
+					skin = std::make_shared<SkinInstance>();
 				return animator;
 			}
 		}
@@ -290,7 +324,8 @@ void ComponentMeshRenderer::UpdateSkin(const ComponentAnimator& animator)
 
 void ComponentMeshRenderer::PreparePose()
 {
-	if (auto* animator = ResolveSkin(nullptr)) UpdateSkin(*animator);
+	if (ComponentAnimator* animator = ResolveSkin(nullptr))
+		UpdateSkin(*animator);
 }
 
 void ComponentMeshRenderer::PreparePoses(std::span<ComponentMeshRenderer* const> meshes)
@@ -305,16 +340,21 @@ void ComponentMeshRenderer::PreparePoses(std::span<ComponentMeshRenderer* const>
 	};
 	const bool parallel = meshes.size() >= 64;
 	std::vector<Work> work;
-	if (parallel) work.reserve(meshes.size());
+	if (parallel)
+		work.reserve(meshes.size());
 	ComponentAnimator* previous = nullptr;
-	for (auto* mesh : meshes)
+	for (ComponentMeshRenderer* mesh : meshes)
 	{
 		previous = mesh->ResolveSkin(previous);
-		if (!previous) continue;
-		if (parallel) work.push_back({mesh, previous, {}});
-		else mesh->UpdateSkin(*previous);
+		if (!previous)
+			continue;
+		if (parallel)
+			work.push_back({mesh, previous, {}});
+		else
+			mesh->UpdateSkin(*previous);
 	}
-	if (work.empty()) return;
+	if (work.empty())
+		return;
 	std::for_each(std::execution::par, work.begin(), work.end(), [](Work& task)
 	{
 		try
@@ -326,19 +366,23 @@ void ComponentMeshRenderer::PreparePoses(std::span<ComponentMeshRenderer* const>
 			task.error = std::current_exception();
 		}
 	});
-	for (const auto& task : work)
-		if (task.error) std::rethrow_exception(task.error);
+	for (const Work& task : work)
+		if (task.error)
+			std::rethrow_exception(task.error);
 }
 
 SkinInstance* ComponentMeshRenderer::HeldPose(int rate, AABB& bounds)
 {
-	if (!skin || !resource || !resource->meshRenderer || rate <= 0) return nullptr;
-	auto* animator = owner->parent ? owner->parent->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
+	if (!skin || !resource || !resource->meshRenderer || rate <= 0)
+		return nullptr;
+	ComponentAnimator* animator = owner->parent ? owner->parent->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
 	// An isolated capture may already have supplied an independent set of bone matrices.
-	if (!animator || !animator->rig || skin->generation != animator->generation || skin->source != animator) return nullptr;
-	auto& held = heldSkins[rate];
-	if (!held) held = std::make_shared<SkinInstance>();
-	const auto& pose = animator->HeldPose(rate);
+	if (!animator || !animator->rig || skin->generation != animator->generation || skin->source != animator)
+		return nullptr;
+	std::shared_ptr<SkinInstance>& held = heldSkins[rate];
+	if (!held)
+		held = std::make_shared<SkinInstance>();
+	const ComponentAnimator::VisualPose& pose = animator->HeldPose(rate);
 	held->Update(resource->meshRenderer->mesh, *skin->bindingData, *animator, &pose);
 	held->lastView = Graphics::FrameCount();
 	bounds = held->posed.localAABB;
@@ -347,17 +391,21 @@ SkinInstance* ComponentMeshRenderer::HeldPose(int rate, AABB& bounds)
 
 const Meshe* ComponentMeshRenderer::VisualMesh()
 {
-	if (!resource || !resource->meshRenderer || resource->meshRenderer->planDelete) return nullptr;
-	if (skinIndex >= 0) PreparePose();
-	if (skin) skin->EvaluateCPU();
+	if (!resource || !resource->meshRenderer || resource->meshRenderer->planDelete)
+		return nullptr;
+	if (skinIndex >= 0)
+		PreparePose();
+	if (skin)
+		skin->EvaluateCPU();
 	return skin ? &skin->posed : &resource->meshRenderer->mesh;
 }
 
 Graphics::Handle ComponentMeshRenderer::Geometry(SkinInstance* visualPose)
 {
-	auto* selected = visualPose ? visualPose : skin.get();
-	if (!selected) return resource->meshRenderer->Geometry();
-	auto slot = Graphics::FrameSlot();
+	SkinInstance* selected = visualPose ? visualPose : skin.get();
+	if (!selected)
+		return resource->meshRenderer->Geometry();
+	uint32_t slot = Graphics::FrameSlot();
 	if (!selected->submitted[slot])
 	{
 		if (selected->lastFrame[slot] == Graphics::FrameCount() + 1)
@@ -366,8 +414,9 @@ Graphics::Handle ComponentMeshRenderer::Geometry(SkinInstance* visualPose)
 			selected->geometry[slot] = {};
 		}
 		selected->lastFrame[slot] = Graphics::FrameCount() + 1;
-		if (selected->cpu || selected->dual || !Graphics::ComputeSkin(selected->geometry[slot], selected->inputs, selected->posed.indices,
-			selected->bindingData->influences, selected->joints, !selected->sourceUploaded[slot], selected->verticesDirty[slot]))
+		if (selected->cpu || selected->dual ||
+			!Graphics::ComputeSkin(selected->geometry[slot], selected->inputs, selected->posed.indices, selected->bindingData->influences,
+				selected->joints, !selected->sourceUploaded[slot], selected->verticesDirty[slot]))
 		{
 			selected->EvaluateCPU();
 			Graphics::StreamMesh(selected->geometry[slot], selected->stream, selected->posed.indices);
@@ -385,18 +434,19 @@ Graphics::Handle ComponentMeshRenderer::Geometry(SkinInstance* visualPose)
 
 Graphics::Handle ComponentMeshRenderer::Edges(SkinInstance* visualPose)
 {
-	auto* selected = visualPose ? visualPose : skin.get();
-	if (!selected) return resource->meshRenderer->Edges();
-	auto slot = Graphics::FrameSlot();
+	SkinInstance* selected = visualPose ? visualPose : skin.get();
+	if (!selected)
+		return resource->meshRenderer->Edges();
+	uint32_t slot = Graphics::FrameSlot();
 	if (!selected->outlined[slot])
 	{
 		selected->EvaluateCPU();
-		auto& indices = selected->posed.indices;
-		auto& lines = selected->pairs;
+		std::vector<unsigned int>& indices = selected->posed.indices;
+		std::vector<unsigned int>& lines = selected->pairs;
 		lines.clear();
 		for (size_t i = 0; i + 2 < indices.size(); i += 3)
 		{
-			auto a = indices[i], b = indices[i + 1], c = indices[i + 2];
+			unsigned int a = indices[i], b = indices[i + 1], c = indices[i + 2];
 			lines.insert(lines.end(), {a, b, b, c, c, a});
 		}
 		if (selected->lastEdgeFrame[slot] == Graphics::FrameCount() + 1)

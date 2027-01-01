@@ -11,6 +11,7 @@ class WindowHierarchy : public Window
 {
 	friend struct EmberCapture;
 	friend class CommandPalette;
+
 public:
 	WindowHierarchy(bool enabled = false);
 	void Start() override;

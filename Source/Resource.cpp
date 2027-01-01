@@ -24,12 +24,6 @@ std::string Resource::GetUUID() const
 	return this->uuid;
 }
 
-bool Resource::IsLoadedToMemory()
-{
-
-	return false;
-}
-
 bool Resource::LoadToMemory()
 {
 
@@ -52,7 +46,8 @@ void Resource::LoadUnique(nlohmann::JsonData data)
 
 void Resource::Save()
 {
-	if (type == RESOURCE_TYPE::MESH) return;
+	if (type == RESOURCE_TYPE::MESH)
+		return;
 
 	nlohmann::JsonData data;
 	std::string savePath = assetsFile;
@@ -83,7 +78,8 @@ bool Resource::Load()
 	char* buffer = nullptr;
 	uint size = ProjectManager::Load(metaPath, &buffer);
 
-	if (buffer == nullptr) return false;
+	if (buffer == nullptr)
+		return false;
 
 	data.data = nlohmann::ordered_json::parse(buffer, buffer + size);
 
@@ -94,7 +90,8 @@ bool Resource::Load()
 	name = data.GetString("Name");
 	version = data.GetString("Version");
 	// Older projects stored documents as UNKNOWN. Keep the original UUID.
-	if (!IsEditorDocument(type) && type != RESOURCE_TYPE::AUDIO_CLIP && type != RESOURCE_TYPE::AUDIO_PLAYLIST) type = (RESOURCE_TYPE)data.GetInt("Type");
+	if (!IsEditorDocument(type) && type != RESOURCE_TYPE::AUDIO_CLIP && type != RESOURCE_TYPE::AUDIO_PLAYLIST)
+		type = (RESOURCE_TYPE)data.GetInt("Type");
 
 	LoadUnique(data);
 
@@ -107,5 +104,70 @@ void Resource::DecreaseRC()
 {
 	--referenceCount;
 
-	if (referenceCount < 1) CleanInstance();
+	if (referenceCount < 1)
+		CleanInstance();
+}
+
+std::string Resource::GetAssetsFile() const
+{
+	return assetsFile;
+}
+
+void Resource::SetAssetsFile(std::string path)
+{
+	assetsFile = path;
+}
+
+std::string Resource::GetProjectFile() const
+{
+	return projectFile;
+}
+
+void Resource::SetProjectFile(std::string path)
+{
+	projectFile = path;
+}
+
+void Resource::IncreaseRC()
+{
+	++referenceCount;
+}
+
+uint Resource::GetRC()
+{
+	return referenceCount;
+}
+
+std::string Resource::GetName()
+{
+	return name;
+}
+
+void Resource::SetName(std::string value)
+{
+	this->name = value;
+}
+
+std::string Resource::GetVersion()
+{
+	return version;
+}
+
+void Resource::SetVersion(std::string version)
+{
+	this->version = version;
+}
+
+void Resource::PlanDelete()
+{
+}
+
+uint64_t Resource::Changes()
+{
+	return changes;
+}
+
+void Resource::NotifyChanged()
+{
+	++changes;
 }

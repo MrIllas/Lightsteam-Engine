@@ -1,6 +1,6 @@
 #pragma once
 
-#include "JsonUtils.h"
+#include "Tools/NlohmannUtilities.h"
 #include "MathGeoLib/include/Math/Quat.h"
 #include <array>
 #include <map>
@@ -26,12 +26,16 @@ namespace Animation
 		Pose rest;
 	};
 
-	template<class T>
-	struct Key
+	template<class T> struct Key
 	{
 		float time;
 		T value;
-		enum class Mode : uint8_t { Linear, Step, Curve };
+		enum class Mode : uint8_t
+		{
+			Linear,
+			Step,
+			Curve
+		};
 		Mode mode = Mode::Linear;
 		std::array<float, 4> in{}, out{};
 	};

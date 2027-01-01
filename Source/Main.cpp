@@ -54,7 +54,7 @@ static int RunEngine(int argc, char** argv)
 	}
 	else
 	{
-		const auto project = Projects::LaunchEditor();
+		const std::string project = Projects::LaunchEditor();
 		if (project.empty())
 		{
 			return EXIT_SUCCESS;
@@ -77,8 +77,14 @@ static int RunEngine(int argc, char** argv)
 			case MAIN_CREATION:
 
 				LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
-				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); },
-					nullptr, [](Application* app) -> Module* { return new ModuleEvolveEmber(app); });
+				owner = std::make_unique<Application>(
+					[](Application* app)
+				{
+					return new ModuleEditor(app);
+				}, nullptr, [](Application* app) -> Module*
+				{
+					return new ModuleEvolveEmber(app);
+				});
 				app = owner.get();
 				if (trial)
 				{
@@ -165,7 +171,8 @@ int main(int argc, char** argv)
 	catch (const std::exception& e)
 	{
 		fprintf(stderr, "Lightsteam: %s\n", e.what());
-		if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Lightsteam Engine", e.what(), nullptr);
+		if (argc == 1)
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Lightsteam Engine", e.what(), nullptr);
 		Graphics::Shutdown();
 		SDL_Quit();
 		return EXIT_FAILURE;

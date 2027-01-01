@@ -13,7 +13,8 @@ namespace Ember
 		std::shared_ptr<void> Claim(const std::string& name)
 		{
 			HANDLE handle = CreateEventA(nullptr, TRUE, FALSE, name.c_str());
-			if (!handle) throw std::runtime_error("Cannot access the shared Ember worker limit.");
+			if (!handle)
+				throw std::runtime_error("Cannot access the shared Ember worker limit.");
 			if (GetLastError() == ERROR_ALREADY_EXISTS)
 			{
 				CloseHandle(handle);
@@ -52,9 +53,10 @@ namespace Ember
 
 	std::shared_ptr<void> WorkerCapacity::TryAcquire(int limit)
 	{
-		if (limit <= 0 || limit > 16 || saturated) return {};
+		if (limit <= 0 || limit > 16 || saturated)
+			return {};
 		const std::string prefix = "Local\\Lightsteam.Ember." + session + ".";
-		const auto priority = prefix + "foreground";
+		const std::string priority = prefix + "foreground";
 		if (practice)
 		{
 			if (HANDLE pending = OpenEventA(SYNCHRONIZE, FALSE, priority.c_str()))
@@ -63,14 +65,19 @@ namespace Ember
 				saturated = true;
 				return {};
 			}
-			if (GetLastError() != ERROR_FILE_NOT_FOUND) throw std::runtime_error("Cannot check Ember worker availability.");
+			if (GetLastError() != ERROR_FILE_NOT_FOUND)
+				throw std::runtime_error("Cannot check Ember worker availability.");
 		}
 		// If the user lowered the limit, let the existing workers finish first.
-		const auto active = std::ranges::count_if(owned, [](const auto& entry) { return !entry.expired(); });
+		const std::ptrdiff_t active = std::ranges::count_if(owned, [](const std::weak_ptr<void>& entry)
+		{
+			return !entry.expired();
+		});
 		for (int i = 0; active < limit && i < limit; ++i)
 		{
-			if (!owned[i].expired()) continue;
-			auto slot = Claim(prefix + std::to_string(i));
+			if (!owned[i].expired())
+				continue;
+			std::shared_ptr<void> slot = Claim(prefix + std::to_string(i));
 			if (slot)
 			{
 				owned[i] = slot;
@@ -81,7 +88,8 @@ namespace Ember
 		saturated = true;
 		if (!practice)
 		{
-			if (!foreground) foreground = Claim(priority);
+			if (!foreground)
+				foreground = Claim(priority);
 			lastWait = Clock::now();
 		}
 		return {};
@@ -91,6 +99,7 @@ namespace Ember
 	{
 		saturated = false;
 		// An unrelated cancellation must not leave the background editors blocked.
-		if (foreground && Clock::now() - lastWait > std::chrono::milliseconds(250)) foreground.reset();
+		if (foreground && Clock::now() - lastWait > std::chrono::milliseconds(250))
+			foreground.reset();
 	}
 }

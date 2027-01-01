@@ -26,8 +26,8 @@ namespace
 		{
 			return "Reset due";
 		}
-		const auto minutesLeft = duration_cast<minutes>(reset - now).count();
-		const auto hoursLeft = minutesLeft / 60;
+		const int minutesLeft = duration_cast<minutes>(reset - now).count();
+		const int hoursLeft = minutesLeft / 60;
 		if (hoursLeft >= 24)
 		{
 			return std::format("Resets in {}d {}h", hoursLeft / 24, hoursLeft % 24);
@@ -54,8 +54,8 @@ namespace
 		std::string date;
 		if (plan.renewsAt || plan.resetsAt)
 		{
-			const auto time = plan.renewsAt ? *plan.renewsAt : *plan.resetsAt;
-			const auto stamp = std::chrono::system_clock::to_time_t(time);
+			const std::chrono::sys_seconds time = plan.renewsAt ? *plan.renewsAt : *plan.resetsAt;
+			const int64_t stamp = std::chrono::system_clock::to_time_t(time);
 			std::tm local{};
 			char formatted[48]{};
 			if (localtime_s(&local, &stamp) == 0 && std::strftime(formatted, sizeof(formatted), "%b %d, %Y", &local))
@@ -71,7 +71,7 @@ namespace
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", date.c_str());
 		}
-		if (const auto url = GetProviderDetails(plan.provider).manageUrl)
+		if (const char* const url = GetProviderDetails(plan.provider).manageUrl)
 		{
 			if (nameEnd + gap < right - buttonWidth)
 			{
@@ -131,7 +131,7 @@ namespace
 			{
 				ImGui::SetCursorPos({left + labelWidth, top + (height - thickness) * .5f});
 			}
-			const auto color = meter.limited ? EditorTheme::Warning : ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+			const ImVec4 color = meter.limited ? EditorTheme::Warning : ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
 			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color);
 			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetColorU32(ImGuiCol_Text, .24f));
 			ImGui::ProgressBar(*meter.percent / 100.f, {stacked ? -1.f : barWidth, thickness}, "");
@@ -159,19 +159,27 @@ namespace
 	std::vector<Row> RankModels(const std::map<Day, ModelUsage>& days)
 	{
 		ModelUsage totals;
-		for (const auto& [day, models] : days)
+		for (const std::pair<const Ember::Day, Ember::ModelUsage>& dayEntry : days)
 		{
-			for (const auto& [key, usage] : models)
+			const Ember::ModelUsage& models = dayEntry.second;
+			for (const std::pair<const Ember::UsageKey, Ember::Usage>& keyEntry : models)
 			{
+				const Ember::UsageKey& key = keyEntry.first;
+				const Ember::Usage& usage = keyEntry.second;
 				totals[key].Add(usage);
 			}
 		}
 		std::vector<Row> rows;
-		for (const auto& [key, usage] : totals)
+		for (const std::pair<const Ember::UsageKey, Ember::Usage>& keyEntry : totals)
 		{
+			const Ember::UsageKey& key = keyEntry.first;
+			const Ember::Usage& usage = keyEntry.second;
 			rows.push_back({key, usage});
 		}
-		std::ranges::stable_sort(rows, std::ranges::greater{}, [](const Row& row) { return row.usage.total; });
+		std::ranges::stable_sort(rows, std::ranges::greater{}, [](const Row& row)
+		{
+			return row.usage.total;
+		});
 		return rows;
 	}
 
@@ -192,12 +200,12 @@ namespace
 			const Day end = std::min(last, day + std::chrono::days(perBar - 1));
 			bars.push_back({day, end, 0, std::vector<uint64_t>(rows.size())});
 		}
-		for (auto it = days.lower_bound(first); it != days.end(); ++it)
+		for (std::map<Ember::Day, Ember::ModelUsage>::const_iterator it = days.lower_bound(first); it != days.end(); ++it)
 		{
 			Bar& bar = bars[(it->first - first).count() / perBar];
 			for (size_t i = 0; i < rows.size(); ++i)
 			{
-				const auto usage = it->second.find(rows[i].key);
+				const Ember::ModelUsage::const_iterator usage = it->second.find(rows[i].key);
 				if (usage != it->second.end())
 				{
 					bar.models[i] += usage->second.total;
@@ -301,8 +309,8 @@ namespace
 		ImGui::TextWrapped("%s", details.c_str());
 		if (total.unreported)
 		{
-			ImGui::TextWrapped("%s %s not report complete usage, so the real total may be higher.",
-				TokenCount(total.unreported).c_str(), total.unreported == 1 ? "request did" : "requests did");
+			ImGui::TextWrapped("%s %s not report complete usage, so the real total may be higher.", TokenCount(total.unreported).c_str(),
+				total.unreported == 1 ? "request did" : "requests did");
 		}
 	}
 
@@ -365,8 +373,8 @@ namespace
 			{
 				upper += segmentGap;
 			}
-			draw->AddRectFilled({left, upper}, {left + width, lower}, segments[i].second,
-				last ? ImMin(4.f, (lower - upper) * .5f) : 0, ImDrawFlags_RoundCornersTop);
+			draw->AddRectFilled({left, upper}, {left + width, lower}, segments[i].second, last ? ImMin(4.f, (lower - upper) * .5f) : 0,
+				ImDrawFlags_RoundCornersTop);
 		}
 	}
 
@@ -429,8 +437,8 @@ namespace
 			const std::string text = ShortCount(i * step);
 			const float y = ImTrunc(bottom - (bottom - top) * i / steps);
 			draw->AddLine({left, y}, {right, y}, ImGui::GetColorU32(ImGuiCol_Border, i ? .6f : 1));
-			draw->AddText({left - font * .5f - ImGui::CalcTextSize(text.c_str()).x, y - font * .5f},
-				ImGui::GetColorU32(ImGuiCol_TextDisabled), text.c_str());
+			draw->AddText({left - font * .5f - ImGui::CalcTextSize(text.c_str()).x, y - font * .5f}, ImGui::GetColorU32(ImGuiCol_TextDisabled),
+				text.c_str());
 		}
 
 		const float slot = (right - left) / bars.size();
@@ -481,7 +489,8 @@ namespace
 
 	void DrawModels(const std::vector<Row>& rows)
 	{
-		constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH;
+		constexpr ImGuiTableFlags flags =
+			ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH;
 		const float height = ImGui::GetTextLineHeight() + ImGui::GetStyle().CellPadding.y * 2;
 		const ImVec2 size = {0, height * (rows.size() + 1) + ImGui::GetStyle().ScrollbarSize + 2};
 		if (!ImGui::BeginTable("##models", 8, flags, size))
@@ -495,7 +504,8 @@ namespace
 		ImGui::TableHeadersRow();
 		for (size_t i = 0; i < rows.size(); ++i)
 		{
-			const auto& [key, usage] = rows[i];
+			const UsageKey& key = rows[i].key;
+			const Usage& usage = rows[i].usage;
 			ImGui::TableNextColumn();
 			DrawSwatch(ModelColor(i));
 			ImGui::TextUnformatted(key.model.c_str());
@@ -532,15 +542,15 @@ EmberUsagePanel::~EmberUsagePanel()
 void EmberUsagePanel::DrawPlanCard(const PlanUsage& plan)
 {
 	const float font = ImGui::GetFontSize();
-	const auto background = ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg), ImGui::GetStyleColorVec4(ImGuiCol_Text), .06f);
+	const ImVec4 background = ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg), ImGui::GetStyleColorVec4(ImGuiCol_Text), .06f);
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, background);
 	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, font * .65f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {font, font});
 	if (ImGui::BeginChild("##planUsage", {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
 	{
 		DrawPlanHeader(plan);
-		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-		for (const auto& meter : plan.meters)
+		const std::chrono::sys_seconds now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		for (const Ember::PlanMeter& meter : plan.meters)
 		{
 			ImGui::Dummy({0, font * .45f});
 			DrawPlanMeter(meter, now);
@@ -554,7 +564,7 @@ void EmberUsagePanel::DrawPlanCard(const PlanUsage& plan)
 
 void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 {
-	const auto* profile = ai.Active();
+	const Ember::Profile* profile = ai.Active();
 	const int frame = ImGui::GetFrameCount();
 	const bool opened = frame > lastFrame + 1;
 	lastFrame = frame;
@@ -572,7 +582,7 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 	{
 		return;
 	}
-	const auto& details = GetProviderDetails(profile->provider);
+	const Ember::ProviderDetails& details = GetProviderDetails(profile->provider);
 	if (!details.manageUrl && !details.usagePath)
 	{
 		return;
@@ -611,7 +621,7 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 		}
 		return;
 	}
-	const auto& result = planRequest->GetResult();
+	const Ember::Result& result = planRequest->GetResult();
 	snapshot.reset();
 	if (result.planUsage)
 	{
@@ -622,7 +632,7 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 	DrawPlanCard({profile->provider, ProviderName(profile->provider)});
 	if (result.openCodeRoute == OpenCodeRoute::NoSubscription)
 	{
-		const auto* planName = details.planName ? details.planName : details.name;
+		const char* planName = details.planName ? details.planName : details.name;
 		ImGui::TextWrapped("This API key has no %s subscription.", planName);
 		return;
 	}
@@ -642,7 +652,7 @@ void EmberUsagePanel::Draw(ModuleAI& ai)
 		ImGui::TextWrapped("%s", ai.UsageError().c_str());
 		ImGui::PopStyleColor();
 	}
-	const auto& days = ai.GetUsage().Days();
+	const std::map<Ember::Day, Ember::ModelUsage>& days = ai.GetUsage().Days();
 	if (days.empty())
 	{
 		ImGui::TextWrapped("No usage recorded in this project yet. Ember counts tokens from each request you send.");
@@ -659,5 +669,6 @@ void EmberUsagePanel::Draw(ModuleAI& ai)
 	ImGui::Spacing();
 	ImGui::SeparatorText("Models");
 	DrawModels(rows);
-	ImGui::TextWrapped("Input includes cached tokens and output includes reasoning. Costs are estimates in USD, so your provider's bill may differ.");
+	ImGui::TextWrapped(
+		"Input includes cached tokens and output includes reasoning. Costs are estimates in USD, so your provider's bill may differ.");
 }

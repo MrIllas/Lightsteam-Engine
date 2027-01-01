@@ -59,19 +59,21 @@ namespace
 	Picture* LocalImage(const std::string& document, View target, bool manual)
 	{
 		namespace fs = std::filesystem;
-		if (target.empty() || target.find_first_of(":\\") != View::npos) return nullptr;
+		if (target.empty() || target.find_first_of(":\\") != View::npos)
+			return nullptr;
 		try
 		{
-			const auto relative = Ember::Native(std::string(target));
-			if (relative.is_absolute() || !Ember::ImageFile(std::string(target))) return nullptr;
-			const auto root = manual ? GameFiles::Binaries() / "Resources/Docs" : fs::current_path();
-			auto base = root / Ember::Native(document).parent_path();
+			const std::filesystem::path relative = Ember::Native(std::string(target));
+			if (relative.is_absolute() || !Ember::ImageFile(std::string(target)))
+				return nullptr;
+			const std::filesystem::path root = manual ? GameFiles::Binaries() / "Resources/Docs" : fs::current_path();
+			std::filesystem::path base = root / Ember::Native(document).parent_path();
 			if (!manual && FileSystemProperties::Instance()->IsProjectPath(Ember::Utf8(relative)))
 			{
 				base = root;
 			}
-			const auto path = fs::canonical(base / relative);
-			const auto inside = path.lexically_relative(fs::canonical(root));
+			const std::filesystem::path path = fs::canonical(base / relative);
+			const std::filesystem::path inside = path.lexically_relative(fs::canonical(root));
 			if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path))
 			{
 				return nullptr;
@@ -81,18 +83,23 @@ namespace
 				return nullptr;
 			}
 			const int frame = ImGui::GetFrameCount();
-			const auto modified = fs::last_write_time(path);
+			const std::filesystem::file_time_type modified = fs::last_write_time(path);
 			if (!pictures.contains(path) && pictures.size() >= 32)
 			{
-				auto oldest = std::ranges::min_element(pictures, {}, [](const auto& item) { return item.second.used; });
-				if (oldest->second.used == frame) return nullptr;
+				std::map<std::filesystem::path, Picture>::iterator oldest =
+					std::ranges::min_element(pictures, {}, [](const std::pair<const std::filesystem::path, Picture>& item)
+				{
+					return item.second.used;
+				});
+				if (oldest->second.used == frame)
+					return nullptr;
 				Graphics::Destroy(oldest->second.texture);
 				pictures.erase(oldest);
 			}
-			auto& image = pictures[path];
+			Picture& image = pictures[path];
 			if (image.used != frame && image.modified != modified)
 			{
-				auto pixels = Ember::LoadPicture(path, 1024);
+				Ember::Picture pixels = Ember::LoadPicture(path, 1024);
 				Graphics::Destroy(image.texture);
 				image.texture = Graphics::CreateTexture(pixels.width, pixels.height, pixels.rgba.data());
 				image.size = {float(pixels.width), float(pixels.height)};
@@ -109,21 +116,24 @@ namespace
 
 	View Trim(View text)
 	{
-		auto first = text.find_first_not_of(" \t\r");
+		size_t first = text.find_first_not_of(" \t\r");
 		return first == View::npos ? View{} : text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
 	}
 
 	std::vector<View> Cells(View row)
 	{
 		row = Trim(row);
-		if (row.starts_with('|')) row.remove_prefix(1);
-		if (row.ends_with('|')) row.remove_suffix(1);
+		if (row.starts_with('|'))
+			row.remove_prefix(1);
+		if (row.ends_with('|'))
+			row.remove_suffix(1);
 		std::vector<View> result;
 		while (!row.empty())
 		{
-			auto end = row.find('|');
+			size_t end = row.find('|');
 			result.push_back(Trim(row.substr(0, end)));
-			if (end == View::npos) break;
+			if (end == View::npos)
+				break;
 			row.remove_prefix(end + 1);
 		}
 		return result;
@@ -148,23 +158,24 @@ namespace
 
 		void TableRow(const std::vector<View>& row, float width, bool header)
 		{
-			auto* font = ImGui::GetFont();
+			ImFont* font = ImGui::GetFont();
 			const float column = width / row.size();
 			float bottom = height + 1.7f * em;
-			const auto start = borders.size();
+			const size_t start = borders.size();
 			for (size_t i = 0; i < row.size(); ++i)
 			{
 				const float x = column * i;
 				borders.emplace_back(x, height, x + column, height);
-				auto cell = row[i];
+				std::string_view cell = row[i];
 				float y = height + .25f * em;
 				while (!cell.empty())
 				{
-					auto end = ImFontCalcWordWrapPositionEx(font, em, cell.data(), cell.data() + cell.size(),
-						ImMax(1.f, column - em), ImDrawTextFlags_WrapKeepBlanks);
+					const char* end = ImFontCalcWordWrapPositionEx(
+						font, em, cell.data(), cell.data() + cell.size(), ImMax(1.f, column - em), ImDrawTextFlags_WrapKeepBlanks);
 					size_t length = end - cell.data();
-					if (!length) length = ImTextCountUtf8BytesFromChar(cell.data(), cell.data() + cell.size());
-					const auto first = plain.size();
+					if (!length)
+						length = ImTextCountUtf8BytesFromChar(cell.data(), cell.data() + cell.size());
+					const size_t first = plain.size();
 					plain += cell.substr(0, length);
 					const float w = ImGui::CalcTextSize(cell.data(), cell.data() + length).x;
 					runs.push_back({first, plain.size(), {x + .4f * em, y}, em, w, header ? Bold : Normal, font});
@@ -174,7 +185,7 @@ namespace
 				bottom = ImMax(bottom, y + .25f * em);
 				plain += i + 1 == row.size() ? '\n' : '\t';
 			}
-			for (auto i = start; i < borders.size(); ++i)
+			for (size_t i = start; i < borders.size(); ++i)
 			{
 				borders[i].Max.y = bottom;
 			}
@@ -184,55 +195,61 @@ namespace
 		Layout(View source, float width, bool literal, ImFont* codeFont, const std::string& document, EmberTranscript& view)
 		{
 			const bool manual = bool(view.openPage);
-			const auto length = source.size();
+			const size_t length = source.size();
 			bool code = false;
 			while (!source.empty())
 			{
-				const auto n = source.find('\n');
-				auto line = source.substr(0, n);
+				const size_t n = source.find('\n');
+				std::string_view line = source.substr(0, n);
 				if (view.scrollTo != View::npos && view.scrollTo < length - source.size() + line.size() + 1)
 				{
 					ImGui::SetScrollY(ImGui::GetCursorPosY() + height - em * .5f);
 					view.scrollTo = View::npos;
 				}
 				source.remove_prefix(n == View::npos ? source.size() : n + 1);
-				if (line.ends_with('\r')) line.remove_suffix(1);
-				const auto start = line.find_first_not_of(" \t");
-				auto trimmed = start == View::npos ? View{} : line.substr(start);
+				if (line.ends_with('\r'))
+					line.remove_suffix(1);
+				const size_t start = line.find_first_not_of(" \t");
+				std::string_view trimmed = start == View::npos ? View{} : line.substr(start);
 				if (!literal && trimmed.starts_with("```"))
 				{
 					if (!code)
 					{
 						trimmed.remove_prefix(3);
-						if (!trimmed.empty() && trimmed[0] == ' ') trimmed.remove_prefix(1);
+						if (!trimmed.empty() && trimmed[0] == ' ')
+							trimmed.remove_prefix(1);
 						cards.push_back({trimmed.empty() ? View("Plain text") : trimmed, height, 0, plain.size(), 0});
 						height += 2 * pad + em;
 					}
-					else CloseCard();
+					else
+						CloseCard();
 					code = !code;
 					continue;
 				}
 
 				if (!literal && !code && line.contains('|'))
 				{
-					const auto next = source.find('\n');
-					auto separator = Cells(source.substr(0, next));
-					auto header = Cells(line);
+					const size_t next = source.find('\n');
+					std::vector<std::string_view> separator = Cells(source.substr(0, next));
+					std::vector<std::string_view> header = Cells(line);
 					if (header.size() >= 2 && separator.size() == header.size() &&
 						std::ranges::all_of(separator, [](View cell)
-						{
-							if (cell.starts_with(':')) cell.remove_prefix(1);
-							if (cell.ends_with(':')) cell.remove_suffix(1);
-							return cell.size() >= 3 && cell.find_first_not_of('-') == View::npos;
-						}))
+					{
+						if (cell.starts_with(':'))
+							cell.remove_prefix(1);
+						if (cell.ends_with(':'))
+							cell.remove_suffix(1);
+						return cell.size() >= 3 && cell.find_first_not_of('-') == View::npos;
+					}))
 					{
 						source.remove_prefix(next == View::npos ? source.size() : next + 1);
 						TableRow(header, width, true);
 						while (!source.empty())
 						{
-							const auto end = source.find('\n');
-							auto row = Cells(source.substr(0, end));
-							if (row.size() != header.size()) break;
+							const size_t end = source.find('\n');
+							std::vector<std::string_view> row = Cells(source.substr(0, end));
+							if (row.size() != header.size())
+								break;
 							if (view.scrollTo != View::npos && view.scrollTo <= length - source.size() + ImMin(end, source.size()))
 							{
 								ImGui::SetScrollY(ImGui::GetCursorPosY() + height - em * .5f);
@@ -247,13 +264,13 @@ namespace
 				}
 				if (view.allowExternalContent && !literal && !code && trimmed.starts_with("![") && trimmed.ends_with(')'))
 				{
-					auto at = trimmed.find("](");
+					size_t at = trimmed.find("](");
 					if (at != View::npos)
 					{
-						auto url = trimmed.substr(at + 2, trimmed.size() - at - 3);
-						if (auto* image = LocalImage(document, url, manual))
+						std::string_view url = trimmed.substr(at + 2, trimmed.size() - at - 3);
+						if (Picture* image = LocalImage(document, url, manual))
 						{
-							auto size = image->size * ImMin(1.f, width / image->size.x);
+							ImVec2 size = image->size * ImMin(1.f, width / image->size.x);
 							images.push_back({image->texture, size, height});
 							height += size.y + .5f * em;
 							plain += trimmed.substr(2, at - 2);
@@ -264,28 +281,30 @@ namespace
 				}
 				float size = code && codeFont ? em * .88f : em, indent = 0;
 				bool heading = false;
-				const auto hashes = line.find_first_not_of('#');
+				const size_t hashes = line.find_first_not_of('#');
 				if (!literal && !code && hashes >= 1 && hashes <= 6 && line[hashes] == ' ')
 				{
-					size *= hashes == 1 ? 1.4f : hashes == 2 ? 1.25f
-															 : 1.1f;
+					size *= hashes == 1 ? 1.4f : hashes == 2 ? 1.25f : 1.1f;
 					line.remove_prefix(hashes + 1);
 					heading = true;
-					if (height) height += em * .4f;
+					if (height)
+						height += em * .4f;
 				}
-				auto* font = code && codeFont ? codeFont : ImGui::GetFont();
-				const auto first = plain.size();
-				const auto span = runs.size();
+				ImFont* font = code && codeFont ? codeFont : ImGui::GetFont();
+				const size_t first = plain.size();
+				const size_t span = runs.size();
 				auto add = [&](View content, Style style)
 				{
-					if (content.empty()) return;
-					const auto from = plain.size();
+					if (content.empty())
+						return;
+					const size_t from = plain.size();
 					plain += content;
 					runs.push_back({from, plain.size(), {}, size, 0, style, font});
 				};
 				if (code)
 				{
-					constexpr View words = " using namespace for while class if else return private public static void float int bool double const auto string var def import from let function struct new override true false null this ";
+					constexpr View words =
+						" using namespace for while class if else return private public static void float int bool double const auto string var def import from let function struct new override true false null this ";
 					while (!line.empty())
 					{
 						size_t n = 1;
@@ -301,8 +320,10 @@ namespace
 							while (n < line.size())
 							{
 								char c = line[n++];
-								if (c == line[0]) break;
-								if (c == '\\' && n < line.size()) ++n;
+								if (c == line[0])
+									break;
+								if (c == '\\' && n < line.size())
+									++n;
 							}
 						}
 						else if (std::isalnum((unsigned char)line[0]) || line[0] == '_')
@@ -311,8 +332,10 @@ namespace
 							{
 								++n;
 							}
-							if (std::isdigit((unsigned char)line[0])) style = Number;
-							else if (words.contains(" " + std::string(line.substr(0, n)) + " ")) style = Keyword;
+							if (std::isdigit((unsigned char)line[0]))
+								style = Number;
+							else if (words.contains(" " + std::string(line.substr(0, n)) + " "))
+								style = Keyword;
 						}
 						else
 						{
@@ -325,20 +348,21 @@ namespace
 						line.remove_prefix(n);
 					}
 				}
-				else if (literal) add(line, Normal);
+				else if (literal)
+					add(line, Normal);
 				else
 				{
 					if (trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ "))
 					{
-						const auto body = trimmed.substr(2);
+						const std::string_view body = trimmed.substr(2);
 						const bool checked = body.starts_with("[x] ") || body.starts_with("[X] ");
 						const bool task = checked || body.starts_with("[ ] ");
-						const auto prefix = start + (task ? 6 : 2);
+						const size_t prefix = start + (task ? 6 : 2);
 						add(line.substr(0, prefix), task ? (checked ? Checked : Unchecked) : Bullet);
 						line.remove_prefix(prefix);
 						indent = ImGui::CalcTextSize(plain.data() + first).x;
 					}
-					else if (auto i = trimmed.find_first_not_of("0123456789");
+					else if (size_t i = trimmed.find_first_not_of("0123456789");
 						i > 0 && i < trimmed.size() && trimmed.substr(i).starts_with(". "))
 					{
 						indent = ImGui::CalcTextSize(line.data(), trimmed.data() + i + 2).x;
@@ -346,7 +370,7 @@ namespace
 					const Style normal = heading ? Bold : Normal;
 					while (!line.empty())
 					{
-						const auto i = line.find_first_of("`*_[");
+						const size_t i = line.find_first_of("`*_[");
 						if (i == View::npos)
 						{
 							add(line, normal);
@@ -356,11 +380,11 @@ namespace
 						line.remove_prefix(i);
 						if (line.front() == '[')
 						{
-							auto middle = line.find("](");
-							auto end = middle == View::npos ? View::npos : line.find(')', middle + 2);
+							size_t middle = line.find("](");
+							size_t end = middle == View::npos ? View::npos : line.find(')', middle + 2);
 							if (middle > 1 && end != View::npos)
 							{
-								auto url = line.substr(middle + 2, end - middle - 2);
+								std::string_view url = line.substr(middle + 2, end - middle - 2);
 								if (manual || url.starts_with("https://") || url.starts_with("http://"))
 								{
 									add(line.substr(1, middle - 1), Link);
@@ -373,13 +397,11 @@ namespace
 						else
 						{
 							const bool bold = line.starts_with("**") || line.starts_with("__");
-							const auto marker = line.substr(0, bold ? 2 : 1);
-							const auto end = line.find(marker, marker.size());
+							const std::string_view marker = line.substr(0, bold ? 2 : 1);
+							const size_t end = line.find(marker, marker.size());
 							if (end != View::npos && end > marker.size())
 							{
-								add(line.substr(marker.size(), end - marker.size()),
-									bold ? Bold : marker == "`" ? InlineCode
-																: Italic);
+								add(line.substr(marker.size(), end - marker.size()), bold ? Bold : marker == "`" ? InlineCode : Italic);
 								line.remove_prefix(end + marker.size());
 								continue;
 							}
@@ -397,35 +419,40 @@ namespace
 				{
 					float x = inset + (at == first ? 0 : ImMin(indent, width / 2));
 					const char* base = plain.data();
-					size_t end = ImFontCalcWordWrapPositionEx(font, size, base + at,
-									 base + plain.size(), ImMax(1.f, width - x - inset), ImDrawTextFlags_WrapKeepBlanks) -
+					size_t end = ImFontCalcWordWrapPositionEx(font, size, base + at, base + plain.size(), ImMax(1.f, width - x - inset),
+									 ImDrawTextFlags_WrapKeepBlanks) -
 						base;
-					if (end <= at) end = at + ImMax(1, ImTextCountUtf8BytesFromChar(base + at, base + plain.size()));
+					if (end <= at)
+						end = at + ImMax(1, ImTextCountUtf8BytesFromChar(base + at, base + plain.size()));
 					while (at < end && part < count)
 					{
-						const auto stop = ImMin(end, runs[part].last);
+						const uint64_t stop = ImMin(end, runs[part].last);
 						const float w = font->CalcTextSizeA(size, FLT_MAX, 0, base + at, base + stop).x;
 						runs.push_back({at, stop, {x, height}, size, w, runs[part].style, font, runs[part].target});
 						x += w;
 						at = stop;
-						if (at == runs[part].last) ++part;
+						if (at == runs[part].last)
+							++part;
 					}
 					widest = ImMax(widest, x);
 					height += step;
 				}
 				runs.erase(runs.begin() + span, runs.begin() + count);
-				if (first == plain.size()) height += code || literal ? step : em * .65f;
+				if (first == plain.size())
+					height += code || literal ? step : em * .65f;
 				plain += '\n';
 			}
-			if (code) CloseCard();
+			if (code)
+				CloseCard();
 		}
 
 		void CloseCard()
 		{
-			auto& card = cards.back();
+			Card& card = cards.back();
 			card.bottom = height + pad;
 			card.last = plain.size();
-			if (card.last > card.first) --card.last;
+			if (card.last > card.first)
+				--card.last;
 			height = card.bottom + pad;
 		}
 
@@ -433,17 +460,19 @@ namespace
 		{
 			for (size_t i = 0; i < runs.size(); ++i)
 			{
-				const auto& run = runs[i];
-				if (point.y > run.pos.y + run.size * 1.25f) continue;
-				if (point.y < run.pos.y || point.x <= run.pos.x) return run.first;
+				const Run& run = runs[i];
+				if (point.y > run.pos.y + run.size * 1.25f)
+					continue;
+				if (point.y < run.pos.y || point.x <= run.pos.x)
+					return run.first;
 				if (point.x > run.pos.x + run.width)
 				{
-					if (i + 1 == runs.size() || runs[i + 1].pos.y != run.pos.y) return run.last;
+					if (i + 1 == runs.size() || runs[i + 1].pos.y != run.pos.y)
+						return run.last;
 					continue;
 				}
 				const char* at = nullptr;
-				run.font->CalcTextSizeA(run.size, point.x - run.pos.x, 0,
-					plain.data() + run.first, plain.data() + run.last, &at);
+				run.font->CalcTextSizeA(run.size, point.x - run.pos.x, 0, plain.data() + run.first, plain.data() + run.last, &at);
 				return at - plain.data();
 			}
 			return plain.empty() ? 0 : plain.size() - 1;
@@ -452,7 +481,7 @@ namespace
 
 	void DrawSummary(const Ember::Turn& reply, ImVec2 at, float width)
 	{
-		const auto label = reply.Summary();
+		const std::string label = reply.Summary();
 		const ImVec2 room(width, ImGui::GetFrameHeight());
 		ImGui::SetCursorScreenPos(at);
 		ImGui::Dummy(room);
@@ -474,13 +503,15 @@ namespace
 			ImGui::SetClipboardText(std::string(value).c_str());
 			ImGui::GetStateStorage()->SetFloat(ImGui::GetItemID(), float(ImGui::GetTime()) + 1.f);
 		}
-		auto* draw = ImGui::GetWindowDrawList();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
 		const bool copied = ImGui::GetStateStorage()->GetFloat(ImGui::GetItemID()) > ImGui::GetTime();
 		const bool hover = ImGui::IsItemHovered();
-		const auto color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-		if (hover) draw->AddRectFilled(pos, pos + ImVec2(s, s), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 4);
+		const ImU32 color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+		if (hover)
+			draw->AddRectFilled(pos, pos + ImVec2(s, s), ImGui::GetColorU32(ImGuiCol_ButtonHovered), 4);
 		ImGui::SetItemTooltip("%s", copied ? "Copied" : "Copy");
-		if (copied) ImGui::RenderCheckMark(draw, pos + ImVec2(s, s) * .2f, color, s * .6f);
+		if (copied)
+			ImGui::RenderCheckMark(draw, pos + ImVec2(s, s) * .2f, color, s * .6f);
 		else
 		{
 			draw->AddRect(pos + ImVec2(.36f, .20f) * s, pos + ImVec2(.77f, .64f) * s, color, 2);
@@ -492,8 +523,9 @@ namespace
 
 void EmberTranscript::ClearImages()
 {
-	for (auto& [path, image] : pictures)
+	for (std::pair<const std::filesystem::path, Picture>& pathEntry : pictures)
 	{
+		Picture& image = pathEntry.second;
 		Graphics::Destroy(image.texture);
 	}
 	pictures.clear();
@@ -510,7 +542,8 @@ void EmberTranscript::Reset()
 void EmberTranscript::Begin()
 {
 	matches = 0;
-	if (!ImGui::IsPopupOpen("##quote") && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Reset();
+	if (!ImGui::IsPopupOpen("##quote") && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		Reset();
 }
 
 void EmberTranscript::Message(int index, bool user, const std::string& text, const Ember::Turn* reply, const std::string& document)
@@ -519,7 +552,8 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	if (text.empty())
 	{
-		if (showSummary) DrawSummary(*reply, ImGui::GetCursorScreenPos(), width);
+		if (showSummary)
+			DrawSummary(*reply, ImGui::GetCursorScreenPos(), width);
 		return;
 	}
 	const float em = ImGui::GetFontSize(), button = ImGui::GetFrameHeight();
@@ -528,25 +562,28 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const float contentWidth = ImMax(1.f, (user ? width * .86f : width) - 2 * pad - copySpace);
 	const bool literal = user || (!document.empty() && Ember::Extension(document) == ".txt");
 	Layout layout(text, contentWidth, literal, codeFont, document, *this);
-	const auto start = ImGui::GetCursorScreenPos();
+	const ImVec2 start = ImGui::GetCursorScreenPos();
 	const float height = ImMax(copyOnHover ? button : 1.f, layout.height + 2 * pad);
 	const ImVec2 area(user ? ImMin(width, layout.widest + 2 * pad + copySpace) : width, height);
-	const auto origin = start + ImVec2(width - area.x, 0);
-	const auto base = origin + ImVec2(pad, pad);
+	const ImVec2 origin = start + ImVec2(width - area.x, 0);
+	const ImVec2 base = origin + ImVec2(pad, pad);
 	const float footer = copyOnHover ? (showSummary ? button : 0.f) : button + .4f * em;
 	const ImVec2 bounds(width, area.y + footer);
 	const bool visible = ImGui::IsRectVisible(bounds) || selected == index;
 	// Match the visible text before clipping. Inline styles and wraps can split one occurrence across runs.
 	std::vector<size_t> offsets;
-	const auto firstMatch = matches;
+	const size_t firstMatch = matches;
 	if (!find.term.empty())
 	{
-		const auto folded = Docs::Fold(layout.plain);
-		for (auto at = folded.find(find.term); at != View::npos; at = folded.find(find.term, at + find.term.size()))
+		const std::string folded = Docs::Fold(layout.plain);
+		for (size_t at = folded.find(find.term); at != View::npos; at = folded.find(find.term, at + find.term.size()))
 		{
 			if (matches == find.current && find.reveal)
 			{
-				const auto line = std::ranges::find_if(layout.runs, [&](const Run& run) { return run.last > at; });
+				const std::vector<Run>::iterator line = std::ranges::find_if(layout.runs, [&](const Run& run)
+				{
+					return run.last > at;
+				});
 				if (line != layout.runs.end())
 				{
 					const float y = base.y + line->pos.y + line->size * .5f;
@@ -554,7 +591,8 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 					find.reveal = false;
 				}
 			}
-			if (visible) offsets.push_back(at);
+			if (visible)
+				offsets.push_back(at);
 			++matches;
 		}
 	}
@@ -565,32 +603,34 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	}
 
 	ImGui::PushID(index);
-	auto* draw = ImGui::GetWindowDrawList();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImU32 foreground = ImGui::GetColorU32(ImGuiCol_Text);
-	const ImU32 surface = ImGui::GetColorU32(ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg),
-		ImGui::GetStyleColorVec4(ImGuiCol_Text), .065f));
-	if (user) draw->AddRectFilled(origin, origin + area, ImGui::GetColorU32(ImGuiCol_Button), em * 1.2f);
+	const ImU32 surface =
+		ImGui::GetColorU32(ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg), ImGui::GetStyleColorVec4(ImGuiCol_Text), .065f));
+	if (user)
+		draw->AddRectFilled(origin, origin + area, ImGui::GetColorU32(ImGuiCol_Button), em * 1.2f);
 	const bool hovered = copyOnHover && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
 		ImGui::IsMouseHoveringRect(origin, origin + area);
 	if (hovered)
 	{
 		draw->AddRectFilled(origin, origin + area, ImGui::GetColorU32(ImGuiCol_Text, .055f), user ? em * 1.2f : em * .4f);
 	}
-	for (const auto& cell : layout.borders)
+	for (const ImRect& cell : layout.borders)
 	{
 		draw->AddRect(base + cell.Min, base + cell.Max, ImGui::GetColorU32(ImGuiCol_Border));
 	}
-	for (const auto& image : layout.images)
+	for (const Layout::Image& image : layout.images)
 	{
-		const auto pos = base + ImVec2(0, image.top);
+		const ImVec2 pos = base + ImVec2(0, image.top);
 		draw->AddImage(Graphics::UiTexture(image.texture), pos, pos + image.size);
 	}
 	int id = 0;
-	for (const auto& card : layout.cards)
+	for (const Card& card : layout.cards)
 	{
-		const auto a = base + ImVec2(0, card.top);
-		const auto b = base + ImVec2(contentWidth, card.bottom);
-		if (!ImGui::IsRectVisible(a, b)) continue;
+		const ImVec2 a = base + ImVec2(0, card.top);
+		const ImVec2 b = base + ImVec2(contentWidth, card.bottom);
+		if (!ImGui::IsRectVisible(a, b))
+			continue;
 		draw->AddRectFilled(a, b, surface, em);
 		draw->AddRect(a, b, ImGui::GetColorU32(ImGuiCol_Border), em);
 		const bool showSave = save && contentWidth > 10 * em;
@@ -601,13 +641,13 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 			draw->AddText(a + ImVec2(3, .68f) * em, foreground, card.language.data(), card.language.data() + card.language.size());
 			draw->PopClipRect();
 		}
-		CopyButton(++id, {b.x - button - .4f * em, a.y + .35f * em},
-			View(layout.plain).substr(card.first, card.last - card.first));
+		CopyButton(++id, {b.x - button - .4f * em, a.y + .35f * em}, View(layout.plain).substr(card.first, card.last - card.first));
 		if (showSave)
 		{
 			ImGui::PushID(id);
 			ImGui::SetCursorScreenPos({b.x - button - 4 * em, a.y + .36f * em});
-			if (ImGui::SmallButton("Save")) save(card.language, View(layout.plain).substr(card.first, card.last - card.first));
+			if (ImGui::SmallButton("Save"))
+				save(card.language, View(layout.plain).substr(card.first, card.last - card.first));
 			ImGui::SetItemTooltip("Save to Vault");
 			ImGui::PopID();
 		}
@@ -628,10 +668,11 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	}
 	ImGui::SetCursorScreenPos(origin);
 	ImGui::InvisibleButton("##message", area);
-	if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
+	if (ImGui::IsItemHovered())
+		ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
 	if (ImGui::IsItemActive())
 	{
-		const auto mouse = ImGui::GetMousePos();
+		const ImVec2 mouse = ImGui::GetMousePos();
 		caret = layout.HitTest(mouse - base);
 		if (ImGui::IsItemActivated())
 		{
@@ -649,38 +690,42 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 		selection = layout.plain.substr(first, last - first);
 		showActions = true;
 	}
-	const auto* data = layout.plain.data();
-	const auto folded = highlight.empty() ? std::string{} : Docs::Fold(layout.plain);
-	for (const auto& run : layout.runs)
+	const char* data = layout.plain.data();
+	const std::string folded = highlight.empty() ? std::string{} : Docs::Fold(layout.plain);
+	for (const Run& run : layout.runs)
 	{
-		const auto p = base + run.pos;
-		const auto q = p + ImVec2(run.width, run.size);
-		if (!ImGui::IsRectVisible(p, q)) continue;
-		if (run.style == InlineCode) draw->AddRectFilled(p - ImVec2(2, 1), q + ImVec2(2, 1), surface, 3);
+		const ImVec2 p = base + run.pos;
+		const ImVec2 q = p + ImVec2(run.width, run.size);
+		if (!ImGui::IsRectVisible(p, q))
+			continue;
+		if (run.style == InlineCode)
+			draw->AddRectFilled(p - ImVec2(2, 1), q + ImVec2(2, 1), surface, 3);
 		if (!offsets.empty() || !highlight.empty() || (selected == index && first < last && first < run.last && last > run.first))
 		{
 			auto x = [&](size_t i)
 			{
-				const auto to = std::clamp(i, run.first, run.last);
+				const uint64_t to = std::clamp(i, run.first, run.last);
 				return p.x + run.font->CalcTextSizeA(run.size, FLT_MAX, 0, data + run.first, data + to).x;
 			};
 			if (!offsets.empty())
 			{
-				const auto from = run.first < find.term.size() ? 0 : run.first - find.term.size() + 1;
-				for (auto it = std::ranges::lower_bound(offsets, from); it != offsets.end() && *it < run.last; ++it)
+				const size_t from = run.first < find.term.size() ? 0 : run.first - find.term.size() + 1;
+				for (std::vector<uint64_t>::iterator it = std::ranges::lower_bound(offsets, from); it != offsets.end() && *it < run.last; ++it)
 				{
 					const bool active = firstMatch + size_t(it - offsets.begin()) == find.current;
 					const ImVec2 a(x(*it), p.y), b(x(*it + find.term.size()), q.y);
 					draw->AddRectFilled(a, b, IM_COL32(232, 166, 45, active ? 145 : 65));
-					if (active) draw->AddLine({a.x, b.y}, b, ImGui::GetColorU32(ImGuiCol_Text), 2.f);
+					if (active)
+						draw->AddLine({a.x, b.y}, b, ImGui::GetColorU32(ImGuiCol_Text), 2.f);
 				}
 			}
-			for (auto& term : highlight)
+			for (std::string& term : highlight)
 			{
-				if (term.empty()) continue;
-				const auto start = run.first > term.size() ? run.first - term.size() : 0;
-				auto span = View(folded).substr(start, run.last - start + term.size());
-				for (auto at = span.find(term); at != View::npos; at = span.find(term, at + term.size()))
+				if (term.empty())
+					continue;
+				const size_t start = run.first > term.size() ? run.first - term.size() : 0;
+				std::string_view span = View(folded).substr(start, run.last - start + term.size());
+				for (size_t at = span.find(term); at != View::npos; at = span.find(term, at + term.size()))
 				{
 					draw->AddRectFilled({x(start + at), p.y}, {x(start + at + term.size()), q.y}, IM_COL32(232, 166, 45, 95));
 				}
@@ -694,20 +739,20 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 		{
 			const ImVec2 box(q.x - em * 1.25f, p.y);
 			draw->AddRect(box, box + ImVec2(em, em), foreground, 2);
-			if (run.style == Checked) ImGui::RenderCheckMark(draw, box, foreground, em);
+			if (run.style == Checked)
+				ImGui::RenderCheckMark(draw, box, foreground, em);
 		}
 		else if (run.style == Bullet)
 		{
-			draw->AddCircleFilled({q.x - ImMin(run.width * .55f, em * .45f),
-									  p.y + em * .5f},
-				em * .115f, foreground);
+			draw->AddCircleFilled({q.x - ImMin(run.width * .55f, em * .45f), p.y + em * .5f}, em * .115f, foreground);
 		}
 		else
 		{
-			const auto ink = run.style == Link || run.style == Keyword || run.style == InlineCode ? ImGui::GetColorU32(ImGuiCol_TextLink) : run.style == Quoted ? IM_COL32(202, 144, 82, 255)
-				: run.style == Number																															? IM_COL32(125, 154, 214, 255)
-				: run.style == Comment																															? ImGui::GetColorU32(ImGuiCol_TextDisabled)
-																																								: foreground;
+			const ImU32 ink = run.style == Link || run.style == Keyword || run.style == InlineCode ? ImGui::GetColorU32(ImGuiCol_TextLink)
+				: run.style == Quoted															   ? IM_COL32(202, 144, 82, 255)
+				: run.style == Number															   ? IM_COL32(125, 154, 214, 255)
+				: run.style == Comment															   ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
+																								   : foreground;
 			if (run.style == Link)
 			{
 				draw->AddLine({p.x, q.y}, q, ink);
@@ -718,8 +763,10 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 					ImGui::SetTooltip("%s", url.c_str());
 					if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0))
 					{
-						if (openPage && !url.starts_with("https://") && !url.starts_with("http://")) openPage(url);
-						else SDL_OpenURL(url.c_str());
+						if (openPage && !url.starts_with("https://") && !url.starts_with("http://"))
+							openPage(url);
+						else
+							SDL_OpenURL(url.c_str());
 					}
 				}
 			}
@@ -729,7 +776,7 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 			{
 				for (int i = startVertex; i < draw->VtxBuffer.Size; ++i)
 				{
-					auto& pos = draw->VtxBuffer[i].pos;
+					ImVec2& pos = draw->VtxBuffer[i].pos;
 					pos.x += (q.y - pos.y) * .2f;
 				}
 			}
@@ -764,13 +811,17 @@ EmberTranscript::Selection EmberTranscript::End(bool chatActions)
 		if (chatActions)
 		{
 			const bool wide = ImGui::GetWindowViewport()->WorkSize.x > 20 * ImGui::GetFontSize();
-			if (wide) ImGui::SameLine();
-			if (ImGui::SmallButton(openPage ? "Ask Ember" : "Add to Chat")) result.action = Action::Add;
+			if (wide)
+				ImGui::SameLine();
+			if (ImGui::SmallButton(openPage ? "Ask Ember" : "Add to Chat"))
+				result.action = Action::Add;
 		}
 		if (copy || result.action != Action::None || selection.empty())
 		{
-			if (copy) ImGui::SetClipboardText(selection.c_str());
-			if (result.action != Action::None) result.text = selection;
+			if (copy)
+				ImGui::SetClipboardText(selection.c_str());
+			if (result.action != Action::None)
+				result.text = selection;
 			ImGui::CloseCurrentPopup();
 			Reset();
 		}

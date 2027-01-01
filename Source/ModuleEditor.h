@@ -8,6 +8,7 @@
 #include "InspectorReference.h"
 #include "LibraryImport.h"
 #include "LibraryThumbnails.h"
+#include "PrefabEditor.h"
 #include "NewScript.h"
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
@@ -53,7 +54,6 @@ class WindowProjectSettings;
 class Camera;
 class ModuleAI;
 
-
 struct EditorProperties
 {
 public:
@@ -61,6 +61,7 @@ public:
 	EditorHierarchy hierarchy;
 	Inspector::ReferencePick referencePick;
 	Inspector::ObjectPicker objectPicker;
+	PrefabEditor::Session prefabs;
 	NewScript newScript;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
 	Inspector::AnimatorSection animatorSection;

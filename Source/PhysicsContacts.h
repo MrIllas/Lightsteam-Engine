@@ -20,7 +20,7 @@ public:
 		const float3& relativeVelocity);
 	// Valid until the next step.
 	const std::vector<Scripts::ContactEvent>& EndStep();
-	const std::vector<Scripts::ContactPoint>& GetPoints() const { return points; }
+	const std::vector<Scripts::ContactPoint>& GetPoints() const;
 
 	// Each collider keeps one identity for as long as events can mention it.
 	PhysicsColliderIdentity* FindIdentity(const std::string& instanceId);
@@ -49,8 +49,10 @@ private:
 		bool trigger = false, touched = false, character = false;
 	};
 
-	void OnContactAdded(const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override;
-	void OnContactPersisted(const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override;
+	void OnContactAdded(
+		const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override;
+	void OnContactPersisted(
+		const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings) override;
 	void Collect(const JPH::Body& first, const JPH::Body& second, const JPH::ContactManifold& manifold, JPH::ContactSettings& settings);
 
 	void MergeTouches();

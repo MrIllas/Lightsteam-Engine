@@ -30,13 +30,14 @@ namespace
 
 	bool ImportData(Json& data)
 	{
-		auto* pool = ResourceProperties::Instance();
+		ResourceProperties* pool = ResourceProperties::Instance();
 		bool imported = false;
 		if (ImGui::BeginCombo("Import prepared data", "Choose or drop a project JSON file"))
 		{
-			for (auto* item : pool->GetResourcePool<Resource>(RESOURCE_TYPE::JSON_DOCUMENT))
+			for (Resource* item : pool->GetResourcePool<Resource>(RESOURCE_TYPE::JSON_DOCUMENT))
 			{
-				if (!ImGui::Selectable(item->GetAssetsFile().c_str())) continue;
+				if (!ImGui::Selectable(item->GetAssetsFile().c_str()))
+					continue;
 				data = item->GetAssetsFile();
 				imported = true;
 			}
@@ -44,9 +45,9 @@ namespace
 		}
 		if (ImGui::BeginDragDropTarget())
 		{
-			if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 			{
-				auto* item = pool->Find<Resource>(static_cast<const char*>(payload->Data));
+				Resource* item = pool->Find<Resource>(static_cast<const char*>(payload->Data));
 				if (item && item->GetType() == RESOURCE_TYPE::JSON_DOCUMENT)
 				{
 					data = item->GetAssetsFile();
@@ -55,8 +56,9 @@ namespace
 			}
 			ImGui::EndDragDropTarget();
 		}
-		if (!imported) return false;
-		auto path = data.get<std::string>();
+		if (!imported)
+			return false;
+		std::string path = data.get<std::string>();
 		if (!FileSystemProperties::Instance()->CanUserRead(path))
 			throw std::runtime_error("Cannot read the selected lighting data.");
 		data = Json::parse(GameFiles::Read(path));
@@ -65,7 +67,8 @@ namespace
 
 	void Preview(Graphics::Handle image, float aspect = 2)
 	{
-		if (!image || aspect <= 0) return;
+		if (!image || aspect <= 0)
+			return;
 		float width = (std::min)({ImGui::GetContentRegionAvail().x, 320.f, 320.f * aspect});
 		ImGui::Image((ImTextureID)Graphics::UiTexture(image), {width, width / aspect}, {0, 1}, {1, 0});
 	}
@@ -73,14 +76,18 @@ namespace
 	bool ChooseAtlas(std::string& id, const char* label = "Lightmap atlas")
 	{
 		Inspector::FieldOptions options;
-		options.filter = [](Resource& resource) { return resource.GetType() == RESOURCE_TYPE::TEXTURE; };
+		options.filter = [](Resource& resource)
+		{
+			return resource.GetType() == RESOURCE_TYPE::TEXTURE;
+		};
 		return Inspector::AssetField(label, id, RESOURCE_TYPE::TEXTURE, false, options);
 	}
 
 	void ProbeStatus(const ComponentMeshRenderer& renderer)
 	{
-		auto* root = renderer.owner;
-		while (root && root->parent) root = root->parent;
+		GameObject* root = renderer.owner;
+		while (root && root->parent)
+			root = root->parent;
 		if (!root || !root->lightProbes)
 		{
 			ImGui::TextDisabled("Using sky or scene ambient light.");
@@ -102,32 +109,35 @@ void BakedLightingEditor::Probes(GameObject& root)
 	if (root.lightProbes)
 	{
 		ImGui::Text("%zu samples", root.lightProbes->Count());
-		if (ImGui::Button("Remove light probes")) root.lightProbes.reset();
+		if (ImGui::Button("Remove light probes"))
+			root.lightProbes.reset();
 	}
 	Json data;
-	if (ImportData(data)) root.lightProbes = std::make_unique<LightProbeGrid>(data);
+	if (ImportData(data))
+		root.lightProbes = std::make_unique<LightProbeGrid>(data);
 }
 
 void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 {
-	if (!ImGui::CollapsingHeader("Baked indirect light")) return;
+	if (!ImGui::CollapsingHeader("Baked indirect light"))
+		return;
 	if (renderer.skinIndex >= 0)
 	{
 		ImGui::TextWrapped("Skinned renderers use light probes.");
 		ProbeStatus(renderer);
 		return;
 	}
-	auto* mesh = renderer.Resource() ? renderer.Resource()->meshRenderer : nullptr;
-	auto* transform = renderer.owner->GetComponent<ComponentTransform>(TRANSFORM);
+	MeshRenderer* mesh = renderer.Resource() ? renderer.Resource()->meshRenderer : nullptr;
+	ComponentTransform* transform = renderer.owner->GetComponent<ComponentTransform>(TRANSFORM);
 	if (!mesh || !transform)
 	{
 		ImGui::TextWrapped("Assign a mesh and transform before adding a lightmap.");
 		return;
 	}
-	auto world = transform->GetWorldMatrix();
-	auto& surface = renderer.lightmap;
+	float4x4 world = transform->GetWorldMatrix();
+	std::unique_ptr<BakedSurface>& surface = renderer.lightmap;
 	// Avoid serializing a potentially large per-vertex stream on every inspector frame.
-	auto data = surface ? surface->Save(false) : Json::object();
+	nlohmann::ordered_json data = surface ? surface->Save(false) : Json::object();
 	std::string id = data.value("atlas", "");
 	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 	picker.Watch();
@@ -135,11 +145,14 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 	const bool newAtlas = changed;
 	// Another atlas drops the baked data, so cancelling needs the whole surface.
 	Json previousSurface;
-	if (picker.Opened()) previousSurface = surface ? surface->Save() : Json::object();
+	if (picker.Opened())
+		previousSurface = surface ? surface->Save() : Json::object();
 	if (picker.Restore(previousSurface))
 	{
-		if (previousSurface.empty()) surface.reset();
-		else surface = std::make_unique<BakedSurface>(previousSurface);
+		if (previousSurface.empty())
+			surface.reset();
+		else
+			surface = std::make_unique<BakedSurface>(previousSurface);
 		return;
 	}
 	if (changed && id.empty())
@@ -147,12 +160,13 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 		surface.reset();
 		return;
 	}
-	if (changed) data["atlas"] = id;
+	if (changed)
+		data["atlas"] = id;
 	if (surface)
 	{
 		int uv = data.at("uv");
 		float gain = data.at("gain");
-		auto st = data.at("transform").get<std::array<float, 4>>();
+		std::array<float, 4> st = data.at("transform").get<std::array<float, 4>>();
 		if (ImGui::Combo("Bake coordinates", &uv, "UV0\0UV1\0Dedicated\0"))
 		{
 			if (uv == 2 && data.at("uv") != 2)
@@ -179,7 +193,8 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 	bool replacing = ImportData(imported);
 	if (replacing)
 	{
-		if (!imported.contains("atlas")) imported["atlas"] = id;
+		if (!imported.contains("atlas"))
+			imported["atlas"] = id;
 		data = std::move(imported);
 		changed = true;
 	}
@@ -189,41 +204,47 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 		{
 			if (data.at("uv") == 2)
 			{
-				auto previous = surface->Save();
+				nlohmann::ordered_json previous = surface->Save();
 				data["coordinates"] = std::move(previous.at("coordinates"));
 				if (previous.contains("levels"))
 				{
 					data["levels"] = std::move(previous.at("levels"));
-					for (auto& level : data["levels"])
+					for (nlohmann::ordered_json& level : data["levels"])
 					{
-						for (auto key : {"atlas", "transform", "gain"}) level[key] = data.at(key);
-						if (newAtlas) level.erase("bake");
+						for (const char* key : {"atlas", "transform", "gain"})
+							level[key] = data.at(key);
+						if (newAtlas)
+							level.erase("bake");
 					}
 				}
 			}
-			else data.erase("corners");
-			if (newAtlas || data.at("uv") != 2) data.erase("bake");
+			else
+				data.erase("corners");
+			if (newAtlas || data.at("uv") != 2)
+				data.erase("bake");
 		}
-		auto next = std::make_unique<BakedSurface>(data);
-		if (replacing || newAtlas) next->Stamp(*mesh, world);
+		std::unique_ptr<BakedSurface> next = std::make_unique<BakedSurface>(data);
+		if (replacing || newAtlas)
+			next->Stamp(*mesh, world);
 		surface = std::move(next);
 	}
 	if (surface)
 	{
-		auto binding = surface->Prepare(*mesh, world);
+		Graphics::LightmapBinding binding = surface->Prepare(*mesh, world);
 		if (binding.atlas)
 		{
-			auto* texture = ResourceProperties::Instance()->Find<ResourceTexture>(data.at("atlas").get<std::string>().c_str());
+			ResourceTexture* texture = ResourceProperties::Instance()->Find<ResourceTexture>(data.at("atlas").get<std::string>().c_str());
 			if (texture && texture->texture)
 			{
-				const auto& map = texture->texture->texture;
+				const Texture& map = texture->texture->texture;
 				Preview(binding.atlas, float(map.w) / float(map.h));
 			}
 			ImGui::TextDisabled("Static receiver. Other LOD meshes use probes.");
 			return;
 		}
 		ImGui::TextWrapped("%s", surface->Problem().c_str());
-		if (ImGui::Button("Confirm refreshed bake")) surface->Stamp(*mesh, world);
+		if (ImGui::Button("Confirm refreshed bake"))
+			surface->Stamp(*mesh, world);
 		ImGui::SetItemTooltip("Use after updating the lightmap to match the current mesh and transform.");
 	}
 	ProbeStatus(renderer);
@@ -237,8 +258,7 @@ namespace
 
 	void SetFace(Frustum& face, int index)
 	{
-		const float3 axes[] = {float3::unitX, -float3::unitX, float3::unitY,
-			-float3::unitY, float3::unitZ, -float3::unitZ};
+		const float3 axes[] = {float3::unitX, -float3::unitX, float3::unitY, -float3::unitY, float3::unitZ, -float3::unitZ};
 		face.front = axes[index];
 		face.up = std::abs(face.front.y) > .5f ? float3::unitZ : float3::unitY;
 		face.horizontalFov = face.verticalFov = 1.570796327f;
@@ -252,7 +272,7 @@ namespace
 
 		float3 Pixel(int x, int y) const
 		{
-			const auto* rgba = pixels.data() + 4 * (y * faceSize + x);
+			const float* rgba = pixels.data() + 4 * (y * faceSize + x);
 			return {rgba[0], rgba[1], rgba[2]};
 		}
 
@@ -283,7 +303,8 @@ namespace
 		}
 		int exponent = 0;
 		float scale = std::frexp(peak, &exponent) * 256.f / peak;
-		for (int c = 0; c < 3; ++c) bytes.push_back(char(uint8_t(std::clamp(rgb[c] * scale, 0.f, 255.f))));
+		for (int c = 0; c < 3; ++c)
+			bytes.push_back(char(uint8_t(std::clamp(rgb[c] * scale, 0.f, 255.f))));
 		bytes.push_back(char(exponent + 128));
 	}
 
@@ -294,12 +315,11 @@ namespace
 		for (int i = 0; i < 6; ++i)
 		{
 			SetFace(camera.frustum, i);
-			faces[i] = {camera.frustum.front, camera.frustum.WorldRight(), camera.frustum.up,
-				Graphics::CaptureRadiance(targets[i])};
+			faces[i] = {camera.frustum.front, camera.frustum.WorldRight(), camera.frustum.up, Graphics::CaptureRadiance(targets[i])};
 		}
 
-		std::string bytes = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y " +
-			std::to_string(panoramaHeight) + " +X " + std::to_string(panoramaWidth) + "\n";
+		std::string bytes =
+			"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y " + std::to_string(panoramaHeight) + " +X " + std::to_string(panoramaWidth) + "\n";
 		bytes.reserve(bytes.size() + panoramaHeight * panoramaWidth * 4);
 		// Inverse of LS_PanoramaUV. Radiance scanlines run north to south.
 		for (int y = 0; y < panoramaHeight; ++y)
@@ -316,7 +336,8 @@ namespace
 				for (int face = 0; face < 6; ++face)
 				{
 					float z = faces[face].front.Dot(direction);
-					if (z <= depth) continue;
+					if (z <= depth)
+						continue;
 					index = face;
 					depth = z;
 				}
@@ -336,7 +357,7 @@ ProbeCapture::~ProbeCapture()
 
 void ProbeCapture::Reset()
 {
-	for (auto& target : targets)
+	for (unsigned int& target : targets)
 	{
 		Graphics::Destroy(target);
 		target = 0;
@@ -347,8 +368,10 @@ void ProbeCapture::Record(CameraAsset& sky, int slot)
 {
 	if (slot < 0 || slot > 1 || sky.GetType() != RESOURCE_TYPE::SKYBOX)
 		throw std::invalid_argument("Choose a primary or secondary Skybox probe.");
-	if (targets[0]) throw std::logic_error("A reflection capture is already in progress.");
-	if (!Graphics::Recording()) throw std::runtime_error("Wait for a drawable frame before capturing.");
+	if (targets[0])
+		throw std::logic_error("A reflection capture is already in progress.");
+	if (!Graphics::Recording())
+		throw std::runtime_error("Wait for a drawable frame before capturing.");
 	probeId.clear();
 	assetId = sky.GetUUID();
 	serial = sky.serial;
@@ -358,14 +381,17 @@ void ProbeCapture::Record(CameraAsset& sky, int slot)
 
 void ProbeCapture::RecordAt(const std::array<float, 3>& center)
 {
-	auto* props = SceneProperties::Instance();
-	if (!props->root) throw std::runtime_error("Open a scene to capture its reflections.");
+	SceneProperties* props = SceneProperties::Instance();
+	if (!props->root)
+		throw std::runtime_error("Open a scene to capture its reflections.");
 	RenderScene scene;
 	Renderer::Collect(props->root, scene, props->hidden);
 	Camera camera;
 	camera.captureReflection = true;
-	if (probeId.empty()) camera.options.skybox = assetId;
-	else SceneLighting::Resolve(camera, scene);
+	if (probeId.empty())
+		camera.options.skybox = assetId;
+	else
+		SceneLighting::Resolve(camera, scene);
 	camera.frustum.pos = {center[0], center[1], center[2]};
 	camera.position = camera.frustum.pos;
 	std::vector<size_t> visible;
@@ -393,17 +419,16 @@ void ProbeCapture::RecordAt(const std::array<float, 3>& center)
 
 void ProbeCapture::Store(CameraAsset& sky, ComponentReflectionProbe* probe)
 {
-	auto* pool = ResourceProperties::Instance();
-	auto* files = FileSystemProperties::Instance();
-	auto source = sky.GetAssetsFile();
-	auto folder = source.substr(0, source.find_last_of('/') + 1);
-	auto path = folder + "Reflection-" + field + "-" + LS_UUID::Generate() + ".hdr";
-	if (!files->IsAssetPath(path) || !files->CanUserWrite(path) || !files->CanUserWrite(source) ||
-		ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"))
+	ResourceProperties* pool = ResourceProperties::Instance();
+	FileSystemProperties* files = FileSystemProperties::Instance();
+	std::string source = sky.GetAssetsFile();
+	std::string folder = source.substr(0, source.find_last_of('/') + 1);
+	std::string path = folder + "Reflection-" + field + "-" + LS_UUID::Generate() + ".hdr";
+	if (!files->IsAssetPath(path) || !files->CanUserWrite(path) || !files->CanUserWrite(source) || ProjectManager::Exists(path) ||
+		ProjectManager::Exists(path + ".meta"))
 		throw std::runtime_error("Choose a writable project folder for reflections.");
-	auto bytes = Panorama(targets);
-	std::unique_ptr<ResourceTexture> texture(static_cast<ResourceTexture*>(
-		pool->CreateResource(path, RESOURCE_TYPE::TEXTURE)));
+	std::string bytes = Panorama(targets);
+	std::unique_ptr<ResourceTexture> texture(static_cast<ResourceTexture*>(pool->CreateResource(path, RESOURCE_TYPE::TEXTURE)));
 	texture->SetName(ProjectManager::GetFilename(path));
 	GameFiles::Write(path, bytes);
 	pool->requestFolderFileCheck = true;
@@ -411,15 +436,16 @@ void ProbeCapture::Store(CameraAsset& sky, ComponentReflectionProbe* probe)
 	if (texture->GetProjectFile().empty())
 		throw std::runtime_error("Could not import the captured panorama.");
 	texture->Save();
-	auto id = texture->GetUUID();
+	std::string id = texture->GetUUID();
 	if (!pool->resources.emplace(id, texture.get()).second)
 		throw std::runtime_error("Duplicate capture texture ID.");
 	texture.release();
 	Resource::NotifyChanged();
-	if (probe) probe->texture = id;
+	if (probe)
+		probe->texture = id;
 	else
 	{
-		auto updated = sky.Settings();
+		nlohmann::ordered_json updated = sky.Settings();
 		updated[field + "Probe"] = id;
 		sky.Store(updated);
 	}
@@ -428,29 +454,35 @@ void ProbeCapture::Store(CameraAsset& sky, ComponentReflectionProbe* probe)
 
 static ComponentReflectionProbe* FindProbe(GameObject& object, const std::string& id)
 {
-	auto* probe = object.GetComponent<ComponentReflectionProbe>(REFLECTION_PROBE);
-	if (probe && probe->uuid == id) return probe;
-	for (auto* child : object.children)
+	ComponentReflectionProbe* probe = object.GetComponent<ComponentReflectionProbe>(REFLECTION_PROBE);
+	if (probe && probe->uuid == id)
+		return probe;
+	for (GameObject* child : object.children)
 	{
-		if (auto* match = FindProbe(*child, id)) return match;
+		if (ComponentReflectionProbe* match = FindProbe(*child, id))
+			return match;
 	}
 	return nullptr;
 }
 
 void ProbeCapture::Finish()
 {
-	if (!targets[0]) return;
+	if (!targets[0])
+		return;
 	try
 	{
-		auto kind = probeId.empty() ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::LIGHTING;
-		auto* sky = CameraAsset::Find(assetId, kind);
-		if (!sky || sky->serial != serial) throw std::runtime_error("Environment changed. Capture again.");
+		RESOURCE_TYPE kind = probeId.empty() ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::LIGHTING;
+		CameraAsset* sky = CameraAsset::Find(assetId, kind);
+		if (!sky || sky->serial != serial)
+			throw std::runtime_error("Environment changed. Capture again.");
 		ComponentReflectionProbe* probe = nullptr;
 		if (!probeId.empty())
 		{
-			auto* root = SceneProperties::Instance()->root;
-			if (root && root->uuid == rootId && root->lighting == assetId) probe = FindProbe(*root, probeId);
-			if (!probe) throw std::runtime_error("Reflection probe changed. Capture again.");
+			GameObject* root = SceneProperties::Instance()->root;
+			if (root && root->uuid == rootId && root->lighting == assetId)
+				probe = FindProbe(*root, probeId);
+			if (!probe)
+				throw std::runtime_error("Reflection probe changed. Capture again.");
 		}
 		Store(*sky, probe);
 	}
@@ -464,8 +496,8 @@ void ProbeCapture::Finish()
 
 void ProbeCapture::Draw(ComponentReflectionProbe& probe)
 {
-	auto* root = SceneProperties::Instance()->root;
-	auto* lighting = root ? CameraAsset::Find(root->lighting, RESOURCE_TYPE::LIGHTING) : nullptr;
+	GameObject* root = SceneProperties::Instance()->root;
+	CameraAsset* lighting = root ? CameraAsset::Find(root->lighting, RESOURCE_TYPE::LIGHTING) : nullptr;
 	ChooseAtlas(probe.texture, "Panorama");
 	ImGui::DragNumbers("Box half size", probe.extents.ptr(), 3, .05f, .001f, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::DragNumber("Blend distance", &probe.fade, .05f, 0, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
@@ -474,7 +506,8 @@ void ProbeCapture::Draw(ComponentReflectionProbe& probe)
 	ImGui::BeginDisabled(!lighting || targets[0] || !Graphics::Recording() || !probe.owner->GetComponent(TRANSFORM));
 	bool capture = ImGui::Button("Capture reflection");
 	ImGui::EndDisabled();
-	if (!lighting) ImGui::TextWrapped("Link a scene lighting asset before capturing.");
+	if (!lighting)
+		ImGui::TextWrapped("Link a scene lighting asset before capturing.");
 	if (capture)
 	{
 		message.clear();
@@ -494,8 +527,10 @@ void ProbeCapture::Draw(ComponentReflectionProbe& probe)
 			Reset();
 		}
 	}
-	if (probeId == probe.uuid && !message.empty()) ImGui::TextWrapped("%s", message.c_str());
-	if (!probe.texture.empty()) Preview(probe.Binding().texture);
+	if (probeId == probe.uuid && !message.empty())
+		ImGui::TextWrapped("%s", message.c_str());
+	if (!probe.texture.empty())
+		Preview(probe.Binding().texture);
 }
 
 void ProbeCapture::Draw(CameraAsset& sky, int slot)
@@ -518,7 +553,8 @@ void ProbeCapture::Draw(CameraAsset& sky, int slot)
 			Reset();
 		}
 	}
-	if (assetId == sky.GetUUID() && field == key && !message.empty()) ImGui::TextWrapped("%s", message.c_str());
+	if (assetId == sky.GetUUID() && field == key && !message.empty())
+		ImGui::TextWrapped("%s", message.c_str());
 	if (sky.Settings().at(key + "Probe") != "")
 	{
 		Graphics::ViewData view{};

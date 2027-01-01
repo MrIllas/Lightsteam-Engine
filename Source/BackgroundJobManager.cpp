@@ -16,8 +16,10 @@ BackgroundJobManager::~BackgroundJobManager()
 void BackgroundJobManager::BeginSession()
 {
 	std::lock_guard lock(mutex);
-	if (!stopping) return;
-	if (!active.empty()) throw std::logic_error("Previous background jobs still running");
+	if (!stopping)
+		return;
+	if (!active.empty())
+		throw std::logic_error("Previous background jobs still running");
 	inactive.clear();
 	stopping = false;
 }
@@ -28,27 +30,33 @@ void BackgroundJobManager::BeginShutdown()
 	{
 		std::lock_guard lock(mutex);
 		stopping = true;
-		for (const auto& job : active)
+		for (const BackgroundJobManager::Job& job : active)
 		{
-			if (job.cancel.stop_possible()) pending.push_back(job.cancel);
+			if (job.cancel.stop_possible())
+				pending.push_back(job.cancel);
 		}
 	}
 	// Stop callbacks may wake other workers or re-enter the manager.
-	for (auto& cancel : pending) cancel.request_stop();
+	for (std::stop_source& cancel : pending)
+		cancel.request_stop();
 }
 
 void BackgroundJobManager::Shutdown()
 {
 	BeginShutdown();
 	std::unique_lock lock(mutex);
-	idle.wait(lock, [this] { return active.empty(); });
+	idle.wait(lock, [this]
+	{
+		return active.empty();
+	});
 }
 
 std::thread BackgroundJobManager::Launch(std::string name, std::stop_source cancel, std::move_only_function<void(std::stop_token)> task)
 {
 	std::lock_guard lock(mutex);
-	if (stopping && cancel.stop_possible()) throw BackgroundJobCancelled();
-	auto job = active.emplace(active.end(), std::move(name), std::move(cancel));
+	if (stopping && cancel.stop_possible())
+		throw BackgroundJobCancelled();
+	std::list<Job>::iterator job = active.emplace(active.end(), std::move(name), std::move(cancel));
 	try
 	{
 		return std::thread([this, job, task = std::move(task)]() mutable
@@ -60,10 +68,13 @@ std::thread BackgroundJobManager::Launch(std::string name, std::stop_source canc
 
 			std::lock_guard lock(mutex);
 			job->end = Clock::now();
-			if (job->cancel.stop_requested()) job->outcome = BackgroundJobStatus::Cancelled;
+			if (job->cancel.stop_requested())
+				job->outcome = BackgroundJobStatus::Cancelled;
 			inactive.splice(inactive.begin(), active, job);
-			if (inactive.size() > 64) inactive.pop_back();
-			if (active.empty()) idle.notify_all();
+			if (inactive.size() > 64)
+				inactive.pop_back();
+			if (active.empty())
+				idle.notify_all();
 		});
 	}
 	catch (...)
@@ -75,12 +86,14 @@ std::thread BackgroundJobManager::Launch(std::string name, std::stop_source canc
 
 void BackgroundJobManager::ThrowIfCancelled()
 {
-	if (current && current->cancel.stop_requested()) throw BackgroundJobCancelled();
+	if (current && current->cancel.stop_requested())
+		throw BackgroundJobCancelled();
 }
 
 void BackgroundJobManager::ReportProgress(uint64_t done, uint64_t total)
 {
-	if (!current) return;
+	if (!current)
+		return;
 	if (current->total.load(std::memory_order_relaxed) == total)
 	{
 		current->done.store(done, std::memory_order_relaxed);
@@ -94,12 +107,14 @@ void BackgroundJobManager::ReportProgress(uint64_t done, uint64_t total)
 
 void BackgroundJobManager::ReportFailure()
 {
-	if (current) current->outcome = BackgroundJobStatus::Failed;
+	if (current)
+		current->outcome = BackgroundJobStatus::Failed;
 }
 
 void BackgroundJobManager::ReportCancelled()
 {
-	if (current) current->outcome = BackgroundJobStatus::Cancelled;
+	if (current)
+		current->outcome = BackgroundJobStatus::Cancelled;
 }
 
 std::vector<BackgroundJobInfo> BackgroundJobManager::Snapshot(bool includeInactive) const
@@ -112,14 +127,15 @@ std::vector<BackgroundJobInfo> BackgroundJobManager::Snapshot(bool includeInacti
 		rows.push_back({job.name, status, std::chrono::duration_cast<std::chrono::milliseconds>(end - job.start),
 			job.done.load(std::memory_order_relaxed), job.total.load(std::memory_order_relaxed)});
 	};
-	const auto now = Clock::now();
-	for (const auto& job : active)
+	const std::chrono::steady_clock::time_point now = Clock::now();
+	for (const BackgroundJobManager::Job& job : active)
 	{
 		append(job, job.cancel.stop_requested() ? BackgroundJobStatus::Cancelling : BackgroundJobStatus::Running, now);
 	}
 	if (includeInactive)
 	{
-		for (const auto& job : inactive) append(job, job.outcome, job.end);
+		for (const BackgroundJobManager::Job& job : inactive)
+			append(job, job.outcome, job.end);
 	}
 	return rows;
 }
@@ -128,4 +144,8 @@ void BackgroundJobManager::ClearInactive()
 {
 	std::lock_guard lock(mutex);
 	inactive.clear();
+}
+
+BackgroundJobCancelled::BackgroundJobCancelled() : std::runtime_error("Background job cancelled")
+{
 }

@@ -17,8 +17,8 @@ namespace Ember
 	{
 	public:
 		explicit TrialHost(const fs::path& folder);
-		fs::path Preferences() const { return folder / TrialFiles::preferences; }
-		fs::path Project() const { return folder / TrialFiles::project; }
+		fs::path Preferences() const;
+		fs::path Project() const;
 		// Once per frame after the editor updated. Returns false when the run is over.
 		bool Update(Application& app);
 

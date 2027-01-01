@@ -17,13 +17,15 @@ namespace
 	void EditClip(ComponentAnimator& animator)
 	{
 		EditorProperties* editor = EditorProperties::Instance();
-		if (editor->openClip) editor->openClip(animator.CurrentClipAsset(), animator.current, animator.owner);
+		if (editor->openClip)
+			editor->openClip(animator.CurrentClipAsset(), animator.current, animator.owner);
 	}
 
 	void ExposeBone(ComponentAnimator& animator, const std::string& bone)
 	{
 		const std::string label = "Socket " + bone;
-		if (animator.settings.contains("attachments") && animator.settings.at("attachments").contains(label)) return;
+		if (animator.settings.contains("attachments") && animator.settings.at("attachments").contains(label))
+			return;
 		animator.owner->AddChildren(new GameObject(label));
 		animator.settings["attachments"][label] = bone;
 		animator.ApplyAttachments();
@@ -52,15 +54,18 @@ void Inspector::AnimatorSection::Draw(ComponentAnimator& animator)
 	}
 	ImGui::BeginDisabled(!GameTime::IsStopped());
 	Clips(animator);
-	if (animator.rig) Bones(animator);
+	if (animator.rig)
+		Bones(animator);
 	ImGui::EndDisabled();
-	if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+	if (!error.empty())
+		ImGui::TextWrapped("%s", error.c_str());
 }
 
 void Inspector::AnimatorSection::Clips(ComponentAnimator& animator)
 {
 	ImGui::BeginDisabled(!animator.rig || !animator.rig->Find(animator.current));
-	if (ImGui::Button("Edit clip")) EditClip(animator);
+	if (ImGui::Button("Edit clip"))
+		EditClip(animator);
 	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("Open this clip in the Animation window");
 	ImGui::SameLine();
@@ -78,7 +83,8 @@ void Inspector::AnimatorSection::Clips(ComponentAnimator& animator)
 			error = e.what();
 		}
 	}
-	if (!animator.settings.contains("clips")) return;
+	if (!animator.settings.contains("clips"))
+		return;
 	ImGui::SeparatorText("Added clips");
 	std::string removed;
 	for (const Json& link : animator.settings.at("clips"))
@@ -86,13 +92,17 @@ void Inspector::AnimatorSection::Clips(ComponentAnimator& animator)
 		const std::string id = link;
 		const Resource* asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
 		ImGui::PushID(id.c_str());
-		if (ImGui::SmallButton("Remove")) removed = id;
+		if (ImGui::SmallButton("Remove"))
+			removed = id;
 		ImGui::SameLine();
-		if (asset) ImGui::TextUnformatted(asset->GetAssetsFile().c_str());
-		else ImGui::TextDisabled("Missing clip");
+		if (asset)
+			ImGui::TextUnformatted(asset->GetAssetsFile().c_str());
+		else
+			ImGui::TextDisabled("Missing clip");
 		ImGui::PopID();
 	}
-	if (!removed.empty()) animator.UnlinkClip(removed);
+	if (!removed.empty())
+		animator.UnlinkClip(removed);
 }
 
 void Inspector::AnimatorSection::Bones(ComponentAnimator& animator)
@@ -100,7 +110,8 @@ void Inspector::AnimatorSection::Bones(ComponentAnimator& animator)
 	ImGui::SeparatorText("Bones");
 	AnimationWidgets::Choose("Bone", bone, AnimationWidgets::Bones(*animator.rig));
 	ImGui::BeginDisabled(animator.rig->Index(bone) < 0);
-	if (ImGui::Button("Expose bone")) ExposeBone(animator, bone);
+	if (ImGui::Button("Expose bone"))
+		ExposeBone(animator, bone);
 	ImGui::EndDisabled();
 	ImGui::SetItemTooltip("Add a child object that follows this bone, for weapons and other attachments");
 }

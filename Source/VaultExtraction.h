@@ -12,7 +12,12 @@ namespace AssetVault
 
 	enum class ExtractMode
 	{
-		Complete, Model, Clip, AllClips, Skeleton, Objects
+		Complete,
+		Model,
+		Clip,
+		AllClips,
+		Skeleton,
+		Objects
 	};
 
 	struct Extraction
@@ -24,6 +29,6 @@ namespace AssetVault
 	};
 
 	std::string Extract(const VaultModel& source, const Extraction& options);
-	std::string GltfInputs(const std::filesystem::path& root, const std::filesystem::path& source,
-		std::map<std::string, std::string>& inputs, bool pack);
+	std::string GltfInputs(
+		const std::filesystem::path& root, const std::filesystem::path& source, std::map<std::string, std::string>& inputs, bool pack);
 }

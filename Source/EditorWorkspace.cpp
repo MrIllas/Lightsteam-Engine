@@ -26,14 +26,16 @@ namespace
 
 	ImGuiWindow* FloatingRoot(const Window& panel)
 	{
-		if (!panel.enabled || panel.Backdrop() || Drawer(panel.name) || EditorWorkspace::Docked(panel)) return nullptr;
+		if (!panel.enabled || panel.Backdrop() || Drawer(panel.name) || EditorWorkspace::Docked(panel))
+			return nullptr;
 		ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str());
 		return window && window->WasActive ? window->RootWindowDockTree : nullptr;
 	}
 
 	void Align(float& delta, float difference)
 	{
-		if (std::abs(difference) < std::abs(delta)) delta = difference;
+		if (std::abs(difference) < std::abs(delta))
+			delta = difference;
 	}
 }
 
@@ -46,7 +48,8 @@ EditorWorkspace::Panels EditorWorkspace::Visible() const
 	Panels result;
 	for (const Window* window : windows)
 	{
-		if (!window->Backdrop() && (window->enabled || window->hidden)) result.insert(window->name);
+		if (!window->Backdrop() && (window->enabled || window->hidden))
+			result.insert(window->name);
 	}
 	return result;
 }
@@ -55,7 +58,8 @@ void EditorWorkspace::Apply(const Panels& panels)
 {
 	for (Window* window : windows)
 	{
-		if (window->Backdrop()) continue;
+		if (window->Backdrop())
+			continue;
 		window->enabled = panels.contains(window->name);
 		window->keepFocus = window->enabled;
 	}
@@ -63,8 +67,10 @@ void EditorWorkspace::Apply(const Panels& panels)
 
 void EditorWorkspace::ForgetHidden()
 {
-	if (playing) playTools.clear();
-	else hidden.clear();
+	if (playing)
+		playTools.clear();
+	else
+		hidden.clear();
 	behind.clear();
 	hiddenBehind.clear();
 }
@@ -90,7 +96,8 @@ void EditorWorkspace::Toggle(PanelMaximizer& maximizer, SceneFind* find)
 	if (visible.empty())
 	{
 		Apply(saved);
-		if (find && saved.contains(findKey)) find->Open();
+		if (find && saved.contains(findKey))
+			find->Open();
 		saved.clear();
 	}
 	else
@@ -102,7 +109,8 @@ void EditorWorkspace::Toggle(PanelMaximizer& maximizer, SceneFind* find)
 
 void EditorWorkspace::SetPlaying(bool active, PanelMaximizer& maximizer)
 {
-	if (playing == active) return;
+	if (playing == active)
+		return;
 	maximizer.Reset();
 	playing = active;
 	if (playing)
@@ -123,17 +131,21 @@ void EditorWorkspace::SetPlaying(bool active, PanelMaximizer& maximizer)
 
 void EditorWorkspace::SetCovered(bool active, PanelMaximizer& maximizer)
 {
-	if (covered == active) return;
+	if (covered == active)
+		return;
 	covered = active;
 	maximizer.Reset();
 	const Panels front = Visible();
 	Panels next = std::exchange(behind, {});
 	for (const Window* window : windows)
 	{
-		if (!front.contains(window->name)) continue;
+		if (!front.contains(window->name))
+			continue;
 		// An editor in a window of its own also stays.
-		if (Drawer(window->name) || dynamic_cast<const PanelEditor*>(window)) next.insert(window->name);
-		else behind.insert(window->name);
+		if (Drawer(window->name) || dynamic_cast<const PanelEditor*>(window))
+			next.insert(window->name);
+		else
+			behind.insert(window->name);
 	}
 	std::swap(hidden, hiddenBehind);
 	Apply(next);
@@ -141,9 +153,12 @@ void EditorWorkspace::SetCovered(bool active, PanelMaximizer& maximizer)
 
 void EditorWorkspace::BeforeFrame()
 {
-	if (playing) return;
-	if (!hidden.empty() && !Visible().empty()) hidden.clear();
-	if (editLayout.empty()) return;
+	if (playing)
+		return;
+	if (!hidden.empty() && !Visible().empty())
+		hidden.clear();
+	if (editLayout.empty())
+		return;
 	// Restore dock nodes between frames, after any tool opened during Play has finished drawing.
 	ImGui::LoadIniSettingsFromMemory(editLayout.data(), editLayout.size());
 	editLayout.clear();
@@ -155,10 +170,12 @@ bool EditorWorkspace::SavedOpen(const Window& panel) const
 {
 	if (playing)
 	{
-		if (!editing.empty()) return editing.contains(panel.name);
+		if (!editing.empty())
+			return editing.contains(panel.name);
 		return hidden.contains(panel.name);
 	}
-	if (behind.contains(panel.name) || hiddenBehind.contains(panel.name)) return true;
+	if (behind.contains(panel.name) || hiddenBehind.contains(panel.name))
+		return true;
 	return panel.enabled || panel.hidden || hidden.contains(panel.name);
 }
 
@@ -177,7 +194,8 @@ void EditorWorkspace::Place(const Window& panel)
 	if (panel.name == "Hierarchy")
 	{
 		const ImGuiWindow* scene = ImGui::FindWindowByName("Scene");
-		if (scene && scene->Active) offset.y += SceneToolbar::Height();
+		if (scene && scene->Active)
+			offset.y += SceneToolbar::Height();
 		const float aboveCenter = room.y * .5f - offset.y;
 		const float height = ImMin(aboveCenter, ImMax(225.f, room.y * .38f));
 		size = ImMin(limit, {centerWidth, ImMax(150.f, height)});
@@ -208,14 +226,17 @@ void EditorWorkspace::DrawDockSpace(ImVec2 inset)
 
 	// A maximized panel covers the center. The view keeps its size behind it.
 	const ImGuiDockNode* center = ImGui::DockBuilderGetCentralNode(DockSpaceId());
-	if (center) viewArea = center->Rect();
+	if (center)
+		viewArea = center->Rect();
 }
 
 bool EditorWorkspace::Docked(const Window& panel)
 {
 	ImGuiID place = 0;
-	if (const ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str())) place = window->DockId;
-	else if (const ImGuiWindowSettings* saved = ImGui::FindWindowSettingsByID(ImHashStr(panel.name.c_str()))) place = saved->DockId;
+	if (const ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str()))
+		place = window->DockId;
+	else if (const ImGuiWindowSettings* saved = ImGui::FindWindowSettingsByID(ImHashStr(panel.name.c_str())))
+		place = saved->DockId;
 	ImGuiDockNode* node = ImGui::DockContextFindNodeByID(ImGui::GetCurrentContext(), place);
 	return node && ImGui::DockNodeGetRootNode(node)->ID == DockSpaceId();
 }
@@ -229,10 +250,16 @@ void EditorWorkspace::AlignWindows() const
 {
 	const ImGuiContext& context = *ImGui::GetCurrentContext();
 	ImGuiWindow* moving = context.MovingWindow;
-	if (!moving || context.IO.KeyAlt || !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) return;
+	if (!moving || context.IO.KeyAlt || !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+		return;
 	ImGuiWindow* root = moving->RootWindowDockTree;
-	if (root->Flags & ImGuiWindowFlags_NoMove) return;
-	if (!std::ranges::any_of(windows, [root](const Window* panel) { return FloatingRoot(*panel) == root; })) return;
+	if (root->Flags & ImGuiWindowFlags_NoMove)
+		return;
+	if (!std::ranges::any_of(windows, [root](const Window* panel)
+	{
+		return FloatingRoot(*panel) == root;
+	}))
+		return;
 
 	constexpr float threshold = 9;
 	const ImRect rect = root->Rect();
@@ -242,7 +269,8 @@ void EditorWorkspace::AlignWindows() const
 		for (int axis = 0; axis < 2; ++axis)
 		{
 			const int other = 1 - axis;
-			if (target.Max[other] < rect.Min[other] - threshold || target.Min[other] > rect.Max[other] + threshold) continue;
+			if (target.Max[other] < rect.Min[other] - threshold || target.Min[other] > rect.Max[other] + threshold)
+				continue;
 			Align(delta[axis], target.Min[axis] - rect.Min[axis]);
 			Align(delta[axis], target.Max[axis] - rect.Max[axis]);
 			if (neighbors)
@@ -260,21 +288,31 @@ void EditorWorkspace::AlignWindows() const
 	for (const Window* panel : windows)
 	{
 		ImGuiWindow* other = FloatingRoot(*panel);
-		if (other && other != root) edges(other->Rect(), true);
+		if (other && other != root)
+			edges(other->Rect(), true);
 	}
-	if (delta.x == threshold) delta.x = 0;
-	if (delta.y == threshold) delta.y = 0;
-	if (delta.x || delta.y) ImGui::SetWindowPos(root, rect.Min + delta);
+	if (delta.x == threshold)
+		delta.x = 0;
+	if (delta.y == threshold)
+		delta.y = 0;
+	if (delta.x || delta.y)
+		ImGui::SetWindowPos(root, rect.Min + delta);
 }
 
 void EditorWorkspace::DrawShadows() const
 {
 	for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
 	{
-		if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport()) continue;
+		if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport())
+			continue;
 		// The panels inside an editor have no shadow of their own.
 		const bool floating = window->DockNodeAsHost && !(window->Flags & ImGuiWindowFlags_ChildWindow);
-		if (!floating && !std::ranges::any_of(windows, [window](const Window* panel) { return FloatingRoot(*panel) == window; })) continue;
+		if (!floating &&
+			!std::ranges::any_of(windows, [window](const Window* panel)
+		{
+			return FloatingRoot(*panel) == window;
+		}))
+			continue;
 		ImDrawList* draw = window->DrawList;
 		const ImRect rect = window->Rect();
 		draw->PushClipRectFullScreen();
@@ -285,4 +323,9 @@ void EditorWorkspace::DrawShadows() const
 		}
 		draw->PopClipRect();
 	}
+}
+
+const ImRect& EditorWorkspace::ViewArea() const
+{
+	return viewArea;
 }

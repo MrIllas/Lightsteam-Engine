@@ -1,5 +1,5 @@
 #include "JoltUtilities.h"
-#include "Globals.h"
+#include "../Globals.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/RegisterTypes.h>

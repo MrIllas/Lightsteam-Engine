@@ -10,10 +10,10 @@ namespace Ember
 	class MentionInput
 	{
 	public:
-		bool Draw(const char* label, std::string& value, ImVec2 size, Skills& skills,
-			Conversation* chat = nullptr, ChatSession* chatSession = nullptr);
-		bool Active() const { return owner && ImGui::GetActiveID() == owner; }
-		bool Suggesting() const { return Active() && !candidates.empty(); }
+		bool Draw(const char* label, std::string& value, ImVec2 size, Skills& skills, Conversation* chat = nullptr,
+			ChatSession* chatSession = nullptr);
+		bool Active() const;
+		bool Suggesting() const;
 
 	private:
 		struct Item

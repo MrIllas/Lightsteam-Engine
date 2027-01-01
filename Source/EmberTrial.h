@@ -77,11 +77,11 @@ namespace Ember
 
 	namespace TrialFiles
 	{
-		inline constexpr auto request = "trial.json";
-		inline constexpr auto result = "result.json";
-		inline constexpr auto stop = "stop";
-		inline constexpr auto project = "project";
-		inline constexpr auto preferences = "preferences";
-		inline constexpr auto defaultScene = "Assets/Scenes/Practice.sc"; // For a scene that was never saved.
+		inline constexpr const char* request = "trial.json";
+		inline constexpr const char* result = "result.json";
+		inline constexpr const char* stop = "stop";
+		inline constexpr const char* project = "project";
+		inline constexpr const char* preferences = "preferences";
+		inline constexpr const char* defaultScene = "Assets/Scenes/Practice.sc"; // For a scene that was never saved.
 	}
 }

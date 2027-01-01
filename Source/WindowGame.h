@@ -14,17 +14,17 @@ public:
 
 	void Start() override;
 
-	bool Backdrop() const override { return true; }
+	bool Backdrop() const override;
 	void Update() override;
 	void DrawSettings();
-	void OpenSettings() { openSettings = true; }
+	void OpenSettings();
 	// Call it once per frame, outside other windows.
 	void DrawSettingsPopup();
 	ImVec2 PrepareView(ImVec2 room, bool render);
 
-	ImVec2 Resolution() const { return resolution; }
-	ImVec2 DisplaySize() const { return windowSize; }
-	ImRect VisibleViewport() const { return visibleViewport; }
+	ImVec2 Resolution() const;
+	ImVec2 DisplaySize() const;
+	ImRect VisibleViewport() const;
 	std::function<void(GameObject*)> revealCamera;
 	// The space that the docked panels, Ember Chat and the Library leave.
 	ImRect area;

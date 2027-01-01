@@ -7,7 +7,8 @@
 
 std::shared_ptr<const Animation::Rig> ResourceModel::AnimationRig()
 {
-	if (rigLoaded) return rig;
+	if (rigLoaded)
+		return rig;
 	const nlohmann::ordered_json model = nlohmann::ordered_json::parse(GameFiles::Load(GetProjectFile()));
 	if (model.contains("Animation"))
 	{
@@ -57,14 +58,6 @@ void ResourceModel::PlanDelete()
 	}
 }
 
-void ResourceModel::CleanMeshInstances()
-{
-	for (auto* mesh : meshes)
-	{
-		mesh->CleanInstance();
-	}
-}
-
 nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 {
 	std::vector<nlohmann::ordered_json> aux;
@@ -76,8 +69,10 @@ nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 	}
 
 	data.data.emplace("Model Meshes", aux);
-	if (!importedMaterials.empty()) data.data["Imported Materials"] = importedMaterials;
-	if (!clipEdits.empty()) data.data["Clip Edits"] = clipEdits;
+	if (!importedMaterials.empty())
+		data.data["Imported Materials"] = importedMaterials;
+	if (!clipEdits.empty())
+		data.data["Clip Edits"] = clipEdits;
 
 	return data;
 }
@@ -106,4 +101,19 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 			ResourceProperties::Instance()->resources[meshes[i]->GetUUID()] = meshes[i];
 		}
 	}
+}
+
+bool ResourceModel::HasRig() const
+{
+	return rigLoaded;
+}
+
+const nlohmann::ordered_json& ResourceModel::ClipEdits() const
+{
+	return clipEdits;
+}
+
+uint64_t ResourceModel::ClipRevision() const
+{
+	return clipRevision;
 }

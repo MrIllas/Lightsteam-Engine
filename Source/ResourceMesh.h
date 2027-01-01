@@ -12,7 +12,6 @@ public:
 	void CleanInstance() override;
 	void PlanDelete() override;
 
-
 	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
 
 public:

@@ -32,8 +32,9 @@ namespace Ember
 				name += invalid ? ' ' : c;
 			}
 			name.resize(PrefixLength(name, limit));
-			const auto first = name.find_first_not_of(" ."), last = name.find_last_not_of(" .");
-			if (first == name.npos) return "Request";
+			const size_t first = name.find_first_not_of(" ."), last = name.find_last_not_of(" .");
+			if (first == name.npos)
+				return "Request";
 			name = name.substr(first, last - first + 1);
 			return ValidFileName(name) ? name : "Request " + name;
 		}
@@ -62,10 +63,10 @@ namespace Ember
 	{
 		std::vector<std::string> folders;
 		std::set<std::string> used;
-		for (const auto& item : tasks)
+		for (const Ember::PracticeTask& item : tasks)
 		{
-			const auto name = FolderName(item.task.title);
-			auto unique = name;
+			const std::string name = FolderName(item.task.title);
+			std::string unique = name;
 			for (int number = 2; !used.insert(LowerCase(unique)).second; ++number)
 			{
 				unique = std::format("{} {}", name, number);
@@ -77,7 +78,7 @@ namespace Ember
 
 	std::optional<double> PracticeRun::Score(Metric metric) const
 	{
-		const auto edited = overrides.find(metric);
+		const std::map<Ember::Metric, double>::const_iterator edited = overrides.find(metric);
 		if (edited != overrides.end())
 		{
 			return edited->second;
@@ -104,8 +105,10 @@ namespace Ember
 
 	bool HarnessComparison::Better() const
 	{
-		if (!requests) return false;
-		if (after >= before + scoreMargin) return true;
+		if (!requests)
+			return false;
+		if (after >= before + scoreMargin)
+			return true;
 		return after >= before && tokensBefore > 0 && tokensAfter <= tokensBefore * tokenSaving;
 	}
 
@@ -133,13 +136,14 @@ namespace Ember
 
 	std::optional<double> PracticeReport::Average(size_t candidate, size_t task, Metric metric) const
 	{
-		const auto runs = candidates[candidate].runs.find(task);
-		if (runs == candidates[candidate].runs.end()) return {};
+		const std::map<uint64_t, std::vector<Ember::PracticeRun>>::const_iterator runs = candidates[candidate].runs.find(task);
+		if (runs == candidates[candidate].runs.end())
+			return {};
 		double total = 0;
 		int count = 0;
-		for (const auto& run : runs->second)
+		for (const Ember::PracticeRun& run : runs->second)
 		{
-			if (const auto score = run.Score(metric))
+			if (const std::optional<double> score = run.Score(metric))
 			{
 				total += *score;
 				++count;
@@ -153,9 +157,9 @@ namespace Ember
 		HarnessComparison result;
 		auto tokens = [&](size_t index, size_t task)
 		{
-			const auto& runs = candidates[index].runs.at(task);
+			const std::vector<Ember::PracticeRun>& runs = candidates[index].runs.at(task);
 			double total = 0;
-			for (const auto& run : runs)
+			for (const Ember::PracticeRun& run : runs)
 			{
 				total += double(run.result.Total().total);
 			}
@@ -163,17 +167,20 @@ namespace Ember
 		};
 		for (size_t i = 0; i < tasks.size(); ++i)
 		{
-			if (tasks[i].heldBack != heldBack || !tasks[i].skipped.empty()) continue;
-			const auto before = Average(base, i, metric), after = Average(candidate, i, metric);
-			if (!before || !after) continue;
+			if (tasks[i].heldBack != heldBack || !tasks[i].skipped.empty())
+				continue;
+			const std::optional<double> before = Average(base, i, metric), after = Average(candidate, i, metric);
+			if (!before || !after)
+				continue;
 			result.before += *before;
 			result.after += *after;
 			result.tokensBefore += tokens(base, i);
 			result.tokensAfter += tokens(candidate, i);
 			++result.requests;
 		}
-		if (!result.requests) return result;
-		for (auto* value : {&result.before, &result.after, &result.tokensBefore, &result.tokensAfter})
+		if (!result.requests)
+			return result;
+		for (double* value : {&result.before, &result.after, &result.tokensBefore, &result.tokensAfter})
 		{
 			*value /= double(result.requests);
 		}
@@ -185,33 +192,45 @@ namespace Ember
 		size_t best = 0;
 		for (size_t i = 1; i < candidates.size(); ++i)
 		{
-			if (!candidates[i].practiced || !Compare(0, i, false).Better()) continue;
-			if (!best || Compare(best, i, false).Better()) best = i;
+			if (!candidates[i].practiced || !Compare(0, i, false).Better())
+				continue;
+			if (!best || Compare(best, i, false).Better())
+				best = i;
 		}
 		return best;
 	}
 
 	std::string PracticeReport::Blocker(size_t candidate) const
 	{
-		if (!candidate || candidate >= candidates.size()) return "This is the harness in use.";
-		if (!candidates[candidate].practiced) return "Its practice did not finish.";
-		if (!Compare(0, candidate, false).Better()) return "It does not beat the current harness in practice.";
-		if (!HoldsBack()) return {};
-		if (!candidates[candidate].tested || !candidates.front().tested) return "It was not tested on the held-back requests.";
-		const auto final = Compare(0, candidate, true);
-		if (!final.requests) return "No held-back request could be scored.";
-		if (final.after < final.before) return "It is worse than the current harness on the held-back requests.";
+		if (!candidate || candidate >= candidates.size())
+			return "This is the harness in use.";
+		if (!candidates[candidate].practiced)
+			return "Its practice did not finish.";
+		if (!Compare(0, candidate, false).Better())
+			return "It does not beat the current harness in practice.";
+		if (!HoldsBack())
+			return {};
+		if (!candidates[candidate].tested || !candidates.front().tested)
+			return "It was not tested on the held-back requests.";
+		const Ember::HarnessComparison final = Compare(0, candidate, true);
+		if (!final.requests)
+			return "No held-back request could be scored.";
+		if (final.after < final.before)
+			return "It is worse than the current harness on the held-back requests.";
 		return {};
 	}
 
 	size_t PracticeReport::Usable(bool heldBack) const
 	{
-		return std::ranges::count_if(tasks, [&](const PracticeTask& item) { return item.heldBack == heldBack && item.skipped.empty(); });
+		return std::ranges::count_if(tasks, [&](const PracticeTask& item)
+		{
+			return item.heldBack == heldBack && item.skipped.empty();
+		});
 	}
 
 	bool PracticeReport::LowConfidence() const
 	{
-		const auto own = std::ranges::count_if(tasks, [](const PracticeTask& item)
+		const std::ptrdiff_t own = std::ranges::count_if(tasks, [](const PracticeTask& item)
 		{
 			return item.skipped.empty() && item.task.source != TrialSource::Bundled;
 		});
@@ -220,12 +239,14 @@ namespace Ember
 
 	std::optional<double> MeasuredScore(const TrialTask& task, const TrialResult& result, std::string& reason)
 	{
-		if (task.source != TrialSource::Bundled || result.checks.empty()) return {};
+		if (task.source != TrialSource::Bundled || result.checks.empty())
+			return {};
 		size_t passed = 0;
-		for (const auto& check : result.checks)
+		for (const Ember::TrialChecks::Outcome& check : result.checks)
 		{
 			passed += check.passed;
-			if (!check.passed) reason += check.name + " failed" + (check.detail.empty() ? "" : ": " + check.detail) + "\n";
+			if (!check.passed)
+				reason += check.name + " failed" + (check.detail.empty() ? "" : ": " + check.detail) + "\n";
 		}
 		reason = std::format("{} of {} automatic checks passed\n", passed, result.checks.size()) + reason;
 		return 100. * passed / result.checks.size();

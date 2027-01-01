@@ -40,10 +40,22 @@ WindowVault::WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bri
 	: PanelEditor("Vault"), ai(module), audio(audio), library(bridge)
 {
 	constexpr ImGuiWindowFlags fixed = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-	AddPanel("Categories", [this] { Categories(); });
-	AddPanel("Assets", [this] { DrawAssets(); }, fixed);
-	AddPanel("Preview", [this] { DrawPreview(); });
-	AddPanel("Details", [this] { DrawDetails(); });
+	AddPanel("Categories", [this]
+	{
+		Categories();
+	});
+	AddPanel("Assets", [this]
+	{
+		DrawAssets();
+	}, fixed);
+	AddPanel("Preview", [this]
+	{
+		DrawPreview();
+	});
+	AddPanel("Details", [this]
+	{
+		DrawDetails();
+	});
 }
 
 void WindowVault::BuildLayout(ImGuiID root)
@@ -78,7 +90,8 @@ void WindowVault::DrawTools()
 {
 	lastFrame = ImGui::GetFrameCount();
 	ImGui::BeginDisabled(catalog.root.empty());
-	if (LabelButton("Vault.Add", "Add")) ImGui::OpenPopup("Add");
+	if (LabelButton("Vault.Add", "Add"))
+		ImGui::OpenPopup("Add");
 	ImGui::SetItemTooltip("Add files or folders to the Vault");
 	AddPopup();
 	ImGui::SameLine();
@@ -88,9 +101,11 @@ void WindowVault::DrawTools()
 
 void WindowVault::DrawImportButton()
 {
-	if (!library) return;
+	if (!library)
+		return;
 	const bool ready = SelectionReady();
-	const bool available = ready && std::ranges::any_of(selected, [this](const std::string& path)
+	const bool available = ready &&
+		std::ranges::any_of(selected, [this](const std::string& path)
 	{
 		return CanImport(DisplayAsset(path));
 	});
@@ -102,14 +117,17 @@ void WindowVault::DrawImportButton()
 	{
 		ImGui::SetTooltip("%s", ready ? "Import the selection to the Library" : "Import available when indexing finishes");
 	}
-	if (pressed) ImportInto(library->destination());
+	if (pressed)
+		ImportInto(library->destination());
 }
 
 void WindowVault::DrawAssets()
 {
-	if (DrawUnavailable()) return;
+	if (DrawUnavailable())
+		return;
 	SearchBar();
-	if (dirty) Filter();
+	if (dirty)
+		Filter();
 	DrawMessages();
 
 	const ImGuiStyle& style = ImGui::GetStyle();
@@ -125,8 +143,10 @@ void WindowVault::DrawAssets()
 	{
 		if (visible.empty())
 		{
-			if (catalog.Busy()) ImGui::TextDisabled("Scanning the Vault...");
-			else if (catalog.Data().files.empty()) ImGui::TextWrapped("Drop files or folders here, or choose Add on the toolbar.");
+			if (catalog.Busy())
+				ImGui::TextDisabled("Scanning the Vault...");
+			else if (catalog.Data().files.empty())
+				ImGui::TextWrapped("Drop files or folders here, or choose Add on the toolbar.");
 			else
 			{
 				ImGui::TextWrapped("No assets match the current filters.");
@@ -138,13 +158,16 @@ void WindowVault::DrawAssets()
 			}
 		}
 		Browser();
-		if (library) LibraryDrop();
+		if (library)
+			LibraryDrop();
 	}
 	ImGui::EndChild();
 	const ImVec2 bottom = ImGui::GetCursorScreenPos();
 	Footer(footer);
-	if (beside) ImGui::SetCursorScreenPos(bottom + ImVec2(room.x - zoom, 0));
-	if (slider >= line) view.DrawZoomSlider(slider);
+	if (beside)
+		ImGui::SetCursorScreenPos(bottom + ImVec2(room.x - zoom, 0));
+	if (slider >= line)
+		view.DrawZoomSlider(slider);
 }
 
 void WindowVault::DrawPreview()
@@ -163,7 +186,8 @@ void WindowVault::DrawPreview()
 	ShowPreview(*item, height, false);
 	const float used = ImGui::GetCursorPosY() - start;
 	controlsHeight = std::max(0.f, used - height - ImGui::GetStyle().ItemSpacing.y);
-	if (used <= 0) ImGui::TextWrapped("This file has no preview.");
+	if (used <= 0)
+		ImGui::TextWrapped("This file has no preview.");
 }
 
 void WindowVault::DrawDetails()

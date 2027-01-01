@@ -5,7 +5,7 @@ namespace EditorLogo
 	Surface Load(const char* file)
 	{
 		const char* base = SDL_GetBasePath();
-		const auto path = std::string(base ? base : "") + "Resources/icons/Logo/" + file;
+		const std::string path = std::string(base ? base : "") + "Resources/icons/Logo/" + file;
 		Surface image(SDL_LoadPNG(path.c_str()), SDL_DestroySurface);
 		if (!image)
 		{
@@ -16,7 +16,7 @@ namespace EditorLogo
 
 	void SetWindowIcon(SDL_Window* window)
 	{
-		if (auto icon = Load("logo.png"))
+		if (Surface icon = Load("logo.png"))
 		{
 			SDL_SetWindowIcon(window, icon.get());
 		}

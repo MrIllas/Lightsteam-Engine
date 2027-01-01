@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "EmberTrialRunner.h"
+#include "Tools/NlohmannUtilities.h"
 #include "BackgroundJobManager.h"
 #include "EmberPracticeFiles.h"
 #include "EmberVault.h"
@@ -18,16 +19,17 @@ namespace Ember
 	namespace
 	{
 		using namespace std::chrono_literals;
-		constexpr auto projectName = "Practice";
-		constexpr auto closeTimeout = 10s; // For a stopped editor to remove its sandbox.
-		constexpr auto startupAllowance = 5min; // Added to the request's own time limit.
+		constexpr const char* projectName = "Practice";
+		constexpr std::chrono::duration<int64_t> closeTimeout = 10s; // For a stopped editor to remove its sandbox.
+		constexpr std::chrono::duration<int, std::ratio<60>> startupAllowance = 5min; // Added to the request's own time limit.
 
 		struct Handle
 		{
 			HANDLE value = nullptr;
 			~Handle()
 			{
-				if (value) CloseHandle(value);
+				if (value)
+					CloseHandle(value);
 			}
 		};
 
@@ -41,7 +43,8 @@ namespace Ember
 		{
 			std::wstring path(32768, L'\0');
 			const DWORD size = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-			if (!size || size == path.size()) throw std::runtime_error("Cannot find the editor executable.");
+			if (!size || size == path.size())
+				throw std::runtime_error("Cannot find the editor executable.");
 			path.resize(size);
 			return path;
 		}
@@ -59,8 +62,8 @@ namespace Ember
 				{
 					throw std::runtime_error("Cannot contain the practice editor.");
 				}
-				const auto executable = Executable();
-				auto command = L"\"" + executable.wstring() + L"\" --ember-trial \"" + folder.wstring() + L"\"";
+				const std::filesystem::path executable = Executable();
+				std::wstring command = L"\"" + executable.wstring() + L"\" --ember-trial \"" + folder.wstring() + L"\"";
 				STARTUPINFOW startup{};
 				startup.cb = sizeof(startup);
 				PROCESS_INFORMATION started{};
@@ -102,27 +105,32 @@ namespace Ember
 
 		void CopyFolder(const fs::path& source, const fs::path& target)
 		{
-			if (!fs::is_directory(source)) return;
+			if (!fs::is_directory(source))
+				return;
 			fs::create_directory(target);
-			for (const auto& entry : fs::recursive_directory_iterator(source, fs::directory_options::follow_directory_symlink))
+			for (const std::filesystem::directory_entry& entry :
+				fs::recursive_directory_iterator(source, fs::directory_options::follow_directory_symlink))
 			{
 				BackgroundJobManager::ThrowIfCancelled();
-				const auto destination = target / entry.path().lexically_relative(source);
-				if (entry.is_directory()) fs::create_directory(destination);
-				else fs::copy_file(entry.path(), destination);
+				const std::filesystem::path destination = target / entry.path().lexically_relative(source);
+				if (entry.is_directory())
+					fs::create_directory(destination);
+				else
+					fs::copy_file(entry.path(), destination);
 			}
 		}
 	}
 
 	bool DeniedInPractice(const Approvals& approvals, std::string_view key)
 	{
-		return key.starts_with("vault_") || key == "import_asset" || key == "build" || key == "generate_image" || key == "search_web" || approvals.GetPolicy(key) == Policy::Deny;
+		return key.starts_with("vault_") || key == "import_asset" || key == "build" || key == "generate_image" || key == "search_web" ||
+			approvals.GetPolicy(key) == Policy::Deny;
 	}
 
 	Json TrialApprovals(const Approvals& approvals)
 	{
 		Json overrides = Json::object();
-		for (const auto& rule : approvalRules)
+		for (const Ember::ApprovalRule& rule : approvalRules)
 		{
 			const bool denied = DeniedInPractice(approvals, rule.key);
 			overrides[rule.key] = {{"policy", int(denied ? Policy::Deny : Policy::Automatic)}, {"enabled", true}};
@@ -155,20 +163,23 @@ namespace Ember
 	{
 		// Preferences can change between tries, even in another editor. A profile ID
 		// survives a switch to API billing, so verify the selection before using it.
-		const auto& selected = setup.profile;
-		auto& profiles = data.at("profiles");
-		auto found = std::ranges::find_if(profiles, [&](const Json& item) { return item.at("id") == selected.id; });
-		if (found == profiles.end() || found->at("provider") != ProviderName(selected.provider) ||
-			found->at("model") != selected.model || found->at("endpoint") != selected.endpoint ||
-			found->value("chatGPTAccount", "") != selected.chatGPTAccount)
+		const Ember::Profile& selected = setup.profile;
+		nlohmann::json& profiles = data.at("profiles");
+		nlohmann::json::iterator found = std::ranges::find_if(profiles, [&](const Json& item)
+		{
+			return item.at("id") == selected.id;
+		});
+		if (found == profiles.end() || found->at("provider") != ProviderName(selected.provider) || found->at("model") != selected.model ||
+			found->at("endpoint") != selected.endpoint || found->value("chatGPTAccount", "") != selected.chatGPTAccount)
 		{
 			throw std::runtime_error("The practice model or connection changed. Start a new practice.");
 		}
-		auto profile = *found;
+		nlohmann::json profile = *found;
 		SetSavedEffort(profile, selected.reasoning);
 		// The hidden editor uses the same Windows account. Never copy credentials
 		// or advertise a dormant API key to a subscription run.
-		if (UsesPlan(selected.provider)) profile["hasKey"] = false;
+		if (UsesPlan(selected.provider))
+			profile["hasKey"] = false;
 		profiles = Json::array({std::move(profile)});
 		data["active"] = selected.id;
 		data["enabled"] = true;
@@ -180,12 +191,13 @@ namespace Ember
 	void TrialRunner::StagePreferences(const fs::path& target) const
 	{
 		fs::create_directory(target);
-		auto data = TrialPreferences(Json::parse(GameFiles::Read(setup.preferences / "ember.json")), setup);
+		nlohmann::json data = TrialPreferences(Json::parse(GameFiles::Read(setup.preferences / "ember.json")), setup);
 		GameFiles::Write(target / "ember.json", data.dump(2));
-		const auto prices = setup.preferences / "ember-prices.json";
-		if (fs::exists(prices)) fs::copy_file(prices, target / "ember-prices.json");
-		const auto skillPath = setup.preferences / "skills.json";
-		auto skills = fs::exists(skillPath) ? Json::parse(GameFiles::Read(skillPath)) : Json::object();
+		const std::filesystem::path prices = setup.preferences / "ember-prices.json";
+		if (fs::exists(prices))
+			fs::copy_file(prices, target / "ember-prices.json");
+		const std::filesystem::path skillPath = setup.preferences / "skills.json";
+		nlohmann::json skills = fs::exists(skillPath) ? Json::parse(GameFiles::Read(skillPath)) : Json::object();
 		// Freeze delegation across the baseline and all candidates. Role profiles stay in the visible editor.
 		skills["concurrency"] = setup.workerLimit;
 		skills["subagents"] = setup.workerSettings;
@@ -198,11 +210,14 @@ namespace Ember
 		if (task.source == TrialSource::Bundled)
 		{
 			Projects::Create(target, projectName);
-			for (const auto& [name, text] : task.files.items())
+			for (const NlohmannUtilities::Item<const nlohmann::json>& nameEntry : task.files.items())
 			{
+				const std::string& name = nameEntry.key();
+				const nlohmann::json& text = nameEntry.value();
 				BackgroundJobManager::ThrowIfCancelled();
-				const auto path = Native(name);
-				if (!name.starts_with("Assets/") || name.contains("..")) throw std::runtime_error("Invalid practice file " + name + ".");
+				const std::filesystem::path path = Native(name);
+				if (!name.starts_with("Assets/") || name.contains(".."))
+					throw std::runtime_error("Invalid practice file " + name + ".");
 				fs::create_directories((target / path).parent_path());
 				GameFiles::Write(target / path, text.is_string() ? text.get<std::string>() : text.dump(2));
 			}
@@ -210,8 +225,9 @@ namespace Ember
 		else
 		{
 			Projects::Duplicate(directory / "original", target, projectName, Projects::CopyMode::Practice);
-			auto path = task.scenePath.empty() ? setup.scenePath : task.scenePath;
-			if (!SceneFormat::IsAssetPath(path)) path = TrialFiles::defaultScene;
+			std::string path = task.scenePath.empty() ? setup.scenePath : task.scenePath;
+			if (!SceneFormat::IsAssetPath(path))
+				path = TrialFiles::defaultScene;
 			if (!task.scene.empty())
 			{
 				fs::create_directories((target / Native(path)).parent_path());
@@ -228,8 +244,8 @@ namespace Ember
 			const Json conversation = {{"title", "Practice"}, {"draft", ""}, {"archiveNumber", 0}, {"attached", Json::array()},
 				{"turns", task.history}, {"elapsed", 0}, {"partial", false}};
 			fs::create_directories(target / "Ember's Vault");
-			GameFiles::Write(target / "Ember's Vault/session.json",
-				Json{{"format", 1}, {"files", Json::object()}, {"conversation", conversation}}.dump());
+			GameFiles::Write(
+				target / "Ember's Vault/session.json", Json{{"format", 1}, {"files", Json::object()}, {"conversation", conversation}}.dump());
 		}
 		BackgroundJobManager::ThrowIfCancelled();
 		Projects::PrepareEditor(target);
@@ -237,8 +253,9 @@ namespace Ember
 
 	void TrialRunner::KeepFiles(const TrialTask& task, const fs::path& project, TrialResult& result) const
 	{
-		if (result.status != TrialResult::Finished || result.scenePath.empty()) return;
-		const auto target = directory / "kept" / LS_UUID::Generate();
+		if (result.status != TrialResult::Finished || result.scenePath.empty())
+			return;
+		const std::filesystem::path target = directory / "kept" / LS_UUID::Generate();
 		try
 		{
 			PracticeFiles::Keep(project, task.source == TrialSource::Bundled ? fs::path() : directory / "original", result.scenePath, target);
@@ -253,34 +270,43 @@ namespace Ember
 
 	TrialResult TrialRunner::Run(TrialRequest request, std::stop_token stop) const
 	{
-		const auto folder = directory / LS_UUID::Generate();
+		const std::filesystem::path folder = directory / LS_UUID::Generate();
 		TrialResult result;
 		try
 		{
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			fs::create_directory(folder);
 			StagePreferences(folder / TrialFiles::preferences);
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			StageProject(request.task, folder / TrialFiles::project);
 			request.trustInstructions = setup.trustInstructions && request.task.source != TrialSource::Bundled;
 			request.workerSession = setup.workerSession;
 			GameFiles::Write(folder / TrialFiles::request, SaveTrialRequest(request).dump(-1, ' ', false, Json::error_handler_t::replace));
 
-			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			if (stop.stop_requested())
+				throw BackgroundJobCancelled();
 			const Process editor(folder);
-			const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(request.minutes) + startupAllowance;
+			const std::chrono::steady_clock::time_point deadline =
+				std::chrono::steady_clock::now() + std::chrono::minutes(request.minutes) + startupAllowance;
 			while (!editor.Wait(50ms))
 			{
 				const bool late = std::chrono::steady_clock::now() > deadline;
-				if (!late && !stop.stop_requested()) continue;
+				if (!late && !stop.stop_requested())
+					continue;
 				GameFiles::Write(folder / TrialFiles::stop, "");
 				editor.Wait(closeTimeout);
-				if (late) throw std::runtime_error("The practice editor stopped responding.");
+				if (late)
+					throw std::runtime_error("The practice editor stopped responding.");
 				break;
 			}
-			if (fs::exists(folder / TrialFiles::result)) result = ReadTrialResult(Json::parse(GameFiles::Read(folder / TrialFiles::result)));
-			else if (stop.stop_requested()) result.status = TrialResult::Stopped;
-			else result.error = "The practice editor closed unexpectedly (" + std::to_string(editor.ExitCode()) + ").";
+			if (fs::exists(folder / TrialFiles::result))
+				result = ReadTrialResult(Json::parse(GameFiles::Read(folder / TrialFiles::result)));
+			else if (stop.stop_requested())
+				result.status = TrialResult::Stopped;
+			else
+				result.error = "The practice editor closed unexpectedly (" + std::to_string(editor.ExitCode()) + ").";
 			KeepFiles(request.task, folder / TrialFiles::project, result);
 		}
 		catch (const BackgroundJobCancelled&)
@@ -298,7 +324,10 @@ namespace Ember
 
 	std::function<TrialResult(TrialRequest, std::stop_token)> StartPracticeEditors(const TrialSetup& setup)
 	{
-		auto runner = std::make_shared<TrialRunner>(setup);
-		return [runner](TrialRequest request, std::stop_token stop) { return runner->Run(std::move(request), stop); };
+		std::shared_ptr<Ember::TrialRunner> runner = std::make_shared<TrialRunner>(setup);
+		return [runner](TrialRequest request, std::stop_token stop)
+		{
+			return runner->Run(std::move(request), stop);
+		};
 	}
 }

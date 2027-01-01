@@ -15,11 +15,15 @@ namespace Ember
 	{
 		bool Changed(std::shared_ptr<void>& watch, const fs::path& path)
 		{
-			if (watch && WaitForSingleObject(watch.get(), 0) == WAIT_TIMEOUT) return false;
-			if (watch && FindNextChangeNotification(watch.get())) return true;
+			if (watch && WaitForSingleObject(watch.get(), 0) == WAIT_TIMEOUT)
+				return false;
+			if (watch && FindNextChangeNotification(watch.get()))
+				return true;
 			watch.reset();
-			auto handle = FindFirstChangeNotificationW(path.c_str(), TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
-			if (handle != INVALID_HANDLE_VALUE) watch = {handle, FindCloseChangeNotification};
+			HANDLE handle = FindFirstChangeNotificationW(path.c_str(), TRUE,
+				FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
+			if (handle != INVALID_HANDLE_VALUE)
+				watch = {handle, FindCloseChangeNotification};
 			return true;
 		}
 
@@ -32,7 +36,7 @@ namespace Ember
 			}
 			std::string result;
 			constexpr char hex[] = "0123456789abcdef";
-			for (auto byte : bytes)
+			for (unsigned char byte : bytes)
 			{
 				result += hex[byte >> 4];
 				result += hex[byte & 15];
@@ -47,7 +51,7 @@ namespace Ember
 
 		void CheckPath(const fs::path& path)
 		{
-			auto flags = GetFileAttributesW(path.c_str());
+			DWORD flags = GetFileAttributesW(path.c_str());
 			if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT))
 			{
 				throw std::runtime_error("Missing or linked files are unsupported.");
@@ -88,8 +92,10 @@ namespace Ember
 		{
 			fs::create_directories(dest);
 			CheckPath(dest);
-			for (auto& [file, bytes] : item.files)
+			for (const std::pair<const std::string, std::string>& fileEntry : item.files)
 			{
+				const std::string& file = fileEntry.first;
+				const std::string& bytes = fileEntry.second;
 				GameFiles::Write(dest / Native(file), bytes);
 			}
 		}
@@ -100,8 +106,10 @@ namespace Ember
 		std::set<std::string> names;
 		for (size_t i = 0; i < text.size(); ++i)
 		{
-			if (text[i] != '$' && !(allowAt && text[i] == '@')) continue;
-			if (i && (std::isalnum((unsigned char)text[i - 1]) || text[i - 1] == '_' || text[i - 1] == '\\')) continue;
+			if (text[i] != '$' && !(allowAt && text[i] == '@'))
+				continue;
+			if (i && (std::isalnum((unsigned char)text[i - 1]) || text[i - 1] == '_' || text[i - 1] == '\\'))
+				continue;
 			size_t end = i + 1;
 			while (end < text.size() && Slug(text[end]))
 			{
@@ -122,17 +130,18 @@ namespace Ember
 		Skill item;
 		size_t left = 8 * 1024 * 1024;
 		int count = 0;
-		for (auto& e : fs::recursive_directory_iterator(folder))
+		for (const std::filesystem::directory_entry& e : fs::recursive_directory_iterator(folder))
 		{
 			CheckPath(e.path());
-			auto file = Utf8(e.path().filename());
+			std::string file = Utf8(e.path().filename());
 			if (++count > 256 || file.starts_with('.') || !ValidFileName(file) || Extension(file) == ".pem" || Extension(file) == ".key")
 			{
 				throw std::runtime_error("Use up to 256 entries without hidden or private files.");
 			}
-			if (e.is_directory()) continue;
-			auto path = Utf8(e.path().lexically_relative(folder));
-			auto data = ReadBounded(e.path(), (std::min)(left, size_t(4 * 1024 * 1024)));
+			if (e.is_directory())
+				continue;
+			std::string path = Utf8(e.path().lexically_relative(folder));
+			std::string data = ReadBounded(e.path(), (std::min)(left, size_t(4 * 1024 * 1024)));
 			left -= data.size();
 			if (path.starts_with("scripts/") || Extension(file) == ".py" || Extension(file) == ".ps1" || Extension(file) == ".sh")
 			{
@@ -140,12 +149,15 @@ namespace Ember
 			}
 			item.files.emplace(path, std::move(data));
 		}
-		if (!item.files.contains("SKILL.md")) throw std::runtime_error("Choose a folder containing SKILL.md.");
+		if (!item.files.contains("SKILL.md"))
+			throw std::runtime_error("Choose a folder containing SKILL.md.");
 		ValidateText(item.Instructions());
 		std::istringstream input(item.Instructions());
 		std::string line, signature;
-		if (item.Instructions().starts_with("\xef\xbb\xbf")) input.seekg(3);
-		if (!std::getline(input, line) || Trim(line) != "---") throw std::runtime_error("Missing SKILL.md front matter.");
+		if (item.Instructions().starts_with("\xef\xbb\xbf"))
+			input.seekg(3);
+		if (!std::getline(input, line) || Trim(line) != "---")
+			throw std::runtime_error("Missing SKILL.md front matter.");
 		bool multiline = false, closed = false;
 		while (std::getline(input, line))
 		{
@@ -160,7 +172,8 @@ namespace Ember
 				continue;
 			}
 			multiline = false;
-			if (line.starts_with("name:")) item.name = Trim(line.substr(5));
+			if (line.starts_with("name:"))
+				item.name = Trim(line.substr(5));
 			if (line.starts_with("description:"))
 			{
 				item.description = Trim(line.substr(12));
@@ -172,24 +185,27 @@ namespace Ember
 			}
 		}
 		item.description = Trim(item.description);
-		if (!closed || item.name.empty() || item.name.size() > 64 || !std::ranges::all_of(item.name, Slug) ||
-			!ValidFileName(item.name) || item.name.front() < 'a' || item.name.ends_with('-') || item.name.contains("--") ||
-			item.description.empty() || item.description.size() > 2048 || !(input >> std::ws) || input.eof())
+		if (!closed || item.name.empty() || item.name.size() > 64 || !std::ranges::all_of(item.name, Slug) || !ValidFileName(item.name) ||
+			item.name.front() < 'a' || item.name.ends_with('-') || item.name.contains("--") || item.description.empty() ||
+			item.description.size() > 2048 || !(input >> std::ws) || input.eof())
 		{
 			throw std::runtime_error("SKILL.md needs a lowercase hyphenated name, description and instructions.");
 		}
 		item.title = item.name;
-		if (auto meta = item.files.find("agents/openai.yaml"); meta != item.files.end())
+		if (std::map<std::string, std::string>::iterator meta = item.files.find("agents/openai.yaml"); meta != item.files.end())
 		{
 			std::istringstream yaml(meta->second);
 			while (std::getline(yaml, line))
 			{
-				if (Trim(line).starts_with("display_name:")) item.title = Trim(Trim(line).substr(13));
+				if (Trim(line).starts_with("display_name:"))
+					item.title = Trim(Trim(line).substr(13));
 			}
 			ValidateText(item.title);
 		}
-		for (auto& [path, data] : item.files)
+		for (std::pair<const std::string, std::string>& pathEntry : item.files)
 		{
+			const std::string& path = pathEntry.first;
+			std::string& data = pathEntry.second;
 			signature += std::to_string(path.size()) + ":" + path + Digest(data);
 		}
 		item.revision = Digest(signature);
@@ -211,21 +227,25 @@ namespace Ember
 
 	bool WorkerRoleSettings::Matches(const Profile& value) const
 	{
-		if (profile.empty()) return selection.empty();
+		if (profile.empty())
+			return selection.empty();
 		return profile == value.id && selection == ModelSelection(value);
 	}
 
 	const WorkerRoleSettings* Skills::Role(std::string_view role) const
 	{
-		if (role == "developer" || role == "development") return &developer;
-		if (role == "researcher" || role == "research") return &researcher;
-		if (role == "reviewer" || role == "review") return &reviewer;
+		if (role == "developer" || role == "development")
+			return &developer;
+		if (role == "researcher" || role == "research")
+			return &researcher;
+		if (role == "reviewer" || role == "review")
+			return &reviewer;
 		return nullptr;
 	}
 
 	bool Skills::RoleEnabled(std::string_view role) const
 	{
-		const auto* options = Role(role);
+		const Ember::WorkerRoleSettings* options = Role(role);
 		return options && options->enabled && concurrency > 0 && !textOnly;
 	}
 
@@ -242,8 +262,8 @@ namespace Ember
 			}
 			return item;
 		};
-		Json data = {{"automatic", automaticDelegation}, {"developer", save(developer)},
-			{"researcher", save(researcher)}, {"reviewer", save(reviewer)}};
+		Json data = {
+			{"automatic", automaticDelegation}, {"developer", save(developer)}, {"researcher", save(researcher)}, {"reviewer", save(reviewer)}};
 		if (!practice)
 		{
 			data["miniEmbers"] = showMiniEmbers;
@@ -254,13 +274,13 @@ namespace Ember
 
 	void Skills::ReadWorkerSettings()
 	{
-		const auto data = settings.value("subagents", Json::object());
+		const nlohmann::json data = settings.value("subagents", Json::object());
 		automaticDelegation = data.value("automatic", true);
 		showMiniEmbers = data.value("miniEmbers", true);
 		taskAnimations = data.value("animations", true);
 		auto load = [&data](const char* key, WorkerRoleSettings& role)
 		{
-			const auto item = data.value(key, Json::object());
+			const nlohmann::json item = data.value(key, Json::object());
 			role.enabled = item.value("enabled", true);
 			role.profile = item.value("profile", "");
 			role.selection = item.value("selection", "");
@@ -305,21 +325,26 @@ namespace Ember
 		defaults.clear();
 		for (bool builtin : {true, false})
 		{
-			auto root = builtin ? bundled : directory / "skills";
-			if (!fs::exists(root)) continue;
+			std::filesystem::path root = builtin ? bundled : directory / "skills";
+			if (!fs::exists(root))
+				continue;
 			CheckPath(root);
-			for (auto& e : fs::directory_iterator(root))
+			for (const std::filesystem::directory_entry& e : fs::directory_iterator(root))
 			{
-				if (!e.is_directory()) continue;
-				auto name = Utf8(e.path().filename());
+				if (!e.is_directory())
+					continue;
+				std::string name = Utf8(e.path().filename());
 				try
 				{
-					auto item = InspectSkill(e.path());
-					if (item.name != name) throw std::runtime_error("Folder and skill names differ.");
+					Ember::Skill item = InspectSkill(e.path());
+					if (item.name != name)
+						throw std::runtime_error("Folder and skill names differ.");
 					item.bundled = builtin;
-					if (builtin) defaults.insert(name);
-					auto& config = settings["skills"][name];
-					if (config.is_null()) config = Json::object();
+					if (builtin)
+						defaults.insert(name);
+					nlohmann::json& config = settings["skills"][name];
+					if (config.is_null())
+						config = Json::object();
 					item.enabled = config.value("enabled", true);
 					item.automatic = config.value("automatic", false);
 					if (builtin && !config.contains("original"))
@@ -332,7 +357,8 @@ namespace Ember
 				}
 				catch (const std::exception& ex)
 				{
-					if (!builtin) entries.erase(name);
+					if (!builtin)
+						entries.erase(name);
 					error += name + " - " + ex.what() + "\n";
 				}
 			}
@@ -341,15 +367,16 @@ namespace Ember
 
 	void Skills::Refresh(bool force)
 	{
-		auto now = std::chrono::steady_clock::now();
-		if (!force && now < next) return;
+		std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+		if (!force && now < next)
+			return;
 		next = now + std::chrono::seconds(2);
 		if (!directory.empty())
 		{
 			try
 			{
-				auto path = directory / "skills.json";
-				auto latest = fs::exists(path) ? GameFiles::Read(path) : std::string{};
+				std::filesystem::path path = directory / "skills.json";
+				std::string latest = fs::exists(path) ? GameFiles::Read(path) : std::string{};
 				if (latest != revision)
 				{
 					// Settings that cannot be read must not start workers.
@@ -362,7 +389,8 @@ namespace Ember
 				}
 				bool engineChanged = Changed(bundledWatch, bundled);
 				bool importedChanged = Changed(userWatch, directory / "skills");
-				if (force || engineChanged || importedChanged) Scan();
+				if (force || engineChanged || importedChanged)
+					Scan();
 			}
 			catch (...)
 			{
@@ -376,13 +404,16 @@ namespace Ember
 
 	void Skills::Save()
 	{
-		if (directory.empty()) throw std::runtime_error("Preferences unavailable.");
+		if (directory.empty())
+			throw std::runtime_error("Preferences unavailable.");
 		settings["concurrency"] = concurrency;
 		settings["subagents"] = WorkerSettings(false);
 		settings["textOnly"] = textOnly;
-		for (auto& [name, item] : entries)
+		for (std::pair<const std::string, Ember::Skill>& nameEntry : entries)
 		{
-			auto& config = settings["skills"][name];
+			const std::string& name = nameEntry.first;
+			Ember::Skill& item = nameEntry.second;
+			nlohmann::json& config = settings["skills"][name];
 			config["enabled"] = item.enabled;
 			config["automatic"] = item.automatic;
 		}
@@ -392,10 +423,12 @@ namespace Ember
 
 	void Skills::Trust(const Skill& item)
 	{
-		auto cache = directory / "skill-versions" / item.revision;
-		if (!fs::exists(cache)) CopyPackage(item, cache);
-		if (InspectSkill(cache).revision != item.revision) throw std::runtime_error("Skill snapshot is damaged.");
-		auto& config = settings["skills"][item.name];
+		std::filesystem::path cache = directory / "skill-versions" / item.revision;
+		if (!fs::exists(cache))
+			CopyPackage(item, cache);
+		if (InspectSkill(cache).revision != item.revision)
+			throw std::runtime_error("Skill snapshot is damaged.");
+		nlohmann::json& config = settings["skills"][item.name];
 		config[item.bundled ? "original" : "approved"] = item.revision;
 		config["versions"][item.revision] = true;
 		Save();
@@ -409,17 +442,20 @@ namespace Ember
 		{
 			throw std::runtime_error("Review or remove $" + name + " to continue.");
 		}
-		auto& item = entries.at(name);
-		if (item.revision == revision && item.trusted) return item;
-		auto snapshot = InspectSkill(directory / "skill-versions" / revision);
-		if (snapshot.name != name || snapshot.revision != revision) throw std::runtime_error("Skill version unavailable.");
+		const Ember::Skill& item = entries.at(name);
+		if (item.revision == revision && item.trusted)
+			return item;
+		Ember::Skill snapshot = InspectSkill(directory / "skill-versions" / revision);
+		if (snapshot.name != name || snapshot.revision != revision)
+			throw std::runtime_error("Skill version unavailable.");
 		return snapshot;
 	}
 
 	std::string Skills::Unavailable(const SkillPins& pins) const
 	{
-		for (auto& [name, pin] : pins)
+		for (const std::pair<const std::string, std::pair<std::string, std::string>>& nameEntry : pins)
 		{
+			const std::string& name = nameEntry.first;
 			if (!entries.contains(name) || !entries.at(name).enabled)
 			{
 				return "Enable or remove $" + name + " to continue.";
@@ -430,17 +466,21 @@ namespace Ember
 
 	void Skills::Install(const Skill& item, bool replace)
 	{
-		auto root = directory / "skills";
-		auto dest = root / Native(item.name);
-		if (!replace && (entries.contains(item.name) || fs::exists(dest))) throw std::runtime_error("Confirm replacement first.");
+		std::filesystem::path root = directory / "skills";
+		std::filesystem::path dest = root / Native(item.name);
+		if (!replace && (entries.contains(item.name) || fs::exists(dest)))
+			throw std::runtime_error("Confirm replacement first.");
 		fs::create_directories(root);
 		CheckPath(root);
-		auto stage = directory / ("skill-import-" + item.revision);
-		if (fs::exists(stage)) throw std::runtime_error("An unfinished import exists.");
+		std::filesystem::path stage = directory / ("skill-import-" + item.revision);
+		if (fs::exists(stage))
+			throw std::runtime_error("An unfinished import exists.");
 		CopyPackage(item, stage);
-		auto checked = InspectSkill(stage);
-		if (checked.name != item.name || checked.revision != item.revision) throw std::runtime_error("Skill changed during import.");
-		if (fs::exists(dest)) Remove(item.name);
+		Ember::Skill checked = InspectSkill(stage);
+		if (checked.name != item.name || checked.revision != item.revision)
+			throw std::runtime_error("Skill changed during import.");
+		if (fs::exists(dest))
+			Remove(item.name);
 		fs::rename(stage, dest);
 		Trust(checked);
 		Refresh(true);
@@ -448,9 +488,10 @@ namespace Ember
 
 	void Skills::Remove(const std::string& name)
 	{
-		auto& item = entries.at(name);
-		if (item.bundled) throw std::runtime_error("Engine defaults are protected.");
-		auto archive = directory / "removed-skills";
+		Ember::Skill& item = entries.at(name);
+		if (item.bundled)
+			throw std::runtime_error("Engine defaults are protected.");
+		std::filesystem::path archive = directory / "removed-skills";
 		fs::create_directories(archive);
 		CheckPath(archive);
 		fs::rename(Folder(item), archive / (name + "-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count())));
@@ -471,16 +512,18 @@ namespace Ember
 		projectTrusted = false;
 		agents.clear();
 		projectError.clear();
-		if (project.empty()) return;
+		if (project.empty())
+			return;
 		if (!fs::exists(project))
 		{
 			HANDLE file = CreateFileW(project.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-			if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+			if (file != INVALID_HANDLE_VALUE)
+				CloseHandle(file);
 		}
-		auto content = ReadBounded(project, 65536);
+		std::string content = ReadBounded(project, 65536);
 		ValidateText(content);
 		agents = std::move(content);
-		auto& approved = settings["projects"][Utf8(project)];
+		nlohmann::json& approved = settings["projects"][Utf8(project)];
 		projectTrusted = agents.empty() || approved == Digest(agents);
 	}
 	catch (...)
@@ -491,7 +534,8 @@ namespace Ember
 	void Skills::TrustProject(const std::string& reviewed)
 	{
 		ReadProject();
-		if (!projectError.empty() || reviewed != agents) throw std::runtime_error("AGENTS.md changed. Review it again.");
+		if (!projectError.empty() || reviewed != agents)
+			throw std::runtime_error("AGENTS.md changed. Review it again.");
 		settings["projects"][Utf8(project)] = Digest(agents);
 		Save();
 		projectTrusted = true;
@@ -501,8 +545,22 @@ namespace Ember
 	{
 		ValidateText(content);
 		ReadProject();
-		if (!projectError.empty() || agents != original) throw std::runtime_error("AGENTS.md changed on disk. Your draft was preserved.");
+		if (!projectError.empty() || agents != original)
+			throw std::runtime_error("AGENTS.md changed on disk. Your draft was preserved.");
 		GameFiles::Replace(project, content);
 		TrustProject(content);
+	}
+}
+
+namespace Ember
+{
+	bool Skill::Available() const
+	{
+		return enabled && trusted;
+	}
+
+	const std::string& Skill::Instructions() const
+	{
+		return files.at("SKILL.md");
 	}
 }

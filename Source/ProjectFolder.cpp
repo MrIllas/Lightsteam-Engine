@@ -21,8 +21,8 @@ std::string ProjectItem::GetMeta() const
 	return toReturn += ".meta";
 }
 
-ProjectFolder::ProjectFolder(std::string path, std::string name, ProjectFolder* parent, unsigned access) :
-	path(std::move(path)), name(std::move(name)), parent(parent), access(access)
+ProjectFolder::ProjectFolder(std::string path, std::string name, ProjectFolder* parent, unsigned access)
+	: path(std::move(path)), name(std::move(name)), parent(parent), access(access)
 {
 }
 
@@ -75,12 +75,14 @@ bool ProjectFolder::ContainsPath(std::string path)
 {
 	for (int i = 0; i < projectItem.size(); ++i)
 	{
-		if (projectItem[i]->path == path) return true;
+		if (projectItem[i]->path == path)
+			return true;
 	}
 
 	for (int i = 0; i < children.size(); ++i)
 	{
-		if (children[i]->path == path) return true;
+		if (children[i]->path == path)
+			return true;
 	}
 
 	return false;
@@ -90,7 +92,8 @@ ProjectItem* ProjectFolder::GetFile(std::string path)
 {
 	for (int i = 0; i < projectItem.size(); ++i)
 	{
-		if (projectItem[i]->path == path) return projectItem[i];
+		if (projectItem[i]->path == path)
+			return projectItem[i];
 	}
 
 	return nullptr;

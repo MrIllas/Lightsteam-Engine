@@ -1,4 +1,5 @@
 #include "ComponentLight.h"
+#include "Tools/NlohmannUtilities.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
 #include "ShaderValue.h"
@@ -16,7 +17,8 @@ namespace
 	// Preserve luminance and make 6500 K neutral in the engine's linear working space.
 	float3 Temperature(float kelvin)
 	{
-		if (kelvin == 0) return float3::one;
+		if (kelvin == 0)
+			return float3::one;
 		auto radiance = [kelvin](float nanometers)
 		{
 			const float c = 1.438777e7f / nanometers;
@@ -28,11 +30,14 @@ namespace
 
 	float PeakIntensity(const LightSettings& light)
 	{
-		if (!light.physicalUnits || light.type == LightType::Directional) return light.intensity;
+		if (!light.physicalUnits || light.type == LightType::Directional)
+			return light.intensity;
 		constexpr float pi = 3.14159265f;
 		// Integrate the angular emission profile to convert flux into axial candela.
-		if (light.type == LightType::Area) return light.intensity / pi;
-		if (light.type == LightType::Point) return light.intensity / (4 * pi);
+		if (light.type == LightType::Area)
+			return light.intensity / pi;
+		if (light.type == LightType::Point)
+			return light.intensity / (4 * pi);
 		const float outer = cosf(math::DegToRad(light.spotAngle) * .5f);
 		const float inner = cosf(math::DegToRad(light.innerSpotAngle) * .5f);
 		return light.intensity / (2 * pi * (1 - inner + (inner - outer) / 3));
@@ -40,15 +45,18 @@ namespace
 
 	float ReadNumber(const std::string& name, const nlohmann::ordered_json& value, float minimum, float maximum)
 	{
-		if (!value.is_number() || !std::isfinite(value.get<float>())) throw std::runtime_error("Light " + name + " must be a number.");
-		const auto number = value.get<float>();
-		if (number < minimum || number > maximum) throw std::runtime_error("Light " + name + " is out of range.");
+		if (!value.is_number() || !std::isfinite(value.get<float>()))
+			throw std::runtime_error("Light " + name + " must be a number.");
+		const float number = value.get<float>();
+		if (number < minimum || number > maximum)
+			throw std::runtime_error("Light " + name + " is out of range.");
 		return number;
 	}
 
 	float4 ReadColor(const nlohmann::ordered_json& value)
 	{
-		if (!value.is_array() || value.size() < 3 || value.size() > 4) throw std::runtime_error("Light color must be [red, green, blue].");
+		if (!value.is_array() || value.size() < 3 || value.size() > 4)
+			throw std::runtime_error("Light color must be [red, green, blue].");
 		float4 color(0, 0, 0, 1);
 		for (int i = 0; i < 3; ++i)
 		{
@@ -59,8 +67,9 @@ namespace
 
 	LightType ReadType(const nlohmann::ordered_json& value)
 	{
-		auto it = value.is_string() ? std::ranges::find(typeNames, value.get<std::string>()) : std::end(typeNames);
-		if (it == std::end(typeNames)) throw std::runtime_error("Light type must be Directional, Point, Spot or Area.");
+		const char* const* it = value.is_string() ? std::ranges::find(typeNames, value.get<std::string>()) : std::end(typeNames);
+		if (it == std::end(typeNames))
+			throw std::runtime_error("Light type must be Directional, Point, Spot or Area.");
 		return LightType(it - typeNames);
 	}
 }
@@ -72,32 +81,45 @@ const char* LightSettings::TypeName(LightType type)
 
 nlohmann::ordered_json LightSettings::Save() const
 {
-	return {{"type", TypeName(type)}, {"color", {color.x, color.y, color.z}}, {"intensity", intensity},
-		{"physicalUnits", physicalUnits}, {"kelvin", kelvin}, {"width", width}, {"height", height},
-		{"range", range}, {"spotAngle", spotAngle}, {"innerSpotAngle", innerSpotAngle},
-		{"shadows", shadows}, {"shadowBias", shadow.bias}, {"shadowStrength", shadow.strength},
-		{"shadowNormalBias", shadow.normalBias}, {"shadowDistance", shadow.distance},
-		{"shadowResolution", shadow.resolution}, {"shadowMask", shadow.mask}, {"shadowFilter", shadow.filtered}};
+	return {{"type", TypeName(type)}, {"color", {color.x, color.y, color.z}}, {"intensity", intensity}, {"physicalUnits", physicalUnits},
+		{"kelvin", kelvin}, {"width", width}, {"height", height}, {"range", range}, {"spotAngle", spotAngle},
+		{"innerSpotAngle", innerSpotAngle}, {"shadows", shadows}, {"shadowBias", shadow.bias}, {"shadowStrength", shadow.strength},
+		{"shadowNormalBias", shadow.normalBias}, {"shadowDistance", shadow.distance}, {"shadowResolution", shadow.resolution},
+		{"shadowMask", shadow.mask}, {"shadowFilter", shadow.filtered}};
 }
 
 void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& value)
 {
-	if (name == "type") type = ReadType(value);
-	else if (name == "color") color = ReadColor(value);
-	else if (name == "intensity") intensity = ReadNumber(name, value, 0, 1e6f);
-	else if (name == "physicalUnits") physicalUnits = value.get<bool>();
-	else if (name == "kelvin") kelvin = value == 0 ? 0 : ReadNumber(name, value, 1000, 40000);
-	else if (name == "width") width = ReadNumber(name, value, .001f, 10000);
-	else if (name == "height") height = ReadNumber(name, value, .001f, 10000);
-	else if (name == "shadows") shadows = value.get<bool>();
-	else if (name == "shadowBias") shadow.bias = ReadNumber(name, value, 0, .1f);
-	else if (name == "shadowStrength") shadow.strength = ReadNumber(name, value, 0, 1);
-	else if (name == "shadowNormalBias") shadow.normalBias = ReadNumber(name, value, 0, 1);
-	else if (name == "shadowDistance") shadow.distance = ReadNumber(name, value, .1f, 1e6f);
-	else if (name == "shadowFilter") shadow.filtered = value.get<bool>();
+	if (name == "type")
+		type = ReadType(value);
+	else if (name == "color")
+		color = ReadColor(value);
+	else if (name == "intensity")
+		intensity = ReadNumber(name, value, 0, 1e6f);
+	else if (name == "physicalUnits")
+		physicalUnits = value.get<bool>();
+	else if (name == "kelvin")
+		kelvin = value == 0 ? 0 : ReadNumber(name, value, 1000, 40000);
+	else if (name == "width")
+		width = ReadNumber(name, value, .001f, 10000);
+	else if (name == "height")
+		height = ReadNumber(name, value, .001f, 10000);
+	else if (name == "shadows")
+		shadows = value.get<bool>();
+	else if (name == "shadowBias")
+		shadow.bias = ReadNumber(name, value, 0, .1f);
+	else if (name == "shadowStrength")
+		shadow.strength = ReadNumber(name, value, 0, 1);
+	else if (name == "shadowNormalBias")
+		shadow.normalBias = ReadNumber(name, value, 0, 1);
+	else if (name == "shadowDistance")
+		shadow.distance = ReadNumber(name, value, .1f, 1e6f);
+	else if (name == "shadowFilter")
+		shadow.filtered = value.get<bool>();
 	else if (name == "shadowMask")
 	{
-		if (!value.is_number_integer() || value < INT_MIN || value > INT_MAX) throw std::runtime_error("Expected a 32-bit shadow mask.");
+		if (!value.is_number_integer() || value < INT_MIN || value > INT_MAX)
+			throw std::runtime_error("Expected a 32-bit shadow mask.");
 		shadow.mask = value.get<int>();
 	}
 	else if (name == "shadowResolution")
@@ -106,21 +128,26 @@ void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& v
 			throw std::runtime_error("Shadow resolution must be 128, 256, 512 or 1024.");
 		shadow.resolution = value.get<int>();
 	}
-	else if (name == "range") range = ReadNumber(name, value, 0.001f, 1e6f);
+	else if (name == "range")
+		range = ReadNumber(name, value, 0.001f, 1e6f);
 	else if (name == "spotAngle")
 	{
 		spotAngle = ReadNumber(name, value, 1, 179);
 		innerSpotAngle = std::min(innerSpotAngle, spotAngle);
 	}
-	else if (name == "innerSpotAngle") innerSpotAngle = std::min(ReadNumber(name, value, 0, 179), spotAngle);
-	else throw std::runtime_error("Unknown light setting '" + name + "'.");
+	else if (name == "innerSpotAngle")
+		innerSpotAngle = std::min(ReadNumber(name, value, 0, 179), spotAngle);
+	else
+		throw std::runtime_error("Unknown light setting '" + name + "'.");
 }
 
 void LightSettings::Load(const nlohmann::ordered_json& data)
 {
 	LightSettings next;
-	for (auto& [name, value] : data.items())
+	for (const NlohmannUtilities::Item<const nlohmann::ordered_json>& nameEntry : data.items())
 	{
+		const std::string& name = nameEntry.key();
+		const nlohmann::ordered_json& value = nameEntry.value();
 		next.Set(name, value);
 	}
 	*this = next;
@@ -133,15 +160,17 @@ ComponentLight::ComponentLight(GameObject* owner, std::string uuid) : Component(
 
 bool ComponentLight::Describe(Graphics::LightData& light, const float4x4* pose) const
 {
-	auto* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
-	if (!active || !transform || settings.intensity <= 0) return false;
+	ComponentTransform* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
+	if (!active || !transform || settings.intensity <= 0)
+		return false;
 	const float4x4 world = (pose ? *pose : transform->GetWorldMatrix()).Transposed();
 	float3 direction = world.TransformDir(float3(0, 0, 1));
 	const float3 position = world.TranslatePart();
-	if (!position.IsFinite() || !direction.IsFinite() || direction.LengthSq() <= 0) return false;
+	if (!position.IsFinite() || !direction.IsFinite() || direction.LengthSq() <= 0)
+		return false;
 	direction.Normalize();
 
-	const auto tint = ShaderValues::ToLinear(settings.color).xyz().Mul(Temperature(settings.kelvin));
+	const float3 tint = ShaderValues::ToLinear(settings.color).xyz().Mul(Temperature(settings.kelvin));
 	const float3 color = tint * PeakIntensity(settings);
 	light = {{position.x, position.y, position.z, settings.type == LightType::Directional ? 0.f : 1.f},
 		{direction.x, direction.y, direction.z, 0}, {color.x, color.y, color.z, settings.range}, {0, 1, 0, 0}};

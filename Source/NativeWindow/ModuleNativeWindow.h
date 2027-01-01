@@ -19,8 +19,6 @@ public:
 
 	UpdateStatus PreUpdate();
 
-	void SetTitle(const char* title);
-
 	void SaveSettingsData(pugi::xml_node& save) override;
 
 	void LoadSettingsData(pugi::xml_node& load) override;

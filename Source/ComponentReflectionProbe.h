@@ -18,7 +18,12 @@ public:
 	void Prepare();
 	Graphics::TextureBinding Binding();
 
-	enum class Capture { Baked, Realtime, Planar };
+	enum class Capture
+	{
+		Baked,
+		Realtime,
+		Planar
+	};
 	Capture capture = Capture::Baked;
 	int captureSize = 128;
 	int refreshFrames = 1;

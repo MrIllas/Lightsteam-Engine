@@ -22,6 +22,5 @@ namespace PlayerAPI
 	void DrawDebugLines();
 	void SceneChanged();
 	void Reset();
-	bool Process(const nlohmann::ordered_json& request, nlohmann::ordered_json& result,
-		Application& app, GameObject* owner, bool input);
+	bool Process(const nlohmann::ordered_json& request, nlohmann::ordered_json& result, Application& app, GameObject* owner, bool input);
 }

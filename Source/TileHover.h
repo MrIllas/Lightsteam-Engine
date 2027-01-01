@@ -10,13 +10,13 @@ public:
 
 	// Call on each frame that the tile is hovered. Returns whether it plays.
 	bool Play(const std::string& tile, int frame);
-	bool Is(const std::string& tile) const { return key == tile; }
-	bool Left(int frame) const { return lastFrame != frame; }
+	bool Is(const std::string& tile) const;
+	bool Left(int frame) const;
 	// Whether the mouse has been on a tile for this long.
 	bool Rested(double seconds) const;
 	// Waits after an error, so it does not repeat on every frame.
 	void Postpone();
-	const std::string& Key() const { return key; }
+	const std::string& Key() const;
 
 private:
 	std::string key;

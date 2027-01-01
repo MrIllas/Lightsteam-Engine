@@ -1,4 +1,5 @@
 #pragma once
+#include <compare>
 #include "Ember.h"
 #include <chrono>
 #include <filesystem>
@@ -32,7 +33,7 @@ namespace Ember
 	{
 		std::string provider;
 		std::string model;
-		auto operator<=>(const UsageKey&) const = default;
+		std::strong_ordering operator<=>(const UsageKey&) const = default;
 	};
 	using ModelUsage = std::map<UsageKey, Usage>;
 
@@ -42,10 +43,10 @@ namespace Ember
 	public:
 		// Throws when the file is malformed. The file is then never overwritten.
 		void Open(const std::filesystem::path& path);
-		bool IsOpen() const { return !file.empty(); }
+		bool IsOpen() const;
 		// Rereads the file first, because another editor can have the same project open.
 		void Record(Day day, const UsageKey& key, const Usage& usage);
-		const std::map<Day, ModelUsage>& Days() const { return days; }
+		const std::map<Day, ModelUsage>& Days() const;
 
 	private:
 		void Load();

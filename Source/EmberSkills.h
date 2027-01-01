@@ -11,8 +11,8 @@ namespace Ember
 		std::string name, title, description, revision;
 		std::map<std::string, std::string> files;
 		bool bundled = false, enabled = true, automatic = false, trusted = false, scripts = false;
-		bool Available() const { return enabled && trusted; }
-		const std::string& Instructions() const { return files.at("SKILL.md"); }
+		bool Available() const;
+		const std::string& Instructions() const;
 	};
 
 	using SkillPins = std::map<std::string, std::pair<std::string, std::string>>;

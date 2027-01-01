@@ -19,11 +19,16 @@ namespace Ember
 		{
 			switch (provider)
 			{
-				case Provider::OpenAI: return "openai";
-				case Provider::Anthropic: return "anthropic";
-				case Provider::DeepSeek: return "deepseek";
-				case Provider::OpenCode: return "opencode";
-				default: return {};
+				case Provider::OpenAI:
+					return "openai";
+				case Provider::Anthropic:
+					return "anthropic";
+				case Provider::DeepSeek:
+					return "deepseek";
+				case Provider::OpenCode:
+					return "opencode";
+				default:
+					return {};
 			}
 		}
 
@@ -63,7 +68,7 @@ namespace Ember
 		PriceList prices;
 		for (const Json& model : models)
 		{
-			const auto cost = model.find("cost");
+			const nlohmann::json::const_iterator cost = model.find("cost");
 			if (cost == model.end() || cost->is_null())
 			{
 				continue;
@@ -84,11 +89,15 @@ namespace Ember
 	Json SavePrices(const PriceList& prices)
 	{
 		Json models = Json::array();
-		for (const auto& [id, price] : prices)
+		for (const std::pair<const std::string, Ember::ModelPrice>& idEntry : prices)
 		{
+			const std::string& id = idEntry.first;
+			const Ember::ModelPrice& price = idEntry.second;
 			Json cost = SaveRates(price.base);
-			for (const auto& [tokens, rates] : price.above)
+			for (const std::pair<const uint64_t, Ember::Rates>& tokensEntry : price.above)
 			{
+				const uint64_t& tokens = tokensEntry.first;
+				const Ember::Rates& rates = tokensEntry.second;
 				Json tier = SaveRates(rates);
 				tier["inputTokensAbove"] = tokens;
 				cost["tiers"].push_back(std::move(tier));
@@ -108,17 +117,17 @@ namespace Ember
 		}
 
 		Rates rates = price.base;
-		for (const auto& [tokens, tier] : price.above)
+		for (const std::pair<const uint64_t, Ember::Rates>& tokensEntry : price.above)
 		{
+			const uint64_t& tokens = tokensEntry.first;
+			const Ember::Rates& tier = tokensEntry.second;
 			if (*usage.input > tokens)
 			{
 				rates = tier;
 			}
 		}
 		const uint64_t uncached = *usage.input - cached - written;
-		return (uncached * rates.input + cached * rates.cacheRead + written * rates.cacheWrite +
-				   *usage.output * rates.output) /
-			1000000;
+		return (uncached * rates.input + cached * rates.cacheRead + written * rates.cacheWrite + *usage.output * rates.output) / 1000000;
 	}
 
 	std::string FormatCost(double cost)
@@ -138,10 +147,12 @@ namespace Ember
 
 	std::string PriceDetails(const ModelPrice& price)
 	{
-		std::string text = "\nUSD per million tokens\n  Input  " + FormatRate(price.base.input) +
-			"\n  Cached input  " + FormatRate(price.base.cacheRead) + "\n  Output  " + FormatRate(price.base.output);
-		for (const auto& [tokens, rates] : price.above)
+		std::string text = "\nUSD per million tokens\n  Input  " + FormatRate(price.base.input) + "\n  Cached input  " +
+			FormatRate(price.base.cacheRead) + "\n  Output  " + FormatRate(price.base.output);
+		for (const std::pair<const uint64_t, Ember::Rates>& tokensEntry : price.above)
 		{
+			const uint64_t& tokens = tokensEntry.first;
+			const Ember::Rates& rates = tokensEntry.second;
 			text += std::format("\nAbove {} input tokens  {}/{}", tokens, FormatRate(rates.input), FormatRate(rates.output));
 		}
 		return text;
@@ -151,8 +162,9 @@ namespace Ember
 	{
 		Stop();
 		// Downloads use the members, so they must end before any member is destroyed.
-		for (auto& [provider, source] : sources)
+		for (std::pair<const Ember::Provider, Ember::PriceCatalog::Source>& providerEntry : sources)
 		{
+			Ember::PriceCatalog::Source& source = providerEntry.second;
 			source.download.Reset();
 		}
 	}
@@ -170,12 +182,12 @@ namespace Ember
 			const Json saved = Json::parse(GameFiles::Read(file));
 			for (const Provider provider : pricedProviders)
 			{
-				const auto entry = saved.find(CatalogId(provider));
+				const nlohmann::json::const_iterator entry = saved.find(CatalogId(provider));
 				if (entry == saved.end())
 				{
 					continue;
 				}
-				auto prices = std::make_shared<PriceList>(ReadPrices(entry->at("models")));
+				std::shared_ptr<Ember::PriceList> prices = std::make_shared<PriceList>(ReadPrices(entry->at("models")));
 				Source& source = sources[provider];
 				source.fetched = entry->at("fetched").get<std::time_t>();
 				source.prices = std::move(prices);
@@ -196,8 +208,8 @@ namespace Ember
 		}
 		std::lock_guard lock(mutex);
 		Source& source = sources[provider];
-		if ((source.download.Valid() && !source.download.Ready()) ||
-			Within(source.fetched, refreshInterval) || Within(source.attempted, retryInterval))
+		if ((source.download.Valid() && !source.download.Ready()) || Within(source.fetched, refreshInterval) ||
+			Within(source.attempted, retryInterval))
 		{
 			return;
 		}
@@ -222,8 +234,9 @@ namespace Ember
 	void PriceCatalog::Stop()
 	{
 		std::lock_guard lock(mutex);
-		for (auto& [provider, source] : sources)
+		for (std::pair<const Ember::Provider, Ember::PriceCatalog::Source>& providerEntry : sources)
 		{
+			Ember::PriceCatalog::Source& source = providerEntry.second;
 			source.download.Cancel();
 		}
 	}
@@ -231,7 +244,7 @@ namespace Ember
 	std::shared_ptr<const PriceList> PriceCatalog::Find(Provider provider) const
 	{
 		std::lock_guard lock(mutex);
-		const auto source = sources.find(provider);
+		const std::map<Ember::Provider, Ember::PriceCatalog::Source>::const_iterator source = sources.find(provider);
 		return source == sources.end() ? nullptr : source->second.prices;
 	}
 
@@ -280,8 +293,10 @@ namespace Ember
 	void PriceCatalog::Save() const
 	{
 		Json data = Json::object();
-		for (const auto& [provider, source] : sources)
+		for (const std::pair<const Ember::Provider, Ember::PriceCatalog::Source>& providerEntry : sources)
 		{
+			const Ember::Provider& provider = providerEntry.first;
+			const Ember::PriceCatalog::Source& source = providerEntry.second;
 			if (source.prices)
 			{
 				data[CatalogId(provider)] = {{"fetched", source.fetched}, {"models", SavePrices(*source.prices)}};
