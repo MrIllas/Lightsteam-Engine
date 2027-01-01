@@ -368,10 +368,12 @@ void WindowVault::DrawOptions()
 {
 	view.DrawZoom();
 	ImGui::Separator();
+	ImGui::BeginDisabled(catalog.root.empty());
 	const bool indexed = discoveries.files.empty();
 	if (ImGui::MenuItem("Suggest Tags with Ember", nullptr, false, indexed || tagging.running || tagging.review)) SuggestTags();
 	if (ImGui::MenuItem("Rename tag across Vault", nullptr, false, indexed)) dialog = "Rename tag";
 	if (ImGui::MenuItem("Open in Explorer") && !catalog.root.empty()) OpenFolder();
+	ImGui::EndDisabled();
 }
 
 void WindowVault::AddPopup()

@@ -146,6 +146,7 @@ void ModuleEditor::LoadIcons()
 		}
 	};
 	WindowVault::LoadIcons(load);
+	load("Logo/logo.png", {"Lightsteam.Logo"}, false);
 	load("Windows/window_about.png", {"About"});
 	load("Vault/keyframe.png", {"Animation"});
 	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
@@ -211,6 +212,7 @@ uint64_t ModuleEditor::Icon(std::string_view label) const
 
 bool ModuleEditor::Start()
 {
+	titleBar.Attach(NativeWindowProperties::Instance()->window);
 	LoadIcons();
 	ImGui::SetLabelIconProvider(this, [](void* data, const char* label) -> ImTextureID
 	{
@@ -369,6 +371,7 @@ bool ModuleEditor::Start()
 
 bool ModuleEditor::CleanUp()
 {
+	titleBar.Detach();
 	if (app->SaveOnExit() && projectSettings) projectSettings->SavePending();
 	app->input->chatDrop = {};
 	app->fileSystem->onDrop = {};
@@ -608,7 +611,7 @@ const std::vector<ModuleEditor::WindowMenu>& ModuleEditor::WindowMenus()
 
 void ModuleEditor::MainMenuBar()
 {
-	if (ImGui::BeginMainMenuBar())
+	if (titleBar.Begin())
 	{
 		// FILE
 		if (ImGui::BeginMenu("File"))
@@ -669,19 +672,9 @@ void ModuleEditor::MainMenuBar()
 			ImGui::EndMenu();
 		}
 
-		if (NativeWindowProperties::Instance()->fullScreenDesktop)
-		{
-			const ImVec2 button(ImGui::GetFrameHeight() * 1.4f, ImGui::GetFrameHeight());
-			const float space = 3 * button.x + 2 * ImGui::GetStyle().ItemSpacing.x + 8;
-			ImGui::SetCursorPosX(ImMax(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - space));
-			if (ImGui::Button("-", button)) SDL_MinimizeWindow(NativeWindowProperties::Instance()->window);
-			ImGui::SetItemTooltip("Minimize");
-			if (ImGui::Button("[]", button)) ToggleFullscreen();
-			ImGui::SetItemTooltip("Restore (F11)");
-			if (ImGui::Button("X", button)) app->StopEngine();
-			ImGui::SetItemTooltip("Exit");
-		}
-		ImGui::EndMainMenuBar();
+		const EditorTitleBar::Action action = titleBar.End(NativeWindowProperties::Instance()->title);
+		if (action == EditorTitleBar::Action::RestoreFullscreen) ToggleFullscreen();
+		else if (action == EditorTitleBar::Action::Close) app->StopEngine();
 	}
 }
 
@@ -803,8 +796,6 @@ void ModuleEditor::ToggleFullscreen()
 	if (fullscreen && !native.fullScreenDesktop)
 	{
 		native.fullscreen = false;
-		native.borderless = false;
-		native.ToggleBorderless();
 	}
 }
 
@@ -1043,10 +1034,8 @@ AddMenu::Entries ModuleEditor::Addable(const Window& host)
 				Window* panel = PanelByTitle(title);
 				// The Library, Ember Chat and editors with a tab have places of their own.
 				if (!panel || panel == drawer || panel == ember || dynamic_cast<PanelEditor*>(panel)) continue;
-				const ImGuiWindow* window = ImGui::FindWindowByName(title);
-				if (panel->enabled && window && window->DockNode == node) continue;
+				if (panel->enabled || panel->hidden) continue;
 				AddMenu::Entry entry{title, title, "", title};
-				if (panel->enabled) entry.tip = "Already open. Moves it here.";
 				entry.add = [this, panel, id = node->ID]
 				{
 					OpenPanel(*panel);

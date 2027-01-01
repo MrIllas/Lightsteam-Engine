@@ -201,6 +201,7 @@
     <ClCompile Include="AssetEditor.cpp" />
     <ClCompile Include="PanelEditor.cpp" />
     <ClCompile Include="EditorTabs.cpp" />
+    <ClCompile Include="EditorTitleBar.cpp" />
     <ClCompile Include="AnimationEditor.cpp" />
     <ClCompile Include="ClipCurves.cpp" />
     <ClCompile Include="ClipEditor.cpp" />
@@ -362,6 +363,7 @@
     <ClInclude Include="AssetEditor.h" />
     <ClInclude Include="PanelEditor.h" />
     <ClInclude Include="EditorTabs.h" />
+    <ClInclude Include="EditorTitleBar.h" />
     <ClInclude Include="AnimationEditor.h" />
     <ClInclude Include="ClipCurves.h" />
     <ClInclude Include="ClipEditor.h" />

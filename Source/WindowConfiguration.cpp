@@ -103,7 +103,7 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 								   ImGui::Text("%d x %d", nativeWindowProps->w, nativeWindowProps->h);
 							   },
 								  "resolution"},
-							  toggle("Fullscreen", nativeWindowProps->fullscreen, [this] { nativeWindowProps->ToggleFullscreen(); }), toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop, [this] { nativeWindowProps->ToggleFullscreenDesktop(); }), toggle("Borderless", nativeWindowProps->borderless, [this] { nativeWindowProps->ToggleBorderless(); }), toggle("Resizable", nativeWindowProps->resizable, [this] { nativeWindowProps->ToggleResizable(); })}},
+							  toggle("Fullscreen", nativeWindowProps->fullscreen, [this] { nativeWindowProps->ToggleFullscreen(); }), toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop, [this] { nativeWindowProps->ToggleFullscreenDesktop(); }), toggle("Resizable", nativeWindowProps->resizable, [this] { nativeWindowProps->ToggleResizable(); })}},
 		{"Rendering", {toggle("VSync", rProps->vsync, [this] { rProps->ToggleVsync(); })}}, {"Game", {{"Main camera", [this] { DrawCamera(); }}}}, {"Input", {{"Mouse position", []
 																																																																																																																																																  {
 																																																																																																																																																	  if (ImGui::IsMousePosValid()) ImGui::Text("%g, %g", ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y);

@@ -52,16 +52,24 @@ void AnimationEditor::DrawTools()
 	AssetEditor::DrawTools();
 	const Resource* character = model ? ResourceProperties::Instance()->Find<Resource>(model->id.c_str()) : nullptr;
 	const Resource* shown = HasClip() ? ResourceProperties::Instance()->Find<Resource>(open.asset.c_str()) : character;
-	ImGui::BeginDisabled(!shown);
-	if (ImGui::Button("Show in Library") && revealAsset) revealAsset(shown->GetAssetsFile());
-	ImGui::EndDisabled();
-	ImGui::SameLine();
-	ImGui::BeginDisabled(!character || !FileSystemProperties::Instance()->IsAssetPath(character->GetAssetsFile()));
-	if (ImGui::Button("Reimport clips")) Reimport();
-	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Read the clips of the model file again. Your edits stay on top.");
+	const bool viewOnly = HasClip() && !writable;
+	const float space = ImGui::GetCurrentWindow()->ClipRect.Max.x - ImGui::GetCursorScreenPos().x;
+	const bool compact = !Docked() && space < ImGui::GetFontSize() * (viewOnly ? 43 : 34);
+	if (!compact || ImGui::BeginMenu("Asset"))
+	{
+		ImGui::BeginDisabled(!shown);
+		const bool show = compact ? ImGui::MenuItem("Show in Library") : ImGui::Button("Show in Library");
+		if (show && revealAsset) revealAsset(shown->GetAssetsFile());
+		ImGui::EndDisabled();
+		if (!compact) ImGui::SameLine();
+		ImGui::BeginDisabled(!character || !FileSystemProperties::Instance()->IsAssetPath(character->GetAssetsFile()));
+		if (compact ? ImGui::MenuItem("Reimport clips") : ImGui::Button("Reimport clips")) Reimport();
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip("Read the clips of the model file again. Your edits stay on top.");
+		if (compact) ImGui::EndMenu();
+	}
 	ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 3);
-	if (HasClip() && !writable)
+	if (viewOnly)
 	{
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("View only");

@@ -20,7 +20,6 @@ public:
 
 	static void Delete();
 
-	void ToggleBorderless();
 	void ToggleFullscreen();
 	void ToggleResizable();
 	void ToggleFullscreenDesktop();
@@ -31,7 +30,6 @@ public:
 	bool fullScreenDesktop = false;
 	bool fullscreen = false;
 	bool resizable = false;
-	bool borderless = false;
 
 private:
 	static NativeWindowProperties* nativeWindowProps;

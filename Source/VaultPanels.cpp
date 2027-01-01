@@ -77,41 +77,12 @@ void WindowVault::BeginFrame()
 void WindowVault::DrawTools()
 {
 	lastFrame = ImGui::GetFrameCount();
-	const ImGuiStyle& style = ImGui::GetStyle();
-	const float right = ImGui::GetWindowWidth() - ImGui::GetCursorPosX();
 	ImGui::BeginDisabled(catalog.root.empty());
 	if (LabelButton("Vault.Add", "Add")) ImGui::OpenPopup("Add");
 	ImGui::SetItemTooltip("Add files or folders to the Vault");
 	AddPopup();
 	ImGui::SameLine();
 	DrawImportButton();
-	ImGui::SameLine(0, style.ItemSpacing.x * 3);
-	const float actionsWidth = ImGui::CalcTextSize("Suggest Tags").x + ImGui::CalcTextSize("Rename Tag").x +
-		ImGui::CalcTextSize("Open in Explorer").x + 6 * style.FramePadding.x + 2 * style.ItemSpacing.x;
-	if (ImGui::GetCursorPosX() + actionsWidth <= right)
-	{
-		const bool indexed = discoveries.files.empty();
-		ImGui::BeginDisabled(!indexed && !tagging.running && !tagging.review);
-		if (ImGui::Button("Suggest Tags")) SuggestTags();
-		ImGui::EndDisabled();
-		ImGui::SetItemTooltip("Let Ember suggest tags for your assets");
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!indexed);
-		if (ImGui::Button("Rename Tag")) dialog = "Rename tag";
-		ImGui::EndDisabled();
-		ImGui::SetItemTooltip("Rename a tag on every asset in the Vault");
-		ImGui::SameLine();
-		if (ImGui::Button("Open in Explorer")) OpenFolder();
-	}
-	else
-	{
-		if (ImGui::Button("More")) ImGui::OpenPopup("##More");
-		if (ImGui::BeginPopup("##More"))
-		{
-			DrawOptions();
-			ImGui::EndPopup();
-		}
-	}
 	ImGui::EndDisabled();
 }
 

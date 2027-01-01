@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Window.h"
+#include "EditorTitleBar.h"
 
 #include <functional>
 #include <string>
@@ -34,6 +35,7 @@ public:
 	// Leaves the tab strip. A dragged editor keeps following the mouse.
 	void Float(ImVec2 position, bool dragged);
 	bool Dragged() const;
+	bool DroppedOn(const ImRect& strip);
 	// True for the window of this editor and everything inside it.
 	bool Owns(const ImGuiWindow* window) const;
 
@@ -70,10 +72,11 @@ private:
 	bool BeginFloating();
 	void DrawHeader();
 	void DrawToolbar();
+	void DrawEditorOptions();
 	void DrawDockSpace();
 	void DrawPanels();
 	void DrawPanelMenu(Panel& panel);
-	// The panels of this editor that are not in the tab bar of the dock node.
+	// Closed panels that can be reopened in this dock node.
 	AddMenu::Entries Addable(const ImGuiDockNode& node);
 	std::string PanelName(const char* title) const;
 
@@ -81,6 +84,7 @@ private:
 	ImGuiWindowClass panelClass;
 	bool layoutReset = false;
 
+	EditorTitleBar titleBar{EditorTitleBar::Host::Dockable};
 	bool docked = true;
 	ImVec2 floatingSize{1280, 760};
 	ImVec2 floatingPos;

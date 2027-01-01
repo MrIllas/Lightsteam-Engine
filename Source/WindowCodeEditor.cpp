@@ -842,28 +842,36 @@ void WindowCodeEditor::DrawTools()
 {
 	Tab* tab = tabs.contains(activePath) ? &tabs.at(activePath) : nullptr;
 	const bool writable = tab && !tab->editor.IsReadOnlyEnabled();
-	if (ImGui::Button("File")) ImGui::OpenPopup("File");
-	if (ImGui::BeginPopup("File"))
+	const auto beginMenu = [this](const char* label, bool enabled = true)
+	{
+		if (!Docked()) return ImGui::BeginMenu(label, enabled);
+		ImGui::BeginDisabled(!enabled);
+		if (ImGui::Button(label)) ImGui::OpenPopup(label);
+		ImGui::EndDisabled();
+		return ImGui::BeginPopup(label);
+	};
+	const auto endMenu = [this]
+	{
+		if (Docked()) ImGui::EndPopup();
+		else ImGui::EndMenu();
+	};
+	if (beginMenu("File"))
 	{
 		if (ImGui::MenuItem("New behaviour...")) NewBehaviour("Assets");
 		if (ImGui::MenuItem("Open...")) RevealPanel("Files");
 		ImGui::Separator();
 		if (ImGui::MenuItem("Save", "Ctrl+S", false, writable)) RequestSave(activePath);
 		if (ImGui::MenuItem("Save All", "Ctrl+Shift+S")) RequestSave({});
-		ImGui::EndPopup();
+		endMenu();
 	}
 	ImGui::SameLine();
-	ImGui::BeginDisabled(!tab);
-	if (ImGui::Button("Edit")) ImGui::OpenPopup("Edit");
-	ImGui::EndDisabled();
-	if (ImGui::BeginPopup("Edit"))
+	if (beginMenu("Edit", tab != nullptr))
 	{
 		if (tab) EditMenu(tab->editor);
-		ImGui::EndPopup();
+		endMenu();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("View")) ImGui::OpenPopup("View");
-	if (ImGui::BeginPopup("View"))
+	if (beginMenu("View"))
 	{
 		for (const char* title : {"Files", "Documents", "Results"})
 		{
@@ -871,14 +879,13 @@ void WindowCodeEditor::DrawTools()
 		}
 		ImGui::Separator();
 		ViewMenu();
-		ImGui::EndPopup();
+		endMenu();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Scripts")) ImGui::OpenPopup("Scripts");
-	if (ImGui::BeginPopup("Scripts"))
+	if (beginMenu("Scripts"))
 	{
 		ScriptsMenu(tab && tab->IsScript());
-		ImGui::EndPopup();
+		endMenu();
 	}
 	ImGui::SameLine();
 	ImGui::BeginDisabled(!writable);

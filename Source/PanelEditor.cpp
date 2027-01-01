@@ -10,6 +10,13 @@
 namespace
 {
 	constexpr ImGuiWindowFlags barFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+
+	SDL_Window* FloatingWindow(const ImGuiWindow* host)
+	{
+		if (!host || !host->ViewportOwned || !host->Viewport || !host->Viewport->PlatformHandle) return nullptr;
+		const SDL_WindowID id = SDL_WindowID(reinterpret_cast<uintptr_t>(host->Viewport->PlatformHandle));
+		return SDL_GetWindowFromID(id);
+	}
 }
 
 PanelEditor::PanelEditor(const char* title) : Window(false)
@@ -28,8 +35,9 @@ void PanelEditor::Update()
 	const bool visible = docked ? BeginEditorBackdrop(name.c_str(), area) : BeginFloating();
 	if (visible)
 	{
-		if (!docked) DrawHeader();
-		DrawToolbar();
+		if (docked) DrawToolbar();
+		else DrawHeader();
+		DrawEditorOptions();
 		DrawDockSpace();
 		DrawPanels();
 		DrawDialogs();
@@ -39,6 +47,11 @@ void PanelEditor::Update()
 
 bool PanelEditor::BeginFloating()
 {
+	ImGuiWindowClass floating;
+	floating.ViewportFlagsOverrideSet = ImGuiViewportFlags_NoAutoMerge | ImGuiViewportFlags_NoDecoration;
+	floating.ViewportFlagsOverrideClear = ImGuiViewportFlags_NoTaskBarIcon;
+	floating.ParentViewportId = 0;
+	ImGui::SetNextWindowClass(&floating);
 	const ImVec2 room = ImGui::GetMainViewport()->WorkSize;
 	if (moveToMouse)
 	{
@@ -47,11 +60,29 @@ bool PanelEditor::BeginFloating()
 	}
 	ImGui::SetNextWindowSize(ImMin(floatingSize, room), moveToMouse ? ImGuiCond_Always : ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSizeConstraints({640, 360}, {FLT_MAX, FLT_MAX});
-	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking | barFlags;
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
+		ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoResize | barFlags;
+	// Only the initial tear-off is an ImGui drag. Windows handles the caption and edges.
+	if (!followMouse && !Dragged()) flags |= ImGuiWindowFlags_NoMove;
+	SDL_Window* target = FloatingWindow(ImGui::FindWindowByName(name.c_str()));
+	const bool expanded = target && (SDL_GetWindowFlags(target) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN));
+	if (expanded)
+	{
+		// Keep the full top edge clickable, including the corners.
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	}
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-	const bool visible = ImGui::Begin(name.c_str(), nullptr, flags);
-	ImGui::PopStyleVar();
+	ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, (EditorTitleBar::Height() - ImGui::GetFontSize()) * .5f);
+	bool open = true;
+	const bool visible = ImGui::Begin(name.c_str(), &open, flags);
+	ImGui::PopStyleVar(expanded ? 3 : 2);
 	ImGuiWindow* window = ImGui::GetCurrentWindow();
+	if (!open)
+	{
+		// A cancelled close must leave the editor's individual panels open.
+		window->Viewport->PlatformRequestClose = false;
+		Close();
+	}
 	if (followMouse)
 	{
 		// The tab that the user dragged is gone. Hand the drag over to the window.
@@ -59,32 +90,31 @@ bool PanelEditor::BeginFloating()
 		ImGui::GetCurrentContext()->ActiveIdClickOffset = ImGui::GetMousePos() - floatingPos;
 	}
 	moveToMouse = followMouse = false;
-	floatingSize = window->SizeFull;
 	return visible;
 }
 
 void PanelEditor::DrawHeader()
 {
-	ImRect room = EditorDrawer::DrawHeader(name.c_str());
-	const float size = ImGui::GetFontSize();
-	const ImVec2 corner(room.Max.x - size, room.GetCenter().y - size * .5f);
-	const bool close = ImGui::CloseButton(ImGui::GetID("##Close"), corner - ImGui::GetStyle().FramePadding);
-	room.Max.x -= size + ImGui::GetStyle().ItemSpacing.x;
-	if (EditorDrawer::OptionsButton(room)) ImGui::OpenPopup("##EditorOptions");
-	if (ImGui::BeginPopup("##EditorOptions"))
+	const ImGuiWindow* host = ImGui::GetCurrentWindow();
+	SDL_Window* target = FloatingWindow(host);
+	titleBar.Attach(target);
+	if (!titleBar.Begin()) return;
+	if (target && !(SDL_GetWindowFlags(target) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)))
 	{
-		if (ImGui::MenuItem("Move to Main Window")) Dock();
-		if (ImGui::MenuItem("Close")) Close();
-		ImGui::EndPopup();
+		floatingSize = host->SizeFull;
 	}
+
+	DrawTools();
 	const std::string title = TabName() + (Unsaved() ? " *" : "");
-	ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), room.Min, room.Max, room.Max.x, title.c_str(), nullptr, nullptr);
-	ImGui::SetCursorPos({0, EditorDrawer::HeaderHeight()});
-	if (close) Close();
+	const EditorTitleBar::Action action = titleBar.End(title);
+	if (action == EditorTitleBar::Action::Options) ImGui::OpenPopup("##EditorOptions");
+	else if (action == EditorTitleBar::Action::Close) Close();
+	else if (action == EditorTitleBar::Action::RestoreFullscreen) SDL_SetWindowFullscreen(target, false);
 }
 
 void PanelEditor::DrawToolbar()
 {
+	bool options = false;
 	const float frame = ImGui::GetFrameHeight();
 	const float height = ImTrunc(frame * 4 / 3);
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
@@ -94,12 +124,35 @@ void PanelEditor::DrawToolbar()
 		const float top = ImTrunc((height - frame) * .5f);
 		ImGui::SetCursorPos({8, top});
 		DrawTools();
+		if (HasOptions())
+		{
+			ImRect room = ImGui::GetCurrentWindow()->Rect();
+			room.Max.x -= 6;
+			options = EditorDrawer::OptionsButton(room);
+		}
 		const ImVec2 bottom = ImGui::GetWindowPos() + ImVec2(0, height - 1);
 		ImGui::GetWindowDrawList()->AddRectFilled(bottom, bottom + ImVec2(size.x, 1), ImGui::GetColorU32(ImGuiCol_Border));
 	}
 	ImGui::EndChild();
 	ImGui::PopStyleColor();
 	ImGui::SetCursorPos({0, ImGui::GetItemRectMax().y - ImGui::GetWindowPos().y});
+	if (options) ImGui::OpenPopup("##EditorOptions");
+}
+
+void PanelEditor::DrawEditorOptions()
+{
+	if (!ImGui::BeginPopup("##EditorOptions")) return;
+	if (HasOptions())
+	{
+		DrawOptions();
+		if (!docked) ImGui::Separator();
+	}
+	if (!docked)
+	{
+		if (ImGui::MenuItem("Move to Main Window")) Dock();
+		if (ImGui::MenuItem("Close")) Close();
+	}
+	ImGui::EndPopup();
 }
 
 void PanelEditor::DrawDockSpace()
@@ -197,10 +250,8 @@ AddMenu::Entries PanelEditor::Addable(const ImGuiDockNode& node)
 	AddMenu::Entries entries;
 	for (Panel& panel : panels)
 	{
-		const ImGuiWindow* window = ImGui::FindWindowByName(panel.window.c_str());
-		if (panel.open && window && window->DockNode == &node) continue;
+		if (panel.open) continue;
 		AddMenu::Entry entry{panel.title, panel.title};
-		if (panel.open) entry.tip = "Already open. Moves it here.";
 		entry.add = [&panel, id = node.ID]
 		{
 			panel.open = true;
@@ -213,6 +264,7 @@ AddMenu::Entries PanelEditor::Addable(const ImGuiDockNode& node)
 
 void PanelEditor::Dock()
 {
+	titleBar.Detach();
 	docked = true;
 	if (selectTab) selectTab();
 }
@@ -229,6 +281,12 @@ bool PanelEditor::Dragged() const
 {
 	const ImGuiWindow* moving = ImGui::GetCurrentContext()->MovingWindow;
 	return !docked && moving && moving->RootWindowDockTree == ImGui::FindWindowByName(name.c_str());
+}
+
+bool PanelEditor::DroppedOn(const ImRect& strip)
+{
+	const std::optional<SDL_Point> point = titleBar.TakeDrop();
+	return point && !docked && enabled && strip.Contains(ImVec2(float(point->x), float(point->y)));
 }
 
 bool PanelEditor::Owns(const ImGuiWindow* window) const

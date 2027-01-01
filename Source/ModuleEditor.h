@@ -13,6 +13,7 @@
 #include "EditorLayouts.h"
 #include "EditorStatusBar.h"
 #include "EditorTabs.h"
+#include "EditorTitleBar.h"
 #include "InspectorAnimator.h"
 #include "EditorWorkspace.h"
 #include "EditorOverlays.h"
@@ -192,6 +193,7 @@ private:
 	EditorWorkspace workspace{windows};
 	EditorOverlays overlays;
 	EditorStatusBar statusBar;
+	EditorTitleBar titleBar;
 	EditorTabs tabs;
 	PanelEditor* lastFront = nullptr;
 	AnimationEditor* animation = nullptr;

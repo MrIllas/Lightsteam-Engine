@@ -172,7 +172,7 @@ void EditorWorkspace::Place(const Window& panel)
 	const float margin = ImMin(16.f, room.y * .03f);
 	const ImVec2 limit = ImMax(room - ImVec2(margin, margin) * 2, ImVec2(1, 1));
 	// Leave room on both sides for the Inspector and Ember Chat even in a smaller editor window.
-	const float sideWidth = ImMin(ImClamp(room.x * .27f, 340.f, 510.f), ImMax(280.f, room.x * .31f));
+	const float sideWidth = ImClamp(room.x * .27f, 340.f, 510.f);
 	const float centerWidth = ImClamp(limit.x - 2 * sideWidth - margin, 260.f, 410.f);
 	ImVec2 size = ImMin(limit, {780, 560});
 	ImVec2 pivot(.5f, .5f);
@@ -181,7 +181,9 @@ void EditorWorkspace::Place(const Window& panel)
 	{
 		const ImGuiWindow* scene = ImGui::FindWindowByName("Scene");
 		if (scene && scene->Active) offset.y += SceneToolbar::Height();
-		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
+		const float aboveCenter = room.y * .5f - offset.y;
+		const float height = ImMin(aboveCenter, ImMax(225.f, room.y * .38f));
+		size = ImMin(limit, {centerWidth, ImMax(150.f, height)});
 		pivot.y = 0;
 	}
 

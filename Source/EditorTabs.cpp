@@ -1,7 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorTabs.h"
 #include "PanelEditor.h"
-#include "EditorDrawer.h"
+#include "EditorTitleBar.h"
 
 #include <algorithm>
 #include <utility>
@@ -104,7 +104,7 @@ void EditorTabs::DrawTab(PanelEditor* editor)
 	const ImVec2 mouse = ImGui::GetMousePos();
 	const float height = StripHeight();
 	if (mouse.y > corner.y - height && mouse.y < corner.y + 2 * height) return;
-	editor->Float(mouse - ImVec2(90, EditorDrawer::HeaderHeight() * .5f), true);
+	editor->Float(mouse - ImVec2(90, EditorTitleBar::Height() * .5f), true);
 }
 
 void EditorTabs::DropTarget()
@@ -114,13 +114,22 @@ void EditorTabs::DropTarget()
 		editor->Dock();
 		return;
 	}
-	const std::vector<PanelEditor*>::const_iterator moving = std::ranges::find_if(editors, &PanelEditor::Dragged);
-	if (moving == editors.end()) return;
-
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float height = StripHeight();
 	const float top = viewport->WorkPos.y - height;
 	const ImRect strip(viewport->Pos.x, top, viewport->Pos.x + viewport->Size.x, top + height);
+	for (PanelEditor* editor : editors)
+	{
+		if (editor->DroppedOn(strip))
+		{
+			editor->Dock();
+			return;
+		}
+	}
+
+	const std::vector<PanelEditor*>::const_iterator moving = std::ranges::find_if(editors, &PanelEditor::Dragged);
+	if (moving == editors.end()) return;
+
 	if (!strip.Contains(ImGui::GetMousePos())) return;
 	dropped = *moving;
 	ImDrawList* draw = ImGui::GetForegroundDrawList(viewport);

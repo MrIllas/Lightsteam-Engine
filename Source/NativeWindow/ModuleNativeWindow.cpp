@@ -31,8 +31,8 @@ bool ModuleNativeWindow::Init()
 	else
 	{
 		LOG(LOG_TYPE::ENGINE, "INIT: SDL Vulkan window.");
-		if (!app->game) nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE;
-		if (auto game = app->game)
+		if (app->editor) nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS;
+		if (const GameConfig* game = app->game)
 		{
 			nativeWindowProps->title = game->product;
 			nativeWindowProps->w = game->width;
@@ -97,13 +97,11 @@ void ModuleNativeWindow::LoadSettingsData(pugi::xml_node& load)
 	nativeWindowProps->fullScreenDesktop = load.child("FullscreenDesktop").attribute("value").as_bool();
 	nativeWindowProps->fullscreen = load.child("Fullscreen").attribute("value").as_bool();
 	nativeWindowProps->resizable = load.child("Resizable").attribute("value").as_bool(true);
-	nativeWindowProps->borderless = load.child("Borderless").attribute("value").as_bool();
 
-	auto& props = *nativeWindowProps;
+	NativeWindowProperties& props = *nativeWindowProps;
 	placement.Load(load, props.wMin, props.hMin);
 	props.w = placement.width;
 	props.h = placement.height;
-	props.ToggleBorderless();
 	props.ToggleResizable();
 	SDL_SetWindowSize(props.window, props.w, props.h);
 	SDL_SetWindowPosition(props.window, placement.x, placement.y);
@@ -117,17 +115,16 @@ void ModuleNativeWindow::LoadSettingsData(pugi::xml_node& load)
 
 void ModuleNativeWindow::SaveSettingsData(pugi::xml_node& save)
 {
-	auto& props = *nativeWindowProps;
+	NativeWindowProperties& props = *nativeWindowProps;
 	placement.Capture(props.window);
 	placement.Save(save);
-	const auto flags = SDL_GetWindowFlags(props.window);
+	const SDL_WindowFlags flags = SDL_GetWindowFlags(props.window);
 	const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
 	const bool exclusive = fullscreen && SDL_GetWindowFullscreenMode(props.window);
 	WindowPlacement::GetField(save, "Brightness") = props.brightness;
 	WindowPlacement::GetField(save, "FullscreenDesktop") = fullscreen && !exclusive;
 	WindowPlacement::GetField(save, "Fullscreen") = exclusive;
 	WindowPlacement::GetField(save, "Resizable") = props.resizable;
-	WindowPlacement::GetField(save, "Borderless") = props.borderless;
 }
 
 #pragma endregion Save& Load of Settings

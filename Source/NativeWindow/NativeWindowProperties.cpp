@@ -79,9 +79,4 @@ void NativeWindowProperties::ToggleResizable()
 	SDL_SetWindowResizable(window, resizable);
 }
 
-void NativeWindowProperties::ToggleBorderless()
-{
-	SDL_SetWindowBordered(window, !borderless);
-}
-
 NativeWindowProperties* NativeWindowProperties::nativeWindowProps = nullptr;

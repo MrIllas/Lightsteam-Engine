@@ -48,6 +48,7 @@ public:
 	void Hide();
 	void EndFrame();
 	void Start() override;
+	bool HasOptions() const override { return true; }
 	void DrawOptions() override;
 	void LoadSettings(const pugi::xml_node& settings) override;
 	void SaveSettings(pugi::xml_node settings) const override;
