@@ -886,27 +886,27 @@ void WindowVault::ImportFiles()
 	std::map<std::string, std::string> targets, ids;
 	std::set<std::string> reserved;
 	std::map<const Copy*, std::string> planned;
-	for (const auto& copy : transfer.files)
+	for (const Copy& copy : transfer.files)
 	{
 		if (!copy.include || (copy.conflict && (copy.choice == 0 || copy.choice == 1))) continue;
 		if (!reserved.insert(LowerCase(copy.destination)).second)
 			throw std::runtime_error("Choose Rename for duplicate destinations.");
 	}
-	for (const auto& copy : transfer.files)
+	for (const Copy& copy : transfer.files)
 	{
 		if (!copy.include || (copy.conflict && copy.choice == 0)) continue;
-		auto source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
+		Path source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
 		if (Version(source) != copy.observed) throw std::runtime_error("Source changed. Review the selection again.");
-		for (const auto& [path, observed] : copy.inputs)
+		for (const std::pair<const std::string, std::string>& dependency : copy.inputs)
 		{
-			const auto root = transfer.toVault ? SelectionRoot(source, copy.relative) : catalog.root;
-			const auto input = CheckedPath(root, Utf8(Native(path).lexically_relative(root)));
-			if (Version(input) != observed) throw std::runtime_error("A model dependency changed. Review the selection again.");
+			const Path root = transfer.toVault ? SelectionRoot(source, copy.relative) : catalog.root;
+			const Path input = CheckedPath(root, Utf8(Native(dependency.first).lexically_relative(root)));
+			if (Version(input) != dependency.second) throw std::runtime_error("A model dependency changed. Review the selection again.");
 		}
-		auto target = copy.destination;
+		std::string target = copy.destination;
 		if (copy.conflict && copy.choice == 1)
 		{
-			auto name = Native(target);
+			const Path name = Native(target);
 			for (int n = 2; reserved.contains(LowerCase(target)) || fs::exists(destination(target)) ||
 				(!transfer.toVault && fs::exists(Native(target + ".meta"))); ++n)
 			{
@@ -914,12 +914,12 @@ void WindowVault::ImportFiles()
 			}
 			reserved.insert(LowerCase(target));
 		}
-		for (const auto& dependency : copy.dependencies)
+		for (const std::string& dependency : copy.dependencies)
 		{
 			if (!targets.contains(dependency)) throw std::runtime_error("Include the required dependency: " + dependency);
 			if (transfer.toVault && copy.inputs.contains(dependency))
 			{
-				const auto relative = Native(dependency).lexically_relative(source.parent_path());
+				const Path relative = Native(dependency).lexically_relative(source.parent_path());
 				if ((Native(target).parent_path() / relative).lexically_normal() != Native(targets.at(dependency)))
 					throw std::runtime_error("Choose a folder where the original glTF dependency names are available.");
 			}
@@ -932,13 +932,13 @@ void WindowVault::ImportFiles()
 	}
 	Paths changed;
 	std::map<std::string, Json> metadata;
-	for (auto& copy : transfer.files)
+	for (Copy& copy : transfer.files)
 	{
 		if (!copy.include || (copy.conflict && copy.choice == 0)) continue;
-		auto source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
+		Path source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
 		if (Version(source) != copy.observed) throw std::runtime_error("Source changed. Review the selection again.");
-		const auto& target = planned.at(&copy);
-		auto dest = destination(target);
+		const std::string& target = planned.at(&copy);
+		const Path dest = destination(target);
 		bool replace = copy.conflict && copy.choice == 2;
 		bool reuse = copy.conflict && copy.choice == 3;
 		if (replace && (copy.existing.empty() || Version(dest) != copy.existing))
@@ -954,13 +954,13 @@ void WindowVault::ImportFiles()
 		fs::create_directories(dest.parent_path());
 		if (transfer.toVault)
 		{
-			auto data = Record(catalog, target);
-			auto existing = data.value("ids", Paths{});
-			auto settings = MappedSettings(copy.settings, ids);
+			const Json data = Record(catalog, target);
+			const Paths existing = data.value("ids", Paths{});
+			const Json settings = MappedSettings(copy.settings, ids);
 			if (reuse && (!SameAsset(source, dest, ids, existing) ||
 				(!settings.empty() && VaultSettings(target, data) != settings)))
 				throw std::runtime_error("Existing Vault asset no longer matches.");
-			auto canonical = copy.ids;
+			Paths canonical = copy.ids;
 			if ((replace || reuse) && !existing.empty())
 			{
 				MapIds(ids, copy.ids, existing, target);
@@ -968,7 +968,7 @@ void WindowVault::ImportFiles()
 			}
 			if (!reuse)
 			{
-				const auto remapped = Remapped(source, ids, canonical.empty() ? "" : canonical.front());
+				const std::string remapped = Remapped(source, ids, canonical.empty() ? "" : canonical.front());
 				if (replace) GameFiles::Replace(dest, remapped.empty() ? GameFiles::Read(source) : remapped);
 				else if (!remapped.empty())
 				{
@@ -982,8 +982,8 @@ void WindowVault::ImportFiles()
 			if (!reuse || existing.empty())
 			{
 				Json entry = {{"ids", copy.ids.empty() ? Paths{} : canonical}, {"dependencies", Json::array()}};
-				SaveSettings(entry, settings);
-				for (const auto& dependency : copy.dependencies) entry["dependencies"].push_back(targets.at(dependency));
+				AssetVault::SaveSettings(entry, settings);
+				for (const std::string& dependency : copy.dependencies) entry["dependencies"].push_back(targets.at(dependency));
 				metadata[target] = std::move(entry);
 				changed.push_back(target);
 			}
@@ -1004,7 +1004,7 @@ void WindowVault::ImportFiles()
 				if (id.empty()) throw std::runtime_error("Refresh Library before replacing this asset.");
 				if (reuse)
 				{
-					const auto data = ReadSidecar(dest);
+					const Json data = ReadSidecar(dest);
 					if (!SameAsset(source, dest, ids, ResourceIds(data)) ||
 						(!copy.settings.empty() && MappedSettings(copy.settings, ids) != ProjectSettings(target, data)))
 						throw std::runtime_error("Existing asset no longer matches.");
@@ -1017,7 +1017,7 @@ void WindowVault::ImportFiles()
 			metadata[copy.source]["imports"][id] = copy.observed;
 			if (copy.extraction.mode != ExtractMode::Complete)
 			{
-				auto& record = metadata[copy.source]["extractions"][id];
+				Json& record = metadata[copy.source]["extractions"][id];
 				record = {{"file", target}, {"parts", copy.extraction.parts}};
 				if (copy.extraction.mode == ExtractMode::Clip)
 				{
@@ -1029,26 +1029,27 @@ void WindowVault::ImportFiles()
 	}
 	if (!changed.empty())
 	{
-		catalog.Edit(changed, [&](auto& file, Json& data)
+		catalog.Edit(changed, [&](const std::string& file, Json& data)
 		{
 			if (transfer.toVault)
 			{
-				const auto& entry = metadata.at(file);
+				const Json& entry = metadata.at(file);
 				// Replacing the source bytes from Explorer carries no new project settings.
 				if (entry.at("ids").empty() && data.contains("ids") && !data.at("ids").empty()) return;
 				if (VaultSettings(file, data) != VaultSettings(file, entry) && data.contains("imports"))
 				{
-					for (auto& version : data.at("imports")) version = "";
+					for (Json& version : data.at("imports")) version = "";
 				}
-				SaveSettings(data, entry);
+				AssetVault::SaveSettings(data, entry);
 				data.update(entry);
 			}
 			else data.merge_patch(metadata.at(file));
 		});
 		if (scenePreviews)
 		{
-			for (const auto& [source, target] : targets)
+			for (const std::pair<const std::string, std::string>& entry : targets)
 			{
+				const std::string& target = entry.second;
 				if (Extension(target) != ".sc") continue;
 				if (!transfer.toVault)
 				{
@@ -1069,14 +1070,14 @@ void WindowVault::ImportFiles()
 		else
 		{
 			std::map<std::string, Paths> owners;
-			for (auto& choice : transfer.licenses)
+			for (const Association& choice : transfer.licenses)
 			{
 				if (choice.link && targets.contains(choice.asset)) owners[choice.source].push_back(targets.at(choice.asset));
 			}
-			for (auto& choice : transfer.licenses)
+			for (const Association& choice : transfer.licenses)
 			{
 				if (!owners.contains(choice.source)) continue;
-				auto file = Native(choice.source);
+				const Path file = Native(choice.source);
 				if (Version(file) != choice.version) throw std::runtime_error("License changed. Review the association again.");
 				catalog.ChangeLicense(owners.at(choice.source), file, {}, choice.destination);
 				owners.erase(choice.source);

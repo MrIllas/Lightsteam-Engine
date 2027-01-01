@@ -1,22 +1,50 @@
 # Vault
 
-In Project Manager, select **Vault** in the upper-right corner to browse, add, preview and tag local assets. Choose **Back** to return to the project list.
+Vault keeps reusable assets in `Documents\Lightsteam\Vault` and shares them across projects.
+For files from a conversation, see [Ember's Vault](Ember-Chat.md#embers-vault).
 
-To import assets into a project, open it and choose **Panels > Vault**. Vault shows the local files in `Documents\Lightsteam\Vault` across projects. **Ember's Vault** in [Ember Chat](Ember-Chat.md) holds conversation files for the current project.
+In an open project, choose **Editors > Vault**. Vault opens as a tab beside **Scene**.
+Drag the Vault tab down to give it its own window. Drag the window title back to the tabs
+to dock it again.
+
+- **Categories** filters the collection across all folders. Choose **All Assets** to clear the filter.
+- **Assets** lets you search, sort and select files. The bar below the grid shows counts and progress.
+- **Preview** shows the selected asset and its viewing or playback controls.
+- **Details** shows the filename, category, properties, tags and available import options.
+
+Drag panel tabs to rearrange them. Use **+** on a panel's tab bar to reopen a panel or move
+one there. The last panel stays open.
+
+Without a project, choose **Vault** in the upper-right corner of Project Manager. You can
+browse, add, preview and tag assets on a single page. Use the dropdown beside **+** to
+choose a category. Choose **Back** to return to the project list.
 
 ## Add and find assets
 
-Select the **+** icon or drop files or folders from Explorer or the project's [Library](Library.md). Check the destination and select **Add to Vault**. Vault scans the collection in the background when the editor starts or when you first open Vault in Project Manager. After that, Vault watches for changes in Explorer and updates the affected files and folders. Use **Refresh** for a full scan if an item is missing.
+Choose **Add** on the Vault toolbar, or **+** in Project Manager, to pick files or folders.
+You can also drop files or folders from Explorer onto Vault or drag them from the project's
+[Library](Library.md) into the **Assets** grid. Check the destination and choose **Add to Vault**.
+Choose **Open in Explorer** to see the collection on disk. In a narrow editor, open **More**
+for this command and the tagging tools.
+
+Vault scans the collection in the background when the editor starts or when you first open
+Vault in Project Manager. It watches for changes in Explorer and updates the affected files
+and folders. Use **Refresh** for a full scan if an item is missing.
 
 You can browse, search, filter and preview assets as soon as they appear. New results appear in batches below the existing results. During a refresh, Vault keeps the previous results visible until it can confirm which files have disappeared. When indexing finishes, Vault applies the final sort and enables imports and tag edits for the new items.
 
 The bottom bar shows how many files Vault has found while **Scanning**. Once the total is known, **Indexing** shows the number processed and the total for this update. Hover over the ring or count to see the percentage. The count includes license files and ignores folders, the internal cache and any filters you have set. The indicator disappears when the update finishes.
 
-Use the dropdown beside **+** to choose a category across all folders. It shows the current category's icon and name. Choose **All Assets** to clear the category filter. In a narrow window, search, **Filter** and **Refresh** move to the next row.
+Vault adds files and folders at the root of the collection. When you add a folder, each file
+keeps its relative path. Choose **Add > New folder** to create a folder. Right-click an asset
+to rename it, move it to a folder or send it to the Recycle Bin. **Move to Recycle Bin** removes
+every selected asset and any license file that only those assets use. An animation clip belongs
+to its model file and cannot be removed on its own. Changes to originals affect the collection
+in every open editor.
 
-Vault adds files and folders at the root of the collection. When you add a folder, each file keeps its relative path. Choose **New folder** from the **+** menu to create a folder. Right-click an asset to rename it, move it to a folder or send it to the Recycle Bin. **Move to Recycle Bin** removes every selected asset, and any license file that only those assets use. An animation clip belongs to its model file and cannot be removed on its own. Changes to originals affect the collection in every open editor.
-
-Open the window options and drag **Zoom** all the way left for a list. Drag right for larger thumbnails. Vault and Library remember their zoom levels separately.
+Drag the slider below **Assets** all the way left for a list or right for larger thumbnails.
+In Project Manager, use **Zoom** in the options menu. Vault and Library remember their
+zoom levels separately.
 
 Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to select a range. Drag from an empty area to select with a box. Hold Shift to add to the selection or Ctrl to toggle it. **Escape** cancels the box.
 
@@ -24,13 +52,17 @@ Search ranks matches in paths, categories and tags. Use **Filter** to choose a f
 
 ## Inspect an asset
 
-Select an asset to see its filename and category above the preview. Drag with the left mouse button to orbit a model or pan an image. Scroll over the preview to zoom and double-click to reset the view.
+Select an asset in **Assets**. Drag with the left mouse button in **Preview** to orbit a model
+or pan an image. Scroll over the preview to zoom and double-click to reset the view.
 
-For models, animations and skeletons, drag the bottom edge of the preview to adjust its height. Expand **Viewport** below it to switch **Floor**, **Grid** and **Skybox** on or off independently. The editor and Project Manager remember these settings and the preview height for each Vault.
+Drag the border of **Preview** to resize the panel. In Project Manager, drag the bottom edge
+of a model preview to adjust its height. Use **Floor**, **Grid** and **Skybox** above the
+model to switch each one on or off. The editor and Project Manager share these settings
+for each Vault.
 
 The floor stays at the starting pose's ground level during playback. Orbit below it to inspect the underside of a model. The floor and grid reappear when you move back above them.
 
-Expand **Details** below the preview to see the folder, file size and any available properties such as triangle count or texture dimensions. **Folder** starts at **Vault** and ends at the folder containing the file. In an open project, **Project** shows whether you have imported the asset. Choose **Show in Library** to find the imported copy.
+Expand **Details** to see the folder, file size and any available properties such as triangle count or texture dimensions. **Folder** starts at **Vault** and ends at the folder containing the file. In an open project, **Project** shows whether you have imported the asset. Choose **Show in Library** to find the imported copy.
 
 WAV, MP3, FLAC and Ogg Vorbis files have a read-only waveform with playback, seeking, looping and preview volume. Import them into the Library to edit [clip settings](Audio-Mixer.md#clips-and-loops). Other audio and video previews depend on installed Windows codecs.
 
@@ -44,13 +76,13 @@ Hover over a clip to play a small preview. Select it to see the full preview. In
 
 Use the arrows beside **Play** to step one frame at a time. The outer buttons jump to the start or end. The frame and time readouts follow the playhead. Adjust the speed or toggle **Loop** to review the motion.
 
-**In Place** keeps the character from traveling across the floor. When the rig has a dedicated motion root, it also keeps the starting direction. Jumps and limb movement remain visible. Turn it off to preview the original path and turns. **Show Skeleton** draws the joints over the character.
+**In place** keeps the character from traveling across the floor. When the rig has a dedicated motion root, it also keeps the starting direction. Jumps and limb movement remain visible. Turn it off to preview the original path and turns. **Skeleton** draws the joints over the character.
 
 The **Preview mesh** list and search show only **Compatible** models whose joint names match the animation. Check the pose because models can have different proportions. Choose **Original mesh** to return to the source model when available, or **Skeleton only** to inspect motion without a mesh.
 
 You can also drop a skinned model onto the picker. Vault can try to retarget a model with similar joint names. If the skeleton is incompatible, the current preview stays in place. Vault remembers the choice for that skeleton. For a motion-only file, Vault first tries a saved character and then nearby models from the pack.
 
-Expand **Materials** to switch textures on or off for the whole model or for individual maps. Vault uses embedded images and looks for linked images in the pack. If a link is missing or ambiguous, choose a texture or drop it onto a map. **Restore original** clears a saved assignment. The metallic and roughness channels share one map.
+In **Details**, expand **Materials** to switch textures on or off for the whole model or for individual maps. Vault uses embedded images and looks for linked images in the pack. If a link is missing or ambiguous, choose a texture or drop it onto a map. **Restore original** clears a saved assignment. The metallic and roughness channels share one map.
 
 For models with multiple objects, expand **Objects**. Toggle a branch, select **Solo** to isolate it or choose **Show all**. Multiple material slots on one object stay together.
 
@@ -83,9 +115,18 @@ The project Inspector opens the original through the Vault catalog. Imports and 
 
 ## Tag assets
 
-Expand **Tags** and click a tag to search for it. Vault derives automatic tags from filenames and folders. Assigned tags have a highlighted outline. Enter comma-separated tags and choose **Add** to assign them to the selection. Use the **×** beside a tag to remove it from all selected assets. Choose **Rename tag across Vault** from the window options to update a tag throughout the collection.
+In **Details**, expand **Tags** and click a tag to search for it. Vault derives automatic tags
+from filenames and folders. Assigned tags have a highlighted outline. Enter comma-separated
+tags and choose **Add** beside the field to assign them to the selection. Use the **×** beside
+a tag to remove it from all selected assets. Choose **Rename Tag** on the toolbar to update a
+tag throughout the collection.
 
-Choose **Suggest Tags with Ember** from the window options. Select a scope and a configured model. Review which files the model can inspect before sending. A remote provider receives the eligible content and may charge for each request. The operation runs separately from chat.
+Choose **Suggest Tags** on the toolbar. In Project Manager, open the options menu for
+**Suggest Tags with Ember** and **Rename tag across Vault**.
+
+For suggestions, select a scope and a configured model. Check the scope and provider before
+sending. A remote provider receives the eligible content and may charge for each request.
+The operation runs separately from chat.
 
 The **Tagging** ring in the bottom bar fills as suggestions arrive. Hover over the ring or label for tagged, failed and skipped counts. Click either to check progress or cancel.
 
@@ -95,9 +136,13 @@ Keep the hidden `.lightsteam` folder with the collection when transferring it to
 
 ## Import copies
 
-Select assets and click **Import** in the bottom-right corner or drag them to a writable Library folder. When you select several assets, the button shows the total selection, for example **Import (3)**. You need at least one supported asset to start an import.
+In an open project, select assets and click **Import** on the Vault toolbar or drag them
+to a writable Library folder. Drag to the status bar to open the Library if it is closed.
+When you select several assets, the button shows the total selection, for example **Import (3)**.
+You need at least one supported asset to start an import.
 
-For one selected model or clip, choose the import mode below the preview before clicking **Import**. The available modes depend on the source.
+For one selected model or clip, choose the **Import** mode in **Details** before clicking
+**Import** on the toolbar. The available modes depend on the source.
 
 | Mode | Project copy |
 | --- | --- |

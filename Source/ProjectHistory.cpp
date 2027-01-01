@@ -2623,14 +2623,14 @@ bool ProjectHistory::CanEdit() const
 
 void ProjectHistory::Shortcuts()
 {
-	auto* ctx = ImGui::GetCurrentContext();
-	auto* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
+	const ImGuiContext* ctx = ImGui::GetCurrentContext();
+	const ImGuiWindow* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
 	const bool available = CanEdit();
 	// The empty search box of the object picker has no use for these keys.
 	const Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 	const bool typing = picker.HasFocus() ? picker.IsSearching() : ctx->IO.WantTextInput || ctx->ActiveId;
 	const bool keyboard = available && !typing &&
-		(!nav || nav != ImGui::FindWindowByName("Code Editor")) &&
+		!code.Owns(nav) &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 	if (keyboard)
 	{
@@ -2639,15 +2639,16 @@ void ProjectHistory::Shortcuts()
 	}
 }
 
-void ProjectHistory::Menu(AssetEditor* editor)
+void ProjectHistory::Menu(PanelEditor* editor)
 {
 	const bool available = CanEdit();
 	if (!ImGui::BeginMenu("Edit")) return;
-	if (editor)
+	if (AssetEditor* asset = dynamic_cast<AssetEditor*>(editor))
 	{
-		editor->HistoryMenu();
+		asset->HistoryMenu();
+		ImGui::Separator();
 	}
-	else
+	else if (!editor)
 	{
 		for (bool redo : {false, true})
 		{
@@ -2656,8 +2657,8 @@ void ProjectHistory::Menu(AssetEditor* editor)
 			if (group) label += " " + group->value("label", "");
 			if (ImGui::MenuItem(label.c_str(), redo ? "Ctrl+Y" : "Ctrl+Z", false, available && group)) Request(0, redo);
 		}
+		ImGui::Separator();
 	}
-	ImGui::Separator();
 	if (ImGui::MenuItem("Refresh Assets", nullptr, false, available)) Perform([&] { Refresh(); });
 	ImGui::EndMenu();
 }

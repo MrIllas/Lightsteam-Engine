@@ -39,9 +39,9 @@ namespace
 		const float end = ImGui::GetItemRectMin().x + ImGui::GetContentRegionAvail().x;
 		const float separator = ImGui::CalcTextSize(">").x;
 		size_t start = 0;
-		for (auto slash = path.find('/'); slash != std::string::npos; slash = path.find('/', start))
+		for (size_t slash = path.find('/'); slash != std::string::npos; slash = path.find('/', start))
 		{
-			const auto name = path.substr(start, slash - start);
+			const std::string name = path.substr(start, slash - start);
 			const float width = separator + ImGui::CalcTextSize(name.c_str()).x + 2 * gap;
 			if (ImGui::GetItemRectMax().x + width <= end) ImGui::SameLine(0, gap);
 			ImGui::TextDisabled(">");
@@ -54,7 +54,7 @@ namespace
 
 	void ClipProperties(const ResourceAudioClip& clip)
 	{
-		const auto& info = clip.settings;
+		const Audio::Json& info = clip.settings;
 		const double seconds = info.value("seconds", 0.);
 		const int rate = info.value("rate", 0);
 		const int channels = info.value("channels", 0);
@@ -74,7 +74,7 @@ namespace
 		PropertyRow("Rights");
 		if (ImGui::TreeNodeEx("Font license", ImGuiTreeNodeFlags_NoTreePushOnOpen))
 		{
-			for (const auto* field : {&font.copyright, &font.license, &font.url})
+			for (const std::string* field : {&font.copyright, &font.license, &font.url})
 			{
 				if (!field->empty()) ImGui::TextWrapped("%s", field->c_str());
 			}
@@ -90,11 +90,11 @@ namespace
 
 	TagAction TagButton(const std::string& tag, bool assigned, bool editable, float width, float& used)
 	{
-		const auto& style = ImGui::GetStyle();
+		const ImGuiStyle& style = ImGui::GetStyle();
 		const float height = ImGui::GetFrameHeight();
 		const float gap = style.ItemInnerSpacing.x;
-		auto* draw = ImGui::GetWindowDrawList();
-		const auto text = ImGui::CalcTextSize(tag.c_str());
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const ImVec2 text = ImGui::CalcTextSize(tag.c_str());
 		const float suffix = editable ? height : style.FramePadding.x;
 		const float size = std::min(width, text.x + style.FramePadding.x + gap + suffix);
 		if (used > 0 && used + gap + size <= width)
@@ -105,8 +105,8 @@ namespace
 		else used = 0;
 		used += size;
 		ImGui::PushID(tag.c_str());
-		const auto start = ImGui::GetCursorScreenPos();
-		const auto end = start + ImVec2(size, height);
+		const ImVec2 start = ImGui::GetCursorScreenPos();
+		const ImVec2 end = start + ImVec2(size, height);
 		const float label = editable ? std::max(1.f, size - height) : size;
 		const bool clicked = ImGui::InvisibleButton("##searchTag", {label, height}, ImGuiButtonFlags_EnableNav);
 		const bool search = ImGui::IsItemHovered();
@@ -122,17 +122,17 @@ namespace
 		}
 		if (search || remove) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
-		const auto fill = search || remove ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
+		const ImGuiCol fill = search || remove ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
 		draw->AddRectFilled(start, end, ImGui::GetColorU32(fill), style.FrameRounding);
-		const auto edge = assigned ? ImGuiCol_TextLink : ImGuiCol_Border;
+		const ImGuiCol edge = assigned ? ImGuiCol_TextLink : ImGuiCol_Border;
 		draw->AddRect(start, end, ImGui::GetColorU32(edge), style.FrameRounding);
-		const auto pos = start + style.FramePadding;
-		const auto limit = end - ImVec2(suffix, 0);
+		const ImVec2 pos = start + style.FramePadding;
+		const ImVec2 limit = end - ImVec2(suffix, 0);
 		ImGui::RenderTextEllipsis(draw, pos, limit, limit.x, tag.c_str(), nullptr, &text);
 		if (editable)
 		{
-			const auto center = end - ImVec2(height, height) * .5f;
-			const auto tint = ImGui::GetColorU32(remove ? ImGuiCol_TextLink : ImGuiCol_TextDisabled);
+			const ImVec2 center = end - ImVec2(height, height) * .5f;
+			const ImU32 tint = ImGui::GetColorU32(remove ? ImGuiCol_TextLink : ImGuiCol_TextDisabled);
 			const float r = ImGui::GetFontSize() * .19f;
 			draw->AddLine(center - ImVec2(r, r), center + ImVec2(r, r), tint, 1.4f);
 			draw->AddLine(center - ImVec2(-r, r), center + ImVec2(-r, r), tint, 1.4f);
@@ -144,9 +144,9 @@ namespace
 	}
 }
 
-void WindowVault::Properties(const Asset& item, ImVec2 previewSize, const FontInformation* font)
+void WindowVault::Properties(const Asset& item)
 {
-	const auto path = Imported(item);
+	const std::string path = Imported(item);
 	const bool changed = !path.empty() && item.metadata.at("imports").value(library->identify(path), "") != item.version;
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float label = std::min(width * .43f, std::max(width * .26f, ImGui::CalcTextSize("Sample rate").x));
@@ -160,7 +160,7 @@ void WindowVault::Properties(const Asset& item, ImVec2 previewSize, const FontIn
 		Property("File size", SizeLabel(item.bytes));
 		if (mesh)
 		{
-			if (const auto* take = mesh->Current())
+			if (const Animation::Clip* take = mesh->Current())
 			{
 				Property("Duration", std::format("{:.2f} s", take->length));
 				Property("Tracks", TokenCount(take->tracks.size()));
@@ -223,17 +223,17 @@ void WindowVault::TagsPanel(const Asset& item)
 		catch (const std::exception& e) { message = e.what(); }
 	};
 	const size_t count = item.automatic.size() + item.tags.size();
-	const auto title = std::format("Tags  {}###VaultTags", count);
+	const std::string title = std::format("Tags  {}###VaultTags", count);
 	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
 	const bool editable = SelectionReady();
 	if (editable && selected.size() > 1) ImGui::TextWrapped("Apply changes to %zu selected assets", selected.size());
 	const float width = ImGui::GetContentRegionAvail().x;
 	float used = 0;
-	for (const auto* tags : {&item.automatic, &item.tags})
+	for (const Paths* tags : {&item.automatic, &item.tags})
 	{
-		for (const auto& tag : *tags)
+		for (const std::string& tag : *tags)
 		{
-			const auto action = TagButton(tag, tags == &item.tags, editable, width, used);
+			const TagAction action = TagButton(tag, tags == &item.tags, editable, width, used);
 			if (action == TagAction::Search)
 			{
 				filter.search = tag;
@@ -260,8 +260,9 @@ void WindowVault::TagsPanel(const Asset& item)
 	if (!tagText.empty())
 	{
 		int count = 0;
-		for (auto& [tag, uses] : catalog.Data().vocabulary)
+		for (const std::pair<const std::string, size_t>& suggestion : catalog.Data().vocabulary)
 		{
+			const std::string& tag = suggestion.first;
 			if (!tag.starts_with(LowerCase(tagText))) continue;
 			if (ImGui::SmallButton(tag.c_str())) tagText = tag;
 			if (++count == 6) break;

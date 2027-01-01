@@ -77,7 +77,7 @@ void EditorProperties::Delete()
 
 void EditorProperties::SwitchColorMode()
 {
-	auto& style = ImGui::GetStyle();
+	ImGuiStyle& style = ImGui::GetStyle();
 	EditorTheme::Apply(colorMode, style);
 	if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
 	{
@@ -137,10 +137,10 @@ void ModuleEditor::LoadIcons()
 	// Keys are stable ImGui labels. Aliases share the same texture.
 	auto load = [this](const char* file, std::initializer_list<std::string_view> labels, bool monochrome = true)
 	{
-		auto handle = TextureImporter::ImportResourceIcon(std::string("Resources/icons/") + file, monochrome);
+		int handle = TextureImporter::ImportResourceIcon(std::string("Resources/icons/") + file, monochrome);
 		if (!handle) return;
 		iconTextures.push_back(handle);
-		for (auto label : labels)
+		for (std::string_view label : labels)
 		{
 			icons.emplace(label, handle);
 		}
@@ -205,7 +205,7 @@ void ModuleEditor::LoadIcons()
 
 uint64_t ModuleEditor::Icon(std::string_view label) const
 {
-	auto it = icons.find(label);
+	std::unordered_map<std::string_view, unsigned int>::const_iterator it = icons.find(label);
 	return it == icons.end() ? 0 : Graphics::UiTexture(it->second);
 }
 
@@ -218,19 +218,19 @@ bool ModuleEditor::Start()
 	});
 
 	// Create Windows
-	auto* configuration = new WindowConfiguration(*ai);
+	WindowConfiguration* configuration = new WindowConfiguration(*ai);
 	windows.emplace_back(configuration);
 	projectSettings = new WindowProjectSettings(*app->scene);
 	windows.emplace_back(projectSettings);
-	auto* scene = SceneProperties::Instance();
+	SceneProperties* scene = SceneProperties::Instance();
 	scene->scenePath = Projects::StartupScene(projectSettings->settings, projectSettings->loaded);
 	if (scene->scenePath == "Assets/Scenes/Main.sc") Projects::PrepareRenderingShowcase(*app->resources);
 	scene->loadSceneRequest = true;
 	if (scene->scenePath == "Assets/Scenes/Main.sc")
 	{
-		auto* root = FileSystemProperties::Instance()->rootFolder;
+		ProjectFolder* root = FileSystemProperties::Instance()->rootFolder;
 		ProjectManager::FolderSystemUpdate(root, true);
-		for (auto* folder : root->children)
+		for (ProjectFolder* folder : root->children)
 		{
 			if (folder->path == "Assets/Scenes") ProjectManager::FolderSystemUpdate(folder);
 		}
@@ -242,7 +242,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(console);
 	windows.emplace_back(sceneView);
 	windows.emplace_back(gameView);
-	auto* hierarchy = new WindowHierarchy();
+	WindowHierarchy* hierarchy = new WindowHierarchy();
 	gameView->revealCamera = [this, hierarchy](GameObject* object)
 	{
 		hierarchy->Reveal(object);
@@ -250,13 +250,13 @@ bool ModuleEditor::Start()
 	};
 	hierarchy->createEmber = [this](GameObject* parent) { Primitives::PlaceEmber(*app->resources, parent); };
 	windows.emplace_back(hierarchy);
-	auto* library = new WindowLibrary(thumbnails);
+	WindowLibrary* library = new WindowLibrary(thumbnails);
 	drawer = library;
 	eProps->objectPicker.library = library;
 	eProps->objectPicker.thumbnails = &thumbnails;
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
 	windows.emplace_back(library);
-	auto* usages = new WindowUsages();
+	WindowUsages* usages = new WindowUsages();
 	windows.emplace_back(usages);
 	library->revealLibrary = [this, library] { OpenPanel(*library); };
 	library->findUsages = [this, usages](const std::string& path)
@@ -277,16 +277,16 @@ bool ModuleEditor::Start()
 	};
 	usages->revealSettings = [this] { OpenPanel(*projectSettings); };
 	eProps->codeEditor = new WindowCodeEditor(*app);
-	windows.emplace_back(eProps->codeEditor);
+	AddEditor(*eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
 	vaultWindow = new WindowVault(*ai, *app->audio, &ember->Vault());
 	vaultWindow->directory = vaultDirectory;
 	vaultWindow->scenePreviews = &thumbnails.scenes;
-	windows.emplace_back(vaultWindow);
+	AddEditor(*vaultWindow);
 	audioMixer = new WindowAudioMixer(*projectSettings);
 	windows.emplace_back(audioMixer);
-	auto* lighting = new WindowLighting(*app->scene);
+	WindowLighting* lighting = new WindowLighting(*app->scene);
 	windows.emplace_back(lighting);
 	eProps->openLighting = [this, lighting] { OpenPanel(*lighting); };
 	WindowPostProcessing* postProcessing = new WindowPostProcessing(*app->scene);
@@ -382,7 +382,7 @@ bool ModuleEditor::CleanUp()
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
 	app->canQuit = nullptr;
-	if (auto* context = ImGui::GetCurrentContext())
+	if (ImGuiContext* context = ImGui::GetCurrentContext())
 	{
 		ImGui::SetLabelIconProvider(nullptr, nullptr);
 		maximizer.Restore();
@@ -390,7 +390,7 @@ bool ModuleEditor::CleanUp()
 		workspace.BeforeFrame();
 		if (!app->SaveOnExit()) context->IO.IniFilename = nullptr;
 	}
-	for (auto handle : iconTextures)
+	for (unsigned int handle : iconTextures)
 	{
 		Graphics::Destroy(handle);
 	}
@@ -435,17 +435,9 @@ UpdateStatus ModuleEditor::PreUpdate()
 			if (SDL_GetMouseFocus() != NativeWindowProperties::Instance()->window) Scripts::gameFocused = false;
 			ImVec2 mouse;
 			SDL_GetGlobalMouseState(&mouse.x, &mouse.y);
-			const ImVector<ImGuiWindow*>& stack = ImGui::GetCurrentContext()->Windows;
-			for (int i = stack.Size - 1; i >= 0; --i)
+			if (const ImGuiWindow* window = ImGui::WindowAt(mouse, ImGui::GetMainViewport()))
 			{
-				const ImGuiWindow* window = stack[i];
-				if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport() ||
-					(window->Flags & ImGuiWindowFlags_NoMouseInputs) || !window->OuterRectClipped.Contains(mouse)) continue;
-				// The dock area lets the mouse through to the view in its center.
-				const ImVec2 hole = window->Pos + ImVec2(window->HitTestHoleOffset.x, window->HitTestHoleOffset.y);
-				if (ImRect(hole, hole + ImVec2(window->HitTestHoleSize.x, window->HitTestHoleSize.y)).Contains(mouse)) continue;
 				if (window->RootWindow->ID != ImHashStr("Game")) Scripts::gameFocused = false;
-				break;
 			}
 		}
 	}
@@ -521,9 +513,10 @@ void ModuleEditor::DrawEditorGui()
 	layouts.Dialogs(windows, maximizer);
 	if (!Scripts::gameFocused && !SceneInputBlocked())
 	{
-		AssetEditor* editor = wasPlaying ? nullptr : tabs.Focused();
-		if (editor) editor->Shortcuts();
-		else history->Shortcuts();
+		// A browser has no undo stack. Do not undo a Scene edit from the Vault.
+		PanelEditor* focused = wasPlaying ? nullptr : tabs.Focused();
+		if (!focused) history->Shortcuts();
+		else if (AssetEditor* editor = dynamic_cast<AssetEditor*>(focused)) editor->Shortcuts();
 		projectSettings->Shortcuts();
 	}
 	SyncPlayback();
@@ -539,7 +532,10 @@ void ModuleEditor::DrawEditorGui()
 	}
 	vaultWindow->EndFrame();
 	eProps->codeEditor->Dialogs();
-	for (AssetEditor* editor : tabs.Editors()) editor->Dialogs();
+	for (PanelEditor* panels : tabs.Editors())
+	{
+		if (AssetEditor* editor = dynamic_cast<AssetEditor*>(panels)) editor->Dialogs();
+	}
 	if (audioMixer) audioMixer->Sync();
 	projectSettings->Dialogs();
 	history->End();
@@ -559,7 +555,7 @@ void ModuleEditor::BeginRender()
 	workspace.BeforeFrame();
 	if (layouts.Pending())
 	{
-		auto* code = eProps->codeEditor;
+		WindowCodeEditor* code = eProps->codeEditor;
 		tabs.Show(nullptr);
 		workspace.SetCovered(false, maximizer);
 		workspace.ForgetHidden();
@@ -595,13 +591,14 @@ const std::vector<ModuleEditor::WindowMenu>& ModuleEditor::WindowMenus()
 		{"Editors",
 		{
 			{"Animation", "Animator", "Timeline"},
-			{"Audio Mixer", "Code Editor"}
+			{"Audio Mixer", "Code Editor"},
+			{"Vault"}
 		}},
 		{"Panels",
 		{
 			{"Hierarchy", "Inspector", "Library", "Console"},
 			{"Lighting", "Post-Processing"},
-			{"Vault", "History", "Find Usages"},
+			{"History", "Find Usages"},
 			{"Ember Chat", WindowEvolveEmber::Title},
 			{"Configuration", "Project Settings"}
 		}}
@@ -628,8 +625,8 @@ void ModuleEditor::MainMenuBar()
 		auto item = [this](const char* title)
 		{
 			Window* window = PanelByTitle(title);
-			// Asset editors wait for the end of Play.
-			const bool available = !wasPlaying || !dynamic_cast<AssetEditor*>(window);
+			// Editors with a tab wait for the end of Play.
+			const bool available = !wasPlaying || !dynamic_cast<PanelEditor*>(window);
 			if (window && ImGui::MenuItem(title, nullptr, window->enabled, available))
 			{
 				OpenPanel(*window);
@@ -799,7 +796,7 @@ void ModuleEditor::StartPlay()
 
 void ModuleEditor::ToggleFullscreen()
 {
-	auto& native = *NativeWindowProperties::Instance();
+	NativeWindowProperties& native = *NativeWindowProperties::Instance();
 	const bool fullscreen = SDL_GetWindowFlags(native.window) & SDL_WINDOW_FULLSCREEN;
 	native.fullScreenDesktop = !fullscreen;
 	native.ToggleFullscreenDesktop();
@@ -844,7 +841,7 @@ void ModuleEditor::Shortcuts()
 			palette.Open();
 		}
 		else if ((!io.WantTextInput || ember->Focused()) &&
-			(!context.NavWindow || context.NavWindow->RootWindow->ID != ImHashStr("Code Editor")) &&
+			!eProps->codeEditor->Owns(context.NavWindow) &&
 			ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Space))
 		{
 			ToggleTools();
@@ -860,7 +857,7 @@ void ModuleEditor::Shortcuts()
 	switch (tool)
 	{
 		case EditorOverlays::Tool::Find:
-			// Find searches the Scene, so return to it from an asset editor.
+			// Find searches the Scene, so return to it from another editor.
 			if (tabs.Front()) OpenPanel(*sceneView);
 			Find().Toggle();
 			break;
@@ -899,7 +896,7 @@ void ModuleEditor::StepBack(bool busy)
 	}
 
 	// These tools and any active field have their own use for the key.
-	const bool taken = focused == ImHashStr("Inspector") || focused == ImHashStr("Code Editor") || focused == ImHashStr("##SceneFind");
+	const bool taken = focused == ImHashStr("Inspector") || eProps->codeEditor->Owns(context.NavWindow) || focused == ImHashStr("##SceneFind");
 	if (taken || context.ActiveId || context.ActiveIdPreviousFrame) return;
 	if (lastDrawer && lastDrawer->enabled) lastDrawer->enabled = false;
 	else if (ember->enabled) ember->enabled = false;
@@ -1024,7 +1021,7 @@ void ModuleEditor::ShowHierarchy()
 
 Window* ModuleEditor::PanelByTitle(std::string_view title) const
 {
-	for (auto* window : windows)
+	for (Window* window : windows)
 	{
 		if (window->name == title) return window;
 	}
@@ -1044,8 +1041,8 @@ AddMenu::Entries ModuleEditor::Addable(const Window& host)
 			for (const char* title : group)
 			{
 				Window* panel = PanelByTitle(title);
-				// The Library, Ember Chat and asset editors have places of their own.
-				if (!panel || panel == drawer || panel == ember || dynamic_cast<AssetEditor*>(panel)) continue;
+				// The Library, Ember Chat and editors with a tab have places of their own.
+				if (!panel || panel == drawer || panel == ember || dynamic_cast<PanelEditor*>(panel)) continue;
 				const ImGuiWindow* window = ImGui::FindWindowByName(title);
 				if (panel->enabled && window && window->DockNode == node) continue;
 				AddMenu::Entry entry{title, title, "", title};
@@ -1064,9 +1061,9 @@ AddMenu::Entries ModuleEditor::Addable(const Window& host)
 
 void ModuleEditor::OpenPanel(Window& window)
 {
-	if (AssetEditor* editor = dynamic_cast<AssetEditor*>(&window))
+	if (PanelEditor* editor = dynamic_cast<PanelEditor*>(&window))
 	{
-		if (!editor->Reopen() || wasPlaying) return;
+		if (wasPlaying || !editor->Reopen()) return;
 		editor->enabled = true;
 		if (editor->Docked())
 		{
@@ -1083,7 +1080,7 @@ void ModuleEditor::OpenPanel(Window& window)
 		return;
 	}
 	if (maximizer.Maximized() && maximizer.Maximized() != &window) maximizer.Restore();
-	if (auto* inspector = dynamic_cast<WindowInspector*>(&window)) inspector->Open();
+	if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(&window)) inspector->Open();
 	if (!window.enabled)
 	{
 		window.enabled = true;
@@ -1101,18 +1098,19 @@ ImVec2 ModuleEditor::DrawerInset() const
 	return {ember->VisibleWidth(), drawer->VisibleHeight()};
 }
 
-void ModuleEditor::AddEditor(AssetEditor& editor)
+void ModuleEditor::AddEditor(PanelEditor& editor)
 {
 	windows.emplace_back(&editor);
 	tabs.Add(editor);
-	editor.toggleChat = [this] { TogglePanel(*ember); };
+	editor.selectTab = [this, &editor] { tabs.Show(&editor); };
 }
 
 bool ModuleEditor::SettleEditors()
 {
-	for (AssetEditor* editor : tabs.Editors())
+	for (PanelEditor* panels : tabs.Editors())
 	{
-		if (!editor->Unsaved()) continue;
+		AssetEditor* editor = dynamic_cast<AssetEditor*>(panels);
+		if (!editor || !editor->Unsaved()) continue;
 		OpenPanel(*editor);
 		editor->Settle([this] { app->StopEngine(); });
 		return false;
@@ -1130,7 +1128,7 @@ ImVec2 ModuleEditor::GameRoom() const
 void ModuleEditor::UpdateWindows()
 {
 	thumbnails.BeginFrame();
-	AssetEditor* front = wasPlaying ? nullptr : tabs.Front();
+	PanelEditor* front = wasPlaying ? nullptr : tabs.Front();
 	if (front != lastFront)
 	{
 		if (!lastFront) sceneView->Deactivate();
@@ -1144,11 +1142,7 @@ void ModuleEditor::UpdateWindows()
 	maximizer.BeginPanels();
 	const ImRect& area = workspace.ViewArea();
 	sceneView->area = gameView->area = area;
-	for (AssetEditor* editor : tabs.Editors())
-	{
-		editor->area = area;
-		editor->chatOpen = ember->enabled;
-	}
+	for (PanelEditor* editor : tabs.Editors()) editor->area = area;
 	sceneView->taskListHeight = statusBar.DrawTaskList(area);
 	drawer->rightInset = ember->VisibleWidth();
 
@@ -1171,7 +1165,7 @@ void ModuleEditor::UpdateWindows()
 	for (Window* panel : windows)
 	{
 		if (panel == sceneView || panel == gameView || panel == drawer || panel == ember || !panel->enabled) continue;
-		if (panel->Backdrop()) continue;
+		if (panel->Backdrop() || (wasPlaying && dynamic_cast<PanelEditor*>(panel))) continue;
 		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(panel))
 		{
 			inspector->rightInset = ember->ReservedWidth();
@@ -1203,13 +1197,12 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		const pugi::xml_node node = load.child(windows[i]->SettingsKey());
 		windows[i]->enabled = node.attribute("value").as_bool();
 		windows[i]->tabBarHidden = node.attribute("tabBarHidden").as_bool();
-		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
 		if (windows[i] == ember) ember->LoadSettings(node);
 		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
 		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
 		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->LoadSettings(node);
-		if (AssetEditor* editor = dynamic_cast<AssetEditor*>(windows[i])) editor->LoadSettings(node);
+		if (PanelEditor* editor = dynamic_cast<PanelEditor*>(windows[i])) editor->LoadSettings(node);
 	}
 
 	eProps->objectPicker.LoadSettings(load.child("ObjectPicker"));
@@ -1235,13 +1228,12 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		node.attribute("value") = workspace.SavedOpen(*windows[i]);
 		if (!node.attribute("tabBarHidden")) node.append_attribute("tabBarHidden");
 		node.attribute("tabBarHidden") = windows[i]->tabBarHidden;
-		if (windows[i] == vaultWindow) vaultWindow->Save(node);
 		if (windows[i] == docs) docs->Save(node);
 		if (windows[i] == ember) ember->SaveSettings(node);
 		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
 		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);
 		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->SaveSettings(node);
-		if (AssetEditor* editor = dynamic_cast<AssetEditor*>(windows[i])) editor->SaveSettings(node);
+		if (PanelEditor* editor = dynamic_cast<PanelEditor*>(windows[i])) editor->SaveSettings(node);
 		if (windows[i] == eProps->codeEditor)
 		{
 			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");

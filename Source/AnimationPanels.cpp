@@ -49,6 +49,7 @@ bool AnimationEditor::DrawMessage() const
 
 void AnimationEditor::DrawTools()
 {
+	AssetEditor::DrawTools();
 	const Resource* character = model ? ResourceProperties::Instance()->Find<Resource>(model->id.c_str()) : nullptr;
 	const Resource* shown = HasClip() ? ResourceProperties::Instance()->Find<Resource>(open.asset.c_str()) : character;
 	ImGui::BeginDisabled(!shown);

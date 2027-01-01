@@ -417,6 +417,9 @@
     <ClCompile Include="AssetEditor.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="PanelEditor.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="EditorTabs.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -559,6 +562,9 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="VaultModelPanel.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="VaultPanels.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="VaultTimeline.cpp">
@@ -950,6 +956,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="AssetEditor.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="PanelEditor.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorTabs.h">

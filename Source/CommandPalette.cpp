@@ -6,6 +6,7 @@
 #include "ModuleCamera3D.h"
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
+#include "PanelEditor.h"
 #include "ProjectHistory.h"
 #include "WindowCodeEditor.h"
 #include "WindowGame.h"
@@ -25,9 +26,9 @@ void CommandPalette::Open()
 
 void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 {
-	auto* project = editor.projectSettings;
-	auto* history = editor.history;
-	const auto& scene = project->scene;
+	WindowProjectSettings* project = editor.projectSettings;
+	ProjectHistory* history = editor.history;
+	const ModuleScene& scene = project->scene;
 	const std::string stopped = scene.Playing() ? "Stop Play first" : "";
 	const std::string unlocked = scene.Locked() ? "Finish editing the prefab first" : stopped;
 	const std::string available = history->Switching() ? "Finish the pending scene change" : unlocked;
@@ -56,7 +57,7 @@ void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 	for (bool redo : {false, true})
 	{
 		std::string label = redo ? "Redo" : "Undo";
-		auto* group = history->Next(0, redo);
+		const ProjectHistory::Json* group = history->Next(0, redo);
 		std::string reason = blocked;
 		if (group) label += " " + group->value("label", "");
 		else if (reason.empty()) reason = redo ? "Nothing to redo" : "Nothing to undo";
@@ -68,7 +69,7 @@ void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 		history->Perform([history] { history->Refresh(); });
 	}, "", blocked});
 
-	auto* code = editor.eProps->codeEditor;
+	WindowCodeEditor* code = editor.eProps->codeEditor;
 	commands.push_back({"Compile Scripts", "Code Editor > Scripts", [&editor, code]
 	{
 		editor.OpenPanel(*code);
@@ -88,11 +89,12 @@ void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 {
 	auto panel = [&](const char* title, const std::string& location)
 	{
-		if (auto* window = editor.PanelByTitle(title))
+		if (Window* window = editor.PanelByTitle(title))
 		{
 			const char* label = window->name == "Find Usages" ? "Open Find Usages Panel" : title;
+			const bool blocked = editor.wasPlaying && dynamic_cast<PanelEditor*>(window);
 			commands.push_back({label, location, [&editor, window] { editor.OpenPanel(*window); },
-				"", "", "open show window panel"});
+				"", blocked ? "Stop Play first" : "", "open show window panel"});
 		}
 	};
 	for (const ModuleEditor::WindowMenu& menu : editor.WindowMenus())
@@ -105,30 +107,30 @@ void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Ctrl+Space"});
 	panel("Docs", "Help");
 	panel("About", "Help");
-	auto& layouts = editor.layouts;
+	EditorLayouts& layouts = editor.layouts;
 	commands.push_back({"Save Layout...", "View > Layouts", [&layouts] { layouts.SaveAs(); }});
 	commands.push_back({"Restore Default Layout", "View > Layouts", [&layouts] { layouts.Request({}); }});
-	for (const auto& name : layouts.Names())
+	for (const std::string& name : layouts.Names())
 	{
 		commands.push_back({"Load Layout " + name, "View > Layouts", [&layouts, name] { layouts.Request(name); }});
 	}
 
-	auto* library = static_cast<WindowLibrary*>(editor.PanelByTitle("Library"));
+	WindowLibrary* library = static_cast<WindowLibrary*>(editor.PanelByTitle("Library"));
 	commands.push_back({"Search All Assets", "Library", [library] { library->SearchAllAssets(); }, "", "", "find files project"});
-	auto path = library->UsageTarget();
+	const std::string path = library->UsageTarget();
 	commands.push_back({"Find Usages", "Library > Selected asset", [library, path] { library->findUsages(path); },
 		"", path.empty() ? "Select one asset in Library first" : "", "references dependencies"});
 
-	for (auto* window : editor.windows)
+	for (Window* window : editor.windows)
 	{
-		auto* settings = dynamic_cast<WindowSettings*>(window);
+		WindowSettings* settings = dynamic_cast<WindowSettings*>(window);
 		if (!settings) continue;
-		for (const auto& category : settings->categories)
+		for (const WindowSettings::Category& category : settings->categories)
 		{
 			std::string location = settings->name;
 			if (category.group) location += std::string(" > ") + category.group;
 			std::string reason = settings->PageEnabled(category) ? "" : "Project settings could not be loaded";
-			for (const auto& row : category.settings)
+			for (const WindowSettings::Setting& row : category.settings)
 			{
 				auto open = [&editor, settings, page = category.label, label = row.label]
 				{
@@ -163,7 +165,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	commands.push_back({"Game Aspect Ratio", "Game", [&editor] { editor.gameView->OpenSettings(); },
 		"", "", "view settings resolution camera statistics"});
 	commands.push_back({"Fullscreen", "Scene", [&editor] { editor.ToggleFullscreen(); }, "F11", "", "borderless window"});
-	auto* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
+	WindowScene* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
 	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]
 	{
 		editor.OpenPanel(*view);
@@ -183,12 +185,12 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	toggle("Show Grid", view->settings.gridVisible);
 	toggle("Show Gizmos", view->settings.gizmos);
 
-	auto* hierarchy = static_cast<WindowHierarchy*>(editor.PanelByTitle("Hierarchy"));
-	auto& tree = editor.eProps->hierarchy;
-	auto* scene = SceneProperties::Instance();
-	auto* object = scene->GetSelectedGO();
-	auto* transform = object ? object->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-	auto* camera = object ? object->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+	WindowHierarchy* hierarchy = static_cast<WindowHierarchy*>(editor.PanelByTitle("Hierarchy"));
+	EditorHierarchy& tree = editor.eProps->hierarchy;
+	SceneProperties* scene = SceneProperties::Instance();
+	GameObject* object = scene->GetSelectedGO();
+	ComponentTransform* transform = object ? object->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	ComponentCamera* camera = object ? object->GetComponent<ComponentCamera>(CAMERA) : nullptr;
 	commands.push_back({"Focus Selection", "Scene", [&editor, view]
 	{
 		editor.OpenPanel(*view);
@@ -207,7 +209,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 			LOG(LOG_TYPE::ATTENTION, "Cannot align to the Scene view. Check the parent scale.");
 		}
 	}, "G", align, "camera"});
-	auto* current = CameraProperties::Instance()->Main();
+	ComponentCamera* current = CameraProperties::Instance()->Main();
 	if (blocked.empty())
 	{
 		if (!camera || !camera->Eligible()) blocked = "Select an active screen camera";
@@ -216,13 +218,13 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	}
 	commands.push_back({"Set Main Camera", "Inspector > Camera", [camera] { camera->MakeMain(); }, "", blocked});
 
-	auto* parent = object ? object : scene->root;
+	GameObject* parent = object ? object : scene->root;
 	std::string reason;
 	if (!stopped) reason = "Stop Play first";
 	else if (!parent || scene->loadSceneRequest) reason = "Wait for the scene to load";
 	else if (prefab && parent == scene->root) reason = "Select a parent inside the prefab";
 	else if (tree.Locked(parent)) reason = "Unlock the parent first";
-	for (const auto& item : hierarchy->Creations())
+	for (const WindowHierarchy::Creation& item : hierarchy->Creations())
 	{
 		std::string location = "Scene > New";
 		if (*item.group) location += std::string(" > ") + item.group;
@@ -231,7 +233,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 		if (std::string_view(item.group) == "Light Node") name += " Light";
 		commands.push_back({name, location, [scene, parent, &item]
 		{
-			const auto count = parent->children.size();
+			const size_t count = parent->children.size();
 			item.create(parent);
 			if (parent->children.size() > count)
 			{
@@ -257,9 +259,9 @@ CommandPalette::Commands CommandPalette::Results(ModuleEditor& editor) const
 	std::erase_if(commands, [&](Command& command)
 	{
 		std::string details = command.location + " " + command.keywords + " " + command.shortcut;
-		for (const auto& token : tokens)
+		for (const std::string& token : tokens)
 		{
-			if (auto* hit = ImStristr(command.name.c_str(), nullptr, token.c_str(), nullptr))
+			if (const char* hit = ImStristr(command.name.c_str(), nullptr, token.c_str(), nullptr))
 			{
 				if (hit != command.name.c_str()) ++command.rank;
 			}
@@ -292,24 +294,24 @@ std::function<void()> CommandPalette::DrawResults(Commands& commands, bool reset
 	const bool enter = !reset && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
 
 	std::function<void()> run;
-	auto* list = ImGui::GetWindowDrawList();
+	ImDrawList* list = ImGui::GetWindowDrawList();
 	const float line = ImGui::GetTextLineHeightWithSpacing();
 	ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
 	for (int i = 0; i < count; ++i)
 	{
-		auto& command = commands[i];
+		Command& command = commands[i];
 		const bool active = selected == i;
 		const bool enabled = command.unavailable.empty();
 		ImGui::PushID(i);
-		auto pos = ImGui::GetCursorScreenPos();
+		ImVec2 pos = ImGui::GetCursorScreenPos();
 		const float right = pos.x + ImGui::GetContentRegionAvail().x - 6;
 		const bool clicked = ImGui::Selectable("##Command", active, ImGuiSelectableFlags_NoAutoClosePopups, {0, 2 * line});
 		if (active && (reset || next || previous)) ImGui::SetScrollHereY();
 		if (enabled && (clicked || (enter && active))) run = command.run;
 		if (ImGui::IsItemVisible())
 		{
-			const auto muted = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-			const auto text = ImGui::GetColorU32(ImGuiCol_Text);
+			const ImU32 muted = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+			const ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
 			const float end = right - ImGui::CalcTextSize(command.shortcut.c_str()).x;
 			pos.x += 6;
 			list->AddText({end, pos.y}, muted, command.shortcut.c_str());
@@ -332,7 +334,7 @@ std::function<void()> CommandPalette::DrawResults(Commands& commands, bool reset
 
 void CommandPalette::Draw(ModuleEditor& editor)
 {
-	constexpr auto title = "Command Palette";
+	constexpr const char* title = "Command Palette";
 	if (requested)
 	{
 		requested = false;
@@ -342,7 +344,7 @@ void CommandPalette::Draw(ModuleEditor& editor)
 	}
 	if (!ImGui::IsPopupOpen(title)) return;
 
-	const auto* viewport = ImGui::GetMainViewport();
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float font = ImGui::GetFontSize();
 	const float width = ImMin(42 * font, viewport->WorkSize.x * .95f);
 	const float height = ImMin(30 * font, viewport->WorkSize.y * .85f);
@@ -359,7 +361,7 @@ void CommandPalette::Draw(ModuleEditor& editor)
 	std::function<void()> run;
 	if (ImGui::BeginChild("Results", {0, -ImGui::GetFrameHeightWithSpacing()}))
 	{
-		auto commands = Results(editor);
+		Commands commands = Results(editor);
 		run = DrawResults(commands, changed || appearing);
 	}
 	ImGui::EndChild();

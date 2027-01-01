@@ -7,7 +7,7 @@
 #undef max
 #include "Authoring.h"
 #include "ImGuiColorTextEditUtilities.h"
-#include "Window.h"
+#include "PanelEditor.h"
 #include "EmberTranscript.h"
 #pragma pop_macro("max")
 #pragma pop_macro("min")
@@ -15,7 +15,7 @@
 class Application;
 class GameObject;
 
-class WindowCodeEditor : public Window
+class WindowCodeEditor : public PanelEditor
 {
 	friend class ProjectHistory;
 	friend class CommandPalette;
@@ -27,7 +27,8 @@ public:
 	const char* SettingsKey() const override { return "CodeEditor"; }
 	bool showWhitespace = true;
 	void Start() override;
-	void Update() override;
+	void Close() override;
+	bool Unsaved() const override { return Dirty(); }
 
 	// These run even when the window is hidden.
 	void PollProject();
@@ -68,6 +69,7 @@ private:
 		explicit Tab(Kind kind);
 		Kind kind;
 		View view = View::Split;
+		int pane = -1;
 		ImGuiColorTextEditUtilities editor;
 		bool modified = false, background = false;
 		std::string jsonError;
@@ -88,10 +90,16 @@ private:
 		bool Dirty(const std::string& path) const;
 	};
 	Tab& DocumentTab(const std::string& path);
-	EmberTranscript preview;
-	void DrawMarkdown(Tab& tab);
-	void DrawJson(Tab& tab);
-	enum class Close
+	struct DocumentPane
+	{
+		std::string path;
+		EmberTranscript preview;
+	};
+	DocumentPane panes[2];
+	float splitRatio = .5f;
+	void DrawMarkdown(Tab& tab, DocumentPane& pane);
+	void DrawJson(Tab& tab, const std::string& path);
+	enum class CloseAction
 	{
 		None,
 		SaveOnly,
@@ -108,13 +116,17 @@ private:
 	bool DiscardScript(const std::string& path);
 	void Focus(const std::string& path, Tab& tab);
 	void SyncScript(const std::string& path, Tab& tab);
-	void DrawTabs();
-	void MenuBar(Tab* tab);
+	void DrawTabs(int index);
+	void DrawDocument(DocumentPane& pane);
+	void DropTab(const ImRect& room, float divider, bool split);
+	void BuildLayout(ImGuiID root) override;
+	void DrawTools() override;
+	void DrawFiles();
+	void DrawDocuments();
 	void EditMenu(TextEditor& editor);
 	void ViewMenu();
 	void ScriptsMenu(bool script);
-	void DrawPanes(Tab* tab);
-	void DrawSource(Tab& tab, float height);
+	void DrawSource(Tab& tab, const std::string& path);
 	void DrawResults();
 	void DrawApi();
 	void DrawRow(const Authoring::Json& item);
@@ -127,13 +139,12 @@ private:
 	Application& app;
 	std::map<std::string, Tab> tabs;
 	std::string focus, activePath, closing;
-	Close pendingClose = Close::None;
-	bool wasEnabled = false, allowQuit = false;
+	CloseAction pendingClose = CloseAction::None;
+	bool allowQuit = false;
 
 	bool minimap = true, wordWrap = true;
 	TextEditor::Palette palette = TextEditor::GetDefaultPalette();
-	float resultsHeight = 160.0f;
-	float dragStartHeight = 0.0f;
+	ImGuiTextFilter fileFilter;
 
 	std::string notice, description, findText, renameTo;
 	std::string destination, request;

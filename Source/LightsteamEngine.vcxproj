@@ -199,6 +199,7 @@
     <ClCompile Include="AssetPreview.cpp" />
     <ClCompile Include="AnimationPanels.cpp" />
     <ClCompile Include="AssetEditor.cpp" />
+    <ClCompile Include="PanelEditor.cpp" />
     <ClCompile Include="EditorTabs.cpp" />
     <ClCompile Include="AnimationEditor.cpp" />
     <ClCompile Include="ClipCurves.cpp" />
@@ -237,6 +238,7 @@
     <ClCompile Include="VaultViewport.cpp" />
     <ClCompile Include="VaultModelRender.cpp" />
     <ClCompile Include="VaultModelPanel.cpp" />
+    <ClCompile Include="VaultPanels.cpp" />
     <ClCompile Include="VaultTimeline.cpp" />
     <ClCompile Include="VaultWatcher.cpp" />
     <ClCompile Include="VaultMetadata.cpp" />
@@ -358,6 +360,7 @@
     <ClInclude Include="LibraryImport.h" />
     <ClInclude Include="AssetPreview.h" />
     <ClInclude Include="AssetEditor.h" />
+    <ClInclude Include="PanelEditor.h" />
     <ClInclude Include="EditorTabs.h" />
     <ClInclude Include="AnimationEditor.h" />
     <ClInclude Include="ClipCurves.h" />

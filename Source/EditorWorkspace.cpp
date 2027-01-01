@@ -1,6 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorWorkspace.h"
-#include "AssetEditor.h"
+#include "PanelEditor.h"
 #include "EditorLayouts.h"
 #include "PanelMaximizer.h"
 #include "SceneFind.h"
@@ -32,7 +32,7 @@ namespace
 	ImGuiWindow* FloatingRoot(const Window& panel)
 	{
 		if (!panel.enabled || Backdrop(panel) || Drawer(panel.name) || EditorWorkspace::Docked(panel)) return nullptr;
-		auto* window = ImGui::FindWindowByName(panel.name.c_str());
+		ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str());
 		return window && window->WasActive ? window->RootWindowDockTree : nullptr;
 	}
 
@@ -49,7 +49,7 @@ EditorWorkspace::EditorWorkspace(const std::vector<Window*>& windows) : windows(
 EditorWorkspace::Panels EditorWorkspace::Visible() const
 {
 	Panels result;
-	for (const auto* window : windows)
+	for (const Window* window : windows)
 	{
 		if (!Backdrop(*window) && (window->enabled || window->hidden)) result.insert(window->name);
 	}
@@ -58,7 +58,7 @@ EditorWorkspace::Panels EditorWorkspace::Visible() const
 
 void EditorWorkspace::Apply(const Panels& panels)
 {
-	for (auto* window : windows)
+	for (Window* window : windows)
 	{
 		if (Backdrop(*window)) continue;
 		window->enabled = panels.contains(window->name);
@@ -81,10 +81,10 @@ void EditorWorkspace::Start()
 void EditorWorkspace::Toggle(PanelMaximizer& maximizer, SceneFind* find)
 {
 	maximizer.Reset();
-	auto& saved = playing ? playTools : hidden;
-	auto visible = Visible();
+	Panels& saved = playing ? playTools : hidden;
+	Panels visible = Visible();
 	// Find participates in hide/restore without becoming a dockable or saved panel.
-	constexpr auto findKey = "##SceneFind";
+	constexpr const char* findKey = "##SceneFind";
 	if (find && find->IsOpen())
 	{
 		visible.insert(findKey);
@@ -134,8 +134,8 @@ void EditorWorkspace::SetCovered(bool active, PanelMaximizer& maximizer)
 	for (const Window* window : windows)
 	{
 		if (!front.contains(window->name)) continue;
-		// An asset editor in a window of its own also stays.
-		if (Drawer(window->name) || dynamic_cast<const AssetEditor*>(window)) next.insert(window->name);
+		// An editor in a window of its own also stays.
+		if (Drawer(window->name) || dynamic_cast<const PanelEditor*>(window)) next.insert(window->name);
 		else behind.insert(window->name);
 	}
 	std::swap(hidden, hiddenBehind);
@@ -183,10 +183,6 @@ void EditorWorkspace::Place(const Window& panel)
 		if (scene && scene->Active) offset.y += SceneToolbar::Height();
 		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
 		pivot.y = 0;
-	}
-	else if (panel.name == "Vault")
-	{
-		size = ImMin(limit, {961, 690});
 	}
 
 	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
@@ -274,13 +270,13 @@ void EditorWorkspace::AlignWindows() const
 
 void EditorWorkspace::DrawShadows() const
 {
-	for (auto* window : ImGui::GetCurrentContext()->Windows)
+	for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
 	{
 		if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport()) continue;
-		// The panels inside an asset editor have no shadow of their own.
+		// The panels inside an editor have no shadow of their own.
 		const bool floating = window->DockNodeAsHost && !(window->Flags & ImGuiWindowFlags_ChildWindow);
 		if (!floating && !std::ranges::any_of(windows, [window](const Window* panel) { return FloatingRoot(*panel) == window; })) continue;
-		auto* draw = window->DrawList;
+		ImDrawList* draw = window->DrawList;
 		const ImRect rect = window->Rect();
 		draw->PushClipRectFullScreen();
 		for (int i = 1; i <= 6; ++i)

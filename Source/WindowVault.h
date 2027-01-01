@@ -3,7 +3,7 @@
 #include "VaultExtraction.h"
 #include "VaultViewport.h"
 #include "AudioTypes.h"
-#include "Window.h"
+#include "PanelEditor.h"
 #include "AssetGrid.h"
 #include "GridSelection.h"
 #include "TileHover.h"
@@ -12,6 +12,7 @@
 #include "FontPreview.h"
 #include "EmberTranscript.h"
 #include <future>
+#include <optional>
 
 namespace pugi
 {
@@ -26,7 +27,9 @@ namespace AssetVault
 	class VaultModelGPU;
 }
 
-class WindowVault final : public Window
+// Browses the collection of assets that all projects share. The editor shows it with panels.
+// The Project Manager draws the same tools on a single page.
+class WindowVault final : public PanelEditor
 {
 	friend struct EmberEditor;
 	using Paths = AssetVault::Paths;
@@ -38,17 +41,16 @@ public:
 	WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge = nullptr);
 	~WindowVault() override;
 	static void LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load);
+	// Draws the page of the Project Manager.
 	void DrawContents();
 	std::function<void()> revealVault;
 	void ProjectLicense(const std::string& path, const std::string& id);
 	void Hide();
 	void EndFrame();
 	void Start() override;
-	void Update() override;
-	bool HasOptions() const override { return true; }
 	void DrawOptions() override;
-	void Load(const pugi::xml_node& settings);
-	void Save(pugi::xml_node settings) const;
+	void LoadSettings(const pugi::xml_node& settings) override;
+	void SaveSettings(pugi::xml_node settings) const override;
 	void Poll();
 	void Shutdown();
 	bool Drop(const char* path, float x, float y);
@@ -68,16 +70,34 @@ private:
 		float indexingWidth = 0;
 		float taggingWidth = 0;
 		float progressWidth = 0;
+		float width = 0;
 		int rows = 1;
 	};
 
+	// The editor, in VaultPanels.cpp.
+	void BuildLayout(ImGuiID root) override;
+	void BeginFrame() override;
+	void DrawTools() override;
+	void DrawAssets();
+	void DrawPreview();
+	void DrawDetails();
+	void DrawImportButton();
+
+	void TrackPage(const ImGuiWindow& window);
+	void UpdateResults();
+	bool DrawUnavailable() const;
+	void DrawMessages();
 	void ReleasePreviews();
 	void ClearSelectionPreview();
-	void Toolbar();
+	void AddPopup();
+	void SuggestTags();
+	void OpenFolder() const;
+	float SearchToolsWidth() const;
+	void SearchBar();
 	FooterLayout MeasureFooter(float width) const;
 	void Footer(const FooterLayout& layout);
 	void DrawProgress(const FooterLayout& layout);
-	void DrawImportButton(const std::string& label, float width);
+	void Categories();
 	void CategoryDropdown();
 	void Browser();
 	void ShowDiscoveries();
@@ -87,16 +107,23 @@ private:
 	GridSelection::Tiles Tiles() const;
 	void Tile(const Asset& item, int index);
 	void Details();
-	void Properties(const Asset& item, ImVec2 previewSize, const FontInformation* font);
+	// The asset that the preview and the details show, or null.
+	const Asset* ShownAsset() const;
+	void LoadSelection(const Asset& item);
+	void LoadMesh(const Asset& item, const std::string& key);
+	void AssetHeader(const Asset& item) const;
+	void AssetDetails(const Asset& item);
+	void Properties(const Asset& item);
 	void TagsPanel(const Asset& item);
 	void EditTags(const Paths& add, const Paths& remove);
 	void IndexClips(const AssetVault::Index& index);
 	Paths SearchClips(const AssetVault::Index& index, Paths& assets);
 	void SaveViewport();
-	ImVec2 PreviewSize(float defaultHeight);
+	float ResizePreview(float defaultHeight);
+	void ViewportTools();
 	void RenderPreview(ImVec2 box, bool cameraMoved);
 	bool PreviewInput(ImVec2 box);
-	void ModelPreview(float defaultHeight);
+	void ModelPreview(float height, bool resizable);
 	void ModelPanel(const Asset& item);
 	void PlaybackPanel();
 	void PlaybackTimeline();
@@ -115,7 +142,7 @@ private:
 	void LicenseChoices();
 	void DetectLicenses();
 	void DrawThumbnail(const Asset& item, ImVec2 center, float side);
-	void Dialogs();
+	void DrawDialogs() override;
 	void DialogFields(std::string_view mode);
 	void RecycleFields();
 	void ApplyDialog(std::string_view mode);
@@ -142,7 +169,9 @@ private:
 	void LibraryDrop();
 	std::string Imported(const Asset& item) const;
 	std::string ImportForEmber(const Asset& item, const std::string& target);
-	ImVec2 ShowPreview(const Asset& item);
+	void ShowPreview(const Asset& item, float height, bool resizable);
+	void PicturePreview(const Asset& item, float height);
+	void AudioPreview(const Asset& item);
 	void TagDialog();
 	void TickTags();
 	void StopTagging(const char* status);
@@ -174,7 +203,8 @@ private:
 	static constexpr float defaultRightWidth = 413.f;
 	float rightWidth = defaultRightWidth;
 	int sort = 0, lastFrame = -10;
-	ImVec2 topLeft, bottomRight;
+	ImRect pageBounds;
+	bool previewVisible = false;
 	std::future<Paths> picker;
 	Paths dropped, dragged;
 	std::map<std::string, ThumbnailEntry> images;
@@ -194,6 +224,11 @@ private:
 	ThumbnailImage hoverImage;
 	AssetVault::ExtractMode mode = AssetVault::ExtractMode::Complete;
 	std::string previewKey, previewText, previewError;
+	bool loadPicture = false;
+	ImVec2 previewSize;
+	std::optional<FontInformation> font;
+	// Height of the controls below the preview in the last frame.
+	float controlsHeight = 0;
 	AssetVault::ViewportSettings viewport;
 	AssetVault::ViewportCamera camera;
 	float yaw = AssetVault::ViewportCamera::defaultYaw, pitch = AssetVault::ViewportCamera::defaultPitch;

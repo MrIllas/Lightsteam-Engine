@@ -376,8 +376,12 @@ struct EmberCapture
 		}
 		else if (sources == Access::Code)
 		{
-			auto& code = *editor.eProps->codeEditor;
-			if (auto it = code.tabs.find(code.activePath); it != code.tabs.end()) inspect(it->second.editor.GetText());
+			WindowCodeEditor& code = *editor.eProps->codeEditor;
+			if (code.tabs.contains(code.activePath)) inspect(code.tabs.at(code.activePath).editor.GetText());
+			for (const WindowCodeEditor::DocumentPane& pane : code.panes)
+			{
+				if (pane.path != code.activePath && code.tabs.contains(pane.path)) inspect(code.tabs.at(pane.path).editor.GetText());
+			}
 		}
 		else if (sources == Access::Inspector && userView)
 		{
@@ -495,7 +499,11 @@ struct EmberCapture
 					tab.view = it->second.view;
 					code->activePath = path;
 				}
-				copy = std::move(code);
+				return frame.Draw([&]
+				{
+					if (ImGui::Begin("Code Editor")) code->DrawDocuments();
+					ImGui::End();
+				});
 				break;
 			}
 			case Access::Library:
@@ -598,7 +606,8 @@ struct EmberCapture
 			auto& plan = chat->turns.back().plan;
 			auto allowed = editor.ai->GetPermissions() | plan.once;
 			if ((plan.required | sources) & ~allowed) throw std::runtime_error("Capture permission was revoked.");
-			auto* w = ImGui::FindWindowByName(target->name.c_str());
+			ImGuiWindow* w = ImGui::FindWindowByName(target == editor.eProps->codeEditor ?
+				"Documents##Code Editor" : target->name.c_str());
 			const bool visible = target->enabled && w && w->Active && !w->Hidden && !w->Collapsed && !w->SkipItems &&
 				(!w->DockIsActive || w->DockTabIsVisible) && !w->Appearing && w->Size.x >= 2 && w->Size.y >= 2;
 			CheckContent(*chat);

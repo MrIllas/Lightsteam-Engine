@@ -9,7 +9,7 @@ namespace ImGui
 		bool changed = false;
 		if (BeginCombo(label, GraphicsPipelineName(pipeline)))
 		{
-			for (auto option : {GraphicsPipeline::Rasterized, GraphicsPipeline::RayTracing, GraphicsPipeline::Polyx})
+			for (GraphicsPipeline option : {GraphicsPipeline::Rasterized, GraphicsPipeline::RayTracing, GraphicsPipeline::Polyx})
 			{
 				if (Selectable(GraphicsPipelineName(option), option == pipeline) && option != pipeline)
 				{
@@ -36,13 +36,13 @@ namespace ImGui
 
 	ImU32 DrawToggleFrame(const ImRect& bounds, bool selected, bool hovered, bool held)
 	{
-		const auto& style = GetStyle();
-		const auto& text = style.Colors[ImGuiCol_Text];
+		const ImGuiStyle& style = GetStyle();
+		const ImVec4& text = style.Colors[ImGuiCol_Text];
 		ImVec4 fill = style.Colors[ImGuiCol_WindowBg];
 		fill.w = 1.f;
 		if (selected)
 		{
-			const auto& background = style.Colors[ImGuiCol_CheckboxSelectedBg];
+			const ImVec4& background = style.Colors[ImGuiCol_CheckboxSelectedBg];
 			fill = ImLerp(fill, background, background.w);
 		}
 		else
@@ -55,7 +55,7 @@ namespace ImGui
 		}
 		fill.w = 1.f;
 
-		auto* draw = GetWindowDrawList();
+		ImDrawList* draw = GetWindowDrawList();
 		draw->AddRectFilled(bounds.Min, bounds.Max, GetColorU32(fill), style.FrameRounding);
 		if (selected)
 		{
@@ -77,7 +77,7 @@ namespace ImGui
 		if (!IsItemVisible()) return pressed;
 
 		ImRect bounds(GetItemRectMin(), GetItemRectMax());
-		const auto tint = DrawToggleFrame(bounds, selected, IsItemHovered(), IsItemActive());
+		const ImU32 tint = DrawToggleFrame(bounds, selected, IsItemHovered(), IsItemActive());
 		if (icon != ImTextureID_Invalid)
 		{
 			bounds.Expand(-padding);
@@ -85,7 +85,7 @@ namespace ImGui
 		}
 		else
 		{
-			const auto& offset = GetStyle().FramePadding;
+			const ImVec2& offset = GetStyle().FramePadding;
 			const ImVec2 start(bounds.Min.x + offset.x, bounds.Min.y + offset.y);
 			GetWindowDrawList()->AddText(start, tint, label, FindRenderedTextEnd(label));
 		}
@@ -127,7 +127,7 @@ namespace ImGui
 	{
 		const float height = GetFrameHeight();
 		const float indent = HierarchyIndent();
-		auto* draw = GetWindowDrawList();
+		ImDrawList* draw = GetWindowDrawList();
 		for (int level = 1; level < depth; ++level)
 		{
 			float guide = pos.x + (level + .5f) * indent;
@@ -147,6 +147,24 @@ namespace ImGui
 		return focused && focused->RootWindow->ID == ImHashStr(window) && context.OpenPopupStack.empty() && !IsAnyMouseDown();
 	}
 
+	const ImGuiWindow* WindowAt(ImVec2 point, const ImGuiViewport* viewport)
+	{
+		const ImVector<ImGuiWindow*>& windows = GetCurrentContext()->Windows;
+		for (int i = windows.Size - 1; i >= 0; --i)
+		{
+			const ImGuiWindow* window = windows[i];
+			if (viewport && window->Viewport != viewport) continue;
+			if (!window->Active || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs)) continue;
+			if (!window->OuterRectClipped.Contains(point)) continue;
+			// A dock space can pass input through its empty central node.
+			const float x = window->Pos.x + window->HitTestHoleOffset.x;
+			const float y = window->Pos.y + window->HitTestHoleOffset.y;
+			const ImRect hole(x, y, x + window->HitTestHoleSize.x, y + window->HitTestHoleSize.y);
+			if (!hole.Contains(point)) return window;
+		}
+		return nullptr;
+	}
+
 	ImGuiTabBar* BeginWindowTabBar()
 	{
 		ImGuiDockNode* node = GetWindowDockNode();
@@ -157,8 +175,8 @@ namespace ImGui
 	bool WindowTabButton(const char* id, const char* icon, const char* fallback, float right)
 	{
 		// ImGui places trailing tabs after the last label. Anchor them to the window edge instead.
-		auto* bar = GetCurrentContext()->CurrentTabBar;
-		if (auto* tab = TabBarFindTabByID(bar, GetID(id)))
+		ImGuiTabBar* bar = GetCurrentContext()->CurrentTabBar;
+		if (ImGuiTabItem* tab = TabBarFindTabByID(bar, GetID(id)))
 		{
 			tab->Offset = ImMax(0.f, right - tab->Width);
 		}
@@ -173,7 +191,7 @@ namespace ImGui
 		{
 			const ImVec2 center = GetCurrentContext()->LastItemData.Rect.GetCenter();
 			const float size = ImMin(GetFontSize(), GetItemRectSize().x);
-			const auto tint = GetColorU32(ImGuiCol_Text);
+			const ImU32 tint = GetColorU32(ImGuiCol_Text);
 			if (texture)
 			{
 				const ImVec2 pos(center.x - size * .5f, center.y - size * .5f);

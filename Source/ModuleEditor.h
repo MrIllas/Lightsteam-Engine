@@ -139,7 +139,7 @@ private:
 	void UpdateWindows();
 	// The room that Ember Chat takes on the right and the Library at the bottom.
 	ImVec2 DrawerInset() const;
-	void AddEditor(AssetEditor& editor);
+	void AddEditor(PanelEditor& editor);
 	bool SettleEditors();
 	// The space that a running Game has, including while its view is closed.
 	ImVec2 GameRoom() const;
@@ -193,7 +193,7 @@ private:
 	EditorOverlays overlays;
 	EditorStatusBar statusBar;
 	EditorTabs tabs;
-	AssetEditor* lastFront = nullptr;
+	PanelEditor* lastFront = nullptr;
 	AnimationEditor* animation = nullptr;
 	WindowScene* sceneView = nullptr;
 	WindowGame* gameView = nullptr;

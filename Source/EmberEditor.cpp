@@ -2258,7 +2258,8 @@ struct EmberEditor
 			else if (code.tabs.contains(path)) stamp = std::hash<std::string>{}(code.tabs.at(path).Text());
 			else if (fs::is_regular_file(disk)) stamp = fs::file_size(disk);
 			if (fs::exists(disk)) stamp ^= size_t(fs::last_write_time(disk).time_since_epoch().count());
-			editing = code.activePath == path && (active("Code Editor") || (ctx->NavWindow && ctx->NavWindow->RootWindow == ImGui::FindWindowByName("Code Editor") && (ctx->IO.WantTextInput || !ctx->IO.InputQueueCharacters.empty() || ImGui::IsMouseDown(0))));
+			editing = code.activePath == path && ((ctx->ActiveId && code.Owns(ctx->ActiveIdWindow)) ||
+				(code.Owns(ctx->NavWindow) && (ctx->IO.WantTextInput || !ctx->IO.InputQueueCharacters.empty() || ImGui::IsMouseDown(0))));
 			if (op == "delete_asset" || op == "move_asset")
 			{
 				editing |= active("Library") || library.rename.open || library.box.Active() || !library.dragged.empty() ||
@@ -2404,7 +2405,7 @@ struct EmberEditor
 				return "Focused";
 			}
 			if (w == &code && !open) Require(!code.Dirty(), "Save or discard unsaved code before closing.");
-			if (w == &code && args.contains("path"))
+			if (w == &code && open && args.contains("path"))
 			{
 				const auto wanted = GetField(args, "path");
 				std::string path;
@@ -2421,6 +2422,11 @@ struct EmberEditor
 				else code.OpenShader(Identify(path));
 			}
 			const bool focus = open && (args.value("focus", false) || args.contains("path"));
+			if (w == &code && open)
+			{
+				editor.OpenPanel(code);
+				return focus ? "Focused" : "Opened";
+			}
 			if (open && !w->enabled) w->keepFocus = !focus;
 			w->enabled = open;
 			if (open) ImGui::SetWindowCollapsed(w->name.c_str(), false);

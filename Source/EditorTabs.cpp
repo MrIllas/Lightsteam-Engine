@@ -1,6 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorTabs.h"
-#include "AssetEditor.h"
+#include "PanelEditor.h"
 #include "EditorDrawer.h"
 
 #include <algorithm>
@@ -19,22 +19,22 @@ namespace
 	}
 }
 
-AssetEditor* EditorTabs::Front() const
+PanelEditor* EditorTabs::Front() const
 {
 	return front && front->enabled && front->Docked() ? front : nullptr;
 }
 
-void EditorTabs::Show(AssetEditor* editor)
+void EditorTabs::Show(PanelEditor* editor)
 {
 	front = editor;
 	select = true;
 }
 
-AssetEditor* EditorTabs::Focused() const
+PanelEditor* EditorTabs::Focused() const
 {
 	const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
 	if (!focused) return Front();
-	for (AssetEditor* editor : editors)
+	for (PanelEditor* editor : editors)
 	{
 		if (editor->enabled && editor->Owns(focused)) return editor;
 	}
@@ -61,16 +61,16 @@ void EditorTabs::Draw(const char* view, bool playing)
 	if (visible && ImGui::BeginTabBar("##Tabs", ImGuiTabBarFlags_FittingPolicyScroll))
 	{
 		const bool selecting = std::exchange(select, playing);
-		AssetEditor* const shown = playing ? nullptr : front;
+		PanelEditor* const shown = playing ? nullptr : front;
 		for (size_t i = 0; i <= editors.size(); ++i)
 		{
-			AssetEditor* editor = i ? editors[i - 1] : nullptr;
+			PanelEditor* editor = i ? editors[i - 1] : nullptr;
 			if (editor && (playing || !editor->enabled || !editor->Docked())) continue;
 			// ImGui switches the tab on the next frame. Until then, its selection is the old one.
 			const ImGuiTabItemFlags flags = selecting && editor == shown ? ImGuiTabItemFlags_SetSelected : 0;
 			ImGui::PushID(int(i));
 			bool open = true;
-			const std::string label = editor ? editor->AssetName() + "###Tab" : std::string(view) + "###Tab";
+			const std::string label = editor ? editor->TabName() + "###Tab" : std::string(view) + "###Tab";
 			const ImGuiTabItemFlags unsaved = editor && editor->Unsaved() ? ImGuiTabItemFlags_UnsavedDocument : 0;
 			if (ImGui::BeginTabItem(label.c_str(), editor ? &open : nullptr, flags | unsaved))
 			{
@@ -91,7 +91,7 @@ void EditorTabs::Draw(const char* view, bool playing)
 	ImGui::End();
 }
 
-void EditorTabs::DrawTab(AssetEditor* editor)
+void EditorTabs::DrawTab(PanelEditor* editor)
 {
 	const ImVec2 corner = ImGui::GetItemRectMin();
 	if (ImGui::BeginPopupContextItem("##TabOptions"))
@@ -109,13 +109,12 @@ void EditorTabs::DrawTab(AssetEditor* editor)
 
 void EditorTabs::DropTarget()
 {
-	if (AssetEditor* editor = std::exchange(dropped, nullptr); editor && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	if (PanelEditor* editor = std::exchange(dropped, nullptr); editor && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
 		editor->Dock();
-		Show(editor);
 		return;
 	}
-	const std::vector<AssetEditor*>::const_iterator moving = std::ranges::find_if(editors, &AssetEditor::Dragged);
+	const std::vector<PanelEditor*>::const_iterator moving = std::ranges::find_if(editors, &PanelEditor::Dragged);
 	if (moving == editors.end()) return;
 
 	ImGuiViewport* viewport = ImGui::GetMainViewport();

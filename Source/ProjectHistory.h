@@ -12,7 +12,7 @@ class Application;
 class ModuleScene;
 class WindowLibrary;
 class WindowAIChat;
-class AssetEditor;
+class PanelEditor;
 class WindowCodeEditor;
 class WindowProjectSettings;
 namespace Ember
@@ -37,8 +37,8 @@ public:
 	// Records everything that changed so far as a step of its own.
 	void CaptureEdit();
 	void Shortcuts();
-	// Undo and Redo go to the asset editor in front, if any.
-	void Menu(AssetEditor* editor = nullptr);
+	// Only the active document offers Undo and Redo.
+	void Menu(PanelEditor* editor = nullptr);
 	void Update() override;
 	void Configure(bool ember);
 	void DrawChatHistoryMenu(const Ember::Conversation& chat);

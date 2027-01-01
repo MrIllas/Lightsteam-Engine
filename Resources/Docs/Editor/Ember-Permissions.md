@@ -70,7 +70,10 @@ Library access lets Ember search the shared [Vault](Vault.md) and copy supported
 
 For example, "Take assets from the Vault" lets Ember and its configured workers inspect game assets such as models, animations and textures for that task. Their models can receive previews and other asset content. This permission ends with the task. Simply mentioning the Vault or asking how it works leaves the inspection prompt in place. Scripts, documents and licenses still require review under the default settings.
 
-Use **Suggest Tags with Ember** in the Vault window options to start a separate batch. Check the model, destination and file list before sending. You decide which suggested tags to keep. Ember has no commands to rename, replace or delete originals.
+To start a separate batch, open **Editors > Vault** and choose **Suggest Tags** on the toolbar.
+In Project Manager, choose **Suggest Tags with Ember** in the Vault options menu. Check the
+scope, model and provider before sending. You decide which suggested tags to keep. Ember has
+no commands to rename, replace or delete originals.
 
 ## Data sent to providers
 
