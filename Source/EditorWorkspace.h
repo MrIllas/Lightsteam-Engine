@@ -53,4 +53,5 @@ private:
 	std::string editLayout;
 	const char* iniFilename = nullptr;
 	bool playing = false;
+	bool defaultDocking = false;
 };

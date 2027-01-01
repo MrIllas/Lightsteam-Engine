@@ -77,6 +77,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Removed the **Scene** menu from the top menu bar. Focus the selection with **F** and switch fullscreen with **F11**, or find both in the Command Palette (**F3**).
 - Removed the **Play** menu from the top menu bar. The toolbar and **F5** to **F8** control Play. **Game Aspect Ratio** in the Command Palette (**F3**) has the settings of the Game view.
 - Moved the windows out of the **View** menu into two new menus, **Editors** and **Panels**.
+- The default editor layout places the Inspector under the Hierarchy with its tab hidden.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
 - In the Project Manager, the **Date** column is now **Modified** and shows the last time you edited or opened the project.

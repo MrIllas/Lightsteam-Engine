@@ -22,8 +22,8 @@
 		<Console value="true" />
 		<Scene value="true" />
 		<Game value="true" />
-		<Hierarchy value="false" />
-		<Inspector value="true" />
+		<Hierarchy value="true" />
+		<Inspector value="true" tabBarHidden="true" />
 		<Library value="true" />
 		<Vault value="false" />
 		<ColorMode value="3" />

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <utility>
 
 namespace
@@ -77,6 +78,8 @@ void EditorWorkspace::ForgetHidden()
 
 void EditorWorkspace::Start()
 {
+	if (ImGui::GetIO().IniFilename && !std::filesystem::exists(ImGui::GetIO().IniFilename))
+		defaultDocking = true;
 	hidden = Visible();
 	Apply({});
 }
@@ -220,6 +223,27 @@ void EditorWorkspace::DrawDockSpace(ImVec2 inset)
 		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus;
 	ImGui::Begin("##DockSpace", nullptr, flags);
 	ImGui::PopStyleVar(3);
+	if (defaultDocking)
+	{
+		defaultDocking = false;
+		const ImGuiID root = DockSpaceId();
+		ImGui::DockBuilderRemoveNode(root);
+		ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
+		ImGui::DockBuilderSetNodeSize(root, ImMax(viewport->WorkSize - inset, ImVec2(1, 1)));
+		ImGuiID center = root;
+		const float side = ImClamp(viewport->WorkSize.x * .24f, 280.f, 465.f);
+		const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, side / viewport->WorkSize.x, nullptr, &center);
+		ImGuiID hierarchy = left;
+		const ImGuiID inspector = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, .5f, nullptr, &hierarchy);
+		ImGui::DockBuilderDockWindow("Hierarchy", hierarchy);
+		ImGui::DockBuilderDockWindow("Inspector", inspector);
+		for (Window* window : windows)
+		{
+			if (window->name == "Inspector")
+				window->tabBarHidden = true;
+		}
+		ImGui::DockBuilderFinish(root);
+	}
 	// The view behind shows through the empty center and gets its mouse input.
 	ImGui::DockSpace(DockSpaceId(), {0, 0}, ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode);
 	ImGui::End();
