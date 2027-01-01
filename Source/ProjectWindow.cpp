@@ -84,6 +84,7 @@ namespace
 			atlas->AddFontDefault();
 		}
 		load("segmdl2.ttf", true);
+		load("seguisym.ttf", true);
 		return load("segoeuib.ttf");
 	}
 

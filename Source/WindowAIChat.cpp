@@ -748,15 +748,20 @@ void WindowAIChat::Start()
 	wchar_t windows[MAX_PATH]{};
 	if (!GetWindowsDirectoryW(windows, MAX_PATH))
 		return;
-	auto load = [&](const char* name)
+	auto load = [&](const char* name, bool merge = false)
 	{
 		const std::u8string path = (std::filesystem::path(windows) / "Fonts" / name).u8string();
 		ImFontConfig config;
+		config.MergeMode = merge;
 		config.Flags |= ImFontFlags_NoLoadError;
 		return atlas->AddFontFromFileTTF(reinterpret_cast<const char*>(path.c_str()), 16, &config);
 	};
 	chatFont = load("segoeui.ttf");
+	if (chatFont)
+		load("seguisym.ttf", true);
 	transcript.codeFont = load("consola.ttf");
+	if (transcript.codeFont)
+		load("seguisym.ttf", true);
 }
 
 void WindowAIChat::DrawOptions()
