@@ -15,7 +15,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Panels dock around the Scene. Drag a tab to an edge, and the Scene, the Game and the asset editors resize to the space that is left.
 - A **+** on every tab bar adds a panel there from a searchable list. Asset editors list only their own panels, which can now be closed.
 - The menu stays visible at the top of the editor. A toolbar below it has Play, Pause and Step Frame, and shows what Ember is doing. While you edit a prefab, it shows the controls of the prefab. **F1** opens the wheel with Find, Inspector, Ember and Library anywhere in the editor. Games can read it during Play.
-- A thin bar along the bottom of the editor opens the Library and shows background tasks, which were in the corner of the Scene.
+- A thin bar along the bottom of the editor opens the Library and Console and shows background tasks, which were in the corner of the Scene.
 - Hide the tab bar of a panel with **Hide** in its window menu. A small triangle stays in the corner. Double-click it to show the tab bar again, drag it to move the panel or right-click it for the window menu, which includes the Inspector lock.
 - **Panels > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
 - Your own effects can run after grading, on the finished picture, for example for a CRT screen.

@@ -118,7 +118,7 @@ float EditorStatusBar::Height()
 	return ImTrunc(ImGui::GetFontSize() * 1.5f);
 }
 
-bool EditorStatusBar::Draw(bool libraryOpen)
+EditorStatusBar::Action EditorStatusBar::Draw(bool libraryOpen, bool consoleOpen)
 {
 	const float height = Height();
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -128,22 +128,27 @@ bool EditorStatusBar::Draw(bool libraryOpen)
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar(2);
 
-	bool libraryClicked = false;
+	Action action = Action::None;
 	if (visible)
 	{
 		float used = 0;
-		libraryClicked = DrawLibrary(libraryOpen, used);
+		float width = 0;
+		if (DrawButton("Library", libraryOpen, used, width))
+			action = Action::Library;
+		used += width;
+		if (DrawButton("Console", consoleOpen, used, width))
+			action = Action::Console;
+		used += width;
 		DrawTasks(ImGui::GetWindowWidth() - used);
 		const ImVec2 pos = ImGui::GetWindowPos();
 		ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + ImVec2(ImGui::GetWindowWidth(), 1), ImGui::GetColorU32(ImGuiCol_Border));
 	}
 	ImGui::End();
-	return libraryClicked;
+	return action;
 }
 
-bool EditorStatusBar::DrawLibrary(bool open, float& width)
+bool EditorStatusBar::DrawButton(const char* label, bool open, float x, float& width)
 {
-	constexpr const char* label = "Library";
 	const float em = ImGui::GetFontSize();
 	const float height = ImGui::GetWindowHeight();
 	const float padding = em * .75f;
@@ -152,22 +157,23 @@ bool EditorStatusBar::DrawLibrary(bool open, float& width)
 	const ImVec2 size(2 * padding + em + gap + ImGui::CalcTextSize(label).x, height);
 	width = size.x;
 
-	ImGui::SetCursorPos({0, 0});
+	ImGui::SetCursorPos({x, 0});
 	const bool clicked = ImGui::InvisibleButton(label, size);
 	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const ImVec2 buttonPos = pos + ImVec2(x, 0);
 	if (ImGui::IsItemHovered())
 	{
-		draw->AddRectFilled(pos, pos + size, ImGui::GetColorU32(ImGuiCol_ButtonHovered, .6f));
+		draw->AddRectFilled(buttonPos, buttonPos + size, ImGui::GetColorU32(ImGuiCol_ButtonHovered, .6f));
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 	}
 	const ImU32 tint = ImGui::GetColorU32(open ? ImGuiCol_TextLink : ImGuiCol_Text);
-	const ImVec2 icon = pos + ImVec2(padding, ImTrunc((height - em) * .5f) + 1);
+	const ImVec2 icon = buttonPos + ImVec2(padding, ImTrunc((height - em) * .5f) + 1);
 	if (const ImTextureID texture = ImGui::GetLabelIcon(label))
 	{
 		draw->AddImage(texture, icon, icon + ImVec2(em, em), {0, 0}, {1, 1}, tint);
 	}
 	draw->AddText(icon + ImVec2(em + gap, 0), tint, label);
-	draw->AddRectFilled(pos + ImVec2(size.x, 0), pos + ImVec2(size.x + 1, height), ImGui::GetColorU32(ImGuiCol_Border));
+	draw->AddRectFilled(buttonPos + ImVec2(size.x, 0), buttonPos + ImVec2(size.x + 1, height), ImGui::GetColorU32(ImGuiCol_Border));
 	return clicked;
 }
 

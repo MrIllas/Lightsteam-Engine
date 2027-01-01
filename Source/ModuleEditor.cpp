@@ -584,8 +584,11 @@ void ModuleEditor::DrawEditorGui()
 	const bool showingGame = wasPlaying && !inspecting;
 	const bool sceneDirty = app->scene->editingPrefab ? eProps->prefabs.edit.dirty : history->Dirty();
 	tabs.Draw(showingGame ? "Game" : "Scene Editor", wasPlaying, !showingGame && sceneDirty);
-	if (statusBar.Draw(drawer->enabled))
+	const EditorStatusBar::Action action = statusBar.Draw(drawer->enabled, console->enabled);
+	if (action == EditorStatusBar::Action::Library)
 		TogglePanel(*drawer);
+	else if (action == EditorStatusBar::Action::Console)
+		TogglePanel(*console);
 	else if (statusBar.TookFocus())
 		focusView = true;
 	// The click that closes the task list does nothing else in the Scene.

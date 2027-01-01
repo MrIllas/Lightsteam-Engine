@@ -60,6 +60,7 @@ Below the toolbar, the first tab shows the **Scene**, or the **Game** while you 
 A thin bar runs along the bottom of the editor.
 
 - **Library** on the left opens and closes the [Library](../Editor/Library.md), like the wheel that **Space** opens in the Scene and **F1** opens anywhere in the editor.
+- **Console** beside it opens and closes the [Console](../Editor/Console.md).
 - The right end shows background tasks, such as script compilation, game builds and Vault thumbnails, with their progress. A small clock means that nothing is running.
 
 Click the tasks or the clock to open the full list, which also keeps finished and failed tasks. **Clear inactive** removes those. Click anywhere outside the list to close it.
