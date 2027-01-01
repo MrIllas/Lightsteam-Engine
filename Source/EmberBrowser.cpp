@@ -629,9 +629,86 @@ namespace Ember
 		return toggled;
 	}
 
+	void Browser::OpenArchive(const std::string& id)
+	{
+		const Json data = vault.ReadArchive(id);
+		ArchiveView view;
+		view.id = id;
+		view.title = data.at("title").get<std::string>();
+		view.draft = data.at("draft").get<std::string>();
+		for (const Json& row : data.at("turns"))
+		{
+			ArchiveTurn& turn = view.turns.emplace_back();
+			turn.user = row.at("user").get<std::string>();
+			turn.reply = row.value("progress", "");
+			const std::string& answer = row.at("assistant").get_ref<const std::string&>();
+			if (!turn.reply.empty() && !answer.empty())
+				turn.reply += "\n\n";
+			turn.reply += answer;
+			turn.web = ReadWebHistory(row);
+			turn.error = row.value("error", "");
+			if (row.contains("team"))
+				turn.activity = Vault::TeamTranscript(row.at("team"));
+			for (const Json& step : row.at("steps"))
+			{
+				if (step.at("action") != "search_web")
+					turn.activity += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+			}
+			for (const Json& file : row.at("attached"))
+				turn.attached.push_back(data.at("files").value(file.get<std::string>(), "Missing file"));
+			for (const Json& file : row.at("generated"))
+				turn.generated.push_back(data.at("files").value(file.get<std::string>(), "Missing file"));
+		}
+		for (const NlohmannUtilities::Item<const Json>& entry : data.at("files").items())
+		{
+			const std::string& key = entry.key();
+			if (!vault.files.contains(key) || !fs::is_regular_file(vault.Path(vault.files.at(key))))
+				view.missing += "Missing file: " + entry.value().get<std::string>() + "\n";
+		}
+		archive = std::move(view);
+		archiveTranscript.Reset();
+		archiveTranscript.copyOnHover = true;
+	}
+
+	void Browser::DrawArchiveTranscript()
+	{
+		ImGui::TextWrapped("%s", archive.title.c_str());
+		ImGui::Separator();
+		archiveTranscript.Begin();
+		int index = 0;
+		for (const ArchiveTurn& turn : archive.turns)
+		{
+			ImGui::PushID(index);
+			archiveTranscript.Message(index++, true, turn.user);
+			for (const std::string& name : turn.attached)
+				ImGui::TextWrapped("%s", name.c_str());
+			const int activityIndex = index++;
+			if (!turn.activity.empty() && ImGui::TreeNode("Activity"))
+			{
+				archiveTranscript.Message(activityIndex, false, turn.activity);
+				ImGui::TreePop();
+			}
+			DrawWebResearch(turn.web);
+			archiveTranscript.Message(index++, false, turn.reply);
+			for (const std::string& name : turn.generated)
+				ImGui::TextWrapped("%s", name.c_str());
+			if (!turn.error.empty())
+				ImGui::TextWrapped("%s", turn.error.c_str());
+			ImGui::PopID();
+		}
+		if (!archive.draft.empty())
+		{
+			ImGui::SeparatorText("Draft");
+			archiveTranscript.Message(index, true, archive.draft);
+		}
+		archiveTranscript.End(false);
+		if (!archive.missing.empty())
+			ImGui::TextWrapped("%s", archive.missing.c_str());
+	}
+
 	void Browser::DrawArchives()
 	{
-		if (archiveId.empty())
+		if (archive.id.empty())
 		{
 			ImGui::SetNextItemWidth(-1);
 			if (ImGui::InputTextWithHint("##archiveSearch", "Search archives", &archiveQuery))
@@ -655,23 +732,7 @@ namespace Ember
 						continue;
 					try
 					{
-						nlohmann::json data = vault.ReadArchive(id);
-						archiveText = Vault::Transcript(data, false);
-						archiveWeb.clear();
-						for (const nlohmann::json& row : data.at("turns"))
-						{
-							archiveWeb.append_range(ReadWebHistory(row));
-						}
-						for (const NlohmannUtilities::Item<nlohmann::json>& keyEntry : data.at("files").items())
-						{
-							const std::string& key = keyEntry.key();
-							nlohmann::json& name = keyEntry.value();
-							if (!vault.files.contains(key) || !fs::is_regular_file(vault.Path(vault.files.at(key))))
-							{
-								archiveText += "\nMissing file: " + name.get<std::string>() + "\n";
-							}
-						}
-						archiveId = id;
+						OpenArchive(id);
 						archiveStatus.clear();
 					}
 					catch (const std::exception&)
@@ -685,34 +746,28 @@ namespace Ember
 		}
 		if (ImGui::SmallButton("Back to archives"))
 		{
-			archiveId.clear();
-			archiveText.clear();
-			archiveWeb.clear();
+			archive = {};
 			archiveStatus.clear();
 			return;
 		}
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Export Markdown"))
-			archiveStatus = "Saved " + vault.ExportArchive(archiveId);
+			archiveStatus = "Saved " + vault.ExportArchive(archive.id);
+		ImGui::PushID(archive.id.c_str());
 		if (ImGui::BeginChild("Archive transcript"))
-		{
-			ImGui::PushTextWrapPos(0);
-			DrawWebResearch(archiveWeb);
-			ImGui::TextUnformatted(archiveText.c_str());
-			ImGui::PopTextWrapPos();
-		}
+			DrawArchiveTranscript();
 		ImGui::EndChild();
+		ImGui::PopID();
 	}
 
-	void Browser::Draw()
+	void Browser::Draw(ImFont* codeFont)
 	{
+		archiveTranscript.codeFont = codeFont;
 		if (ImGui::SmallButton(showingArchives ? "Back to files" : "Archives"))
 		{
 			showingArchives = !showingArchives;
-			archiveId.clear();
+			archive = {};
 			archiveStatus.clear();
-			archiveText.clear();
-			archiveWeb.clear();
 			if (showingArchives)
 			{
 				try

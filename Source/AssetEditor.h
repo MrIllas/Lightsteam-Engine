@@ -31,6 +31,8 @@ public:
 	void Dialogs();
 
 	bool Save();
+	bool SaveForClose(std::string& message);
+	void DiscardForClose();
 	void Undo();
 	void Redo();
 	void Shortcuts();

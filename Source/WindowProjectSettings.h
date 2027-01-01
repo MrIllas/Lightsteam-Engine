@@ -30,6 +30,7 @@ private:
 	std::string status, dialog, sceneError;
 	std::filesystem::path lastBuild;
 	std::string profileName;
+	std::function<void(bool, const std::string&)> sceneSaveFinished;
 	void DrawPipeline();
 	void DrawProfiles();
 	void DrawProfileActions();

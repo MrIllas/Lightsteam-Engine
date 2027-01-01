@@ -1582,7 +1582,7 @@ void WindowAIChat::DrawChat()
 			}
 		}
 		if (browser.visible)
-			browser.Draw();
+			browser.Draw(transcript.codeFont);
 		else
 			DrawConversation();
 	}

@@ -413,6 +413,15 @@ namespace Ember
 		std::string GrantKey(const Step& step)
 		{
 			std::string key = step.rule;
+			if (step.action == "edit_prefab")
+			{
+				key += "\n" + step.args.at("path").get<std::string>();
+				for (const Step& edit : step.operations)
+				{
+					if (!edit.rule.empty())
+						key += "\n" + edit.rule;
+				}
+			}
 			if (step.action == "build" || step.action == "vault_inspect" || step.action == "search_web")
 			{
 				key += "\n" + step.destination;
@@ -483,6 +492,14 @@ namespace Ember
 		const Ember::Approvals& approvals = ai.GetApprovals();
 		const bool requestedAsset = step.vaultAsset && session.access.vaultRecipients.contains(step.destination);
 		Ember::Policy policy = approvals.GetPolicy(step.rule, requestedAsset);
+		if (step.action == "edit_prefab")
+		{
+			for (const Step& edit : step.operations)
+			{
+				if (!edit.rule.empty())
+					policy = std::max(policy, approvals.GetPolicy(edit.rule));
+			}
+		}
 		if (step.invalidJson)
 			policy = std::max(policy, approvals.GetPolicy("invalid_json"));
 		if (!step.protection.empty())

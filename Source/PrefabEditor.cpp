@@ -270,11 +270,9 @@ namespace PrefabEditor
 			};
 		}
 
-		Json EditingRows(ModuleScene& scene)
+		Json SourceRows(GameObject* object)
 		{
-			GameObject* root = scene.Authored();
-			Check(root->children.size() == 1, "A prefab must contain exactly one root object. Parent extra objects under the prefab root.");
-			nlohmann::ordered_json rows = Scripts::Snapshot(root->children.front());
+			nlohmann::ordered_json rows = Scripts::Snapshot(object);
 			rows.at(0).erase("Parent_UUID");
 			for (nlohmann::ordered_json& row : rows)
 			{
@@ -285,6 +283,13 @@ namespace PrefabEditor
 				}
 			}
 			return rows;
+		}
+
+		Json EditingRows(ModuleScene& scene)
+		{
+			GameObject* root = scene.Authored();
+			Check(root->children.size() == 1, "A prefab must contain exactly one root object. Parent extra objects under the prefab root.");
+			return SourceRows(root->children.front());
 		}
 
 		void Save(ModuleScene& scene)
@@ -561,6 +566,47 @@ namespace PrefabEditor
 		CurrentSession().dialog = {object.uuid, folder.path, object.name, true};
 	}
 
+	std::string CurrentPath()
+	{
+		return CurrentSession().edit.path;
+	}
+
+	bool Unsaved(ModuleScene& scene)
+	{
+		Session& session = CurrentSession();
+		if (!scene.editingPrefab || session.edit.path.empty())
+			return false;
+		try
+		{
+			return nlohmann::json(EditingRows(scene)) != nlohmann::json(session.edit.saved);
+		}
+		catch (const std::exception&)
+		{
+			return true;
+		}
+	}
+
+	bool SaveForClose(ModuleScene& scene, std::string& message)
+	{
+		try
+		{
+			Save(scene);
+			Back(scene);
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			message = e.what();
+			return false;
+		}
+	}
+
+	void DiscardForClose(ModuleScene& scene)
+	{
+		if (scene.editingPrefab)
+			Back(scene);
+	}
+
 	void Open(const std::string& id)
 	{
 		CurrentSession().pending = [id](ModuleScene& scene)
@@ -586,6 +632,80 @@ namespace PrefabEditor
 		};
 	}
 
+	void ApplyAsset(ModuleScene& scene, const std::string& root)
+	{
+		Apply(scene, root);
+	}
+
+	nlohmann::ordered_json ReadAsset(ModuleScene& scene, const std::string& id)
+	{
+		if (!scene.editingPrefab)
+			return Prefabs::Resolve(id);
+		Check(CurrentSession().edit.asset == id, "Finish editing the open prefab before switching assets.");
+		return EditingRows(scene);
+	}
+
+	std::string SourceRevision(const std::string& id, const nlohmann::ordered_json& source)
+	{
+		const std::string mode = CurrentSession().edit.asset == id ? "open-" : "disk-";
+		return mode + std::to_string(std::hash<std::string>{}(id + source.dump()));
+	}
+
+	void EditAsset(ModuleScene& scene, const std::string& id, const std::string& revision,
+		const std::function<void(GameObject&)>& edit)
+	{
+		Check(!scene.Playing(), "Finish Play first.");
+		const std::string path = SourcePath(id);
+		const std::string original = scene.editingPrefab ? std::string{} : GameFiles::Read(Writable(path));
+		const Json source = ReadAsset(scene, id);
+		Check(SourceRevision(id, source) == revision, "Prefab changed. Inspect it again before editing.");
+		Json updated;
+		{
+			// A parentless object serializes scene lighting. Match the prefab editor's temporary parent.
+			GameObject container("Prefab", false);
+			std::unique_ptr<GameObject> root = SceneFormat::Instantiate(source, false);
+			container.AddChildren(root.get());
+			GameObject* object = root.release();
+			edit(*object);
+			Check(container.children.size() == 1, "Keep all new objects under the prefab root.");
+			updated = SourceRows(object);
+		}
+		Check(updated.at(0).at("UUID") == source.at(0).at("UUID"), "Keep the original prefab root.");
+		Verify(id, updated);
+		if (scene.editingPrefab)
+		{
+			Check(!CurrentSession().pending && !Inspector::ObjectPicker::Instance().Trying(), "Finish the pending prefab edit first.");
+			Json rows = Json::array({scene.Authored()->Save()});
+			updated.at(0)["Parent_UUID"] = scene.Authored()->uuid;
+			for (const Json& row : updated)
+				rows.push_back(row);
+			Restore(scene, rows, GetSelection());
+			return;
+		}
+		Write(path, updated, original);
+		Refresh(scene);
+	}
+
+	std::unique_ptr<GameObject> Instantiate(ModuleScene& scene, const std::string& id, const std::string& parent)
+	{
+		nlohmann::ordered_json source = Prefabs::Resolve(id);
+		if (scene.editingPrefab)
+		{
+			const Session& session = CurrentSession();
+			Check(id != session.edit.asset, "A prefab cannot contain itself.");
+			for (nlohmann::ordered_json& row : source)
+			{
+				if (row.contains("Prefab"))
+				{
+					Check(row.at("Prefab").at("Asset") != session.edit.asset, "Circular prefab dependency.");
+				}
+			}
+		}
+		nlohmann::ordered_json local = Prefabs::CreateInstance(id, source, parent);
+		local.at(0).erase("Parent_UUID");
+		return SceneFormat::Instantiate(local, false);
+	}
+
 	void Drop(const char* item, GameObject* parent, const std::string& folder, std::function<void(GameObject&)> place)
 	{
 		Resource* res = ResourceProperties::Instance()->Find<Resource>(item);
@@ -593,8 +713,6 @@ namespace PrefabEditor
 			return;
 		CurrentSession().pending = [id = res->GetUUID(), owner = parent->uuid, folder, place = std::move(place)](ModuleScene& scene)
 		{
-			Session& session = CurrentSession();
-
 			GameObject* parent = Scripts::Find(scene.Authored(), owner);
 			Check(parent, "Missing prefab parent.");
 			if (scene.editingPrefab && parent == scene.Authored() && parent->children.size() == 1)
@@ -604,21 +722,7 @@ namespace PrefabEditor
 			EditorHierarchy& hierarchy = EditorProperties::Instance()->hierarchy;
 			Check(folder.empty() || EditorHierarchy::Folders(parent).contains(folder), "Missing destination folder.");
 			Check(!hierarchy.Inherited(parent, folder, hierarchy.locked), "The destination is locked.");
-			nlohmann::ordered_json source = Prefabs::Resolve(id);
-			if (scene.editingPrefab)
-			{
-				Check(id != session.edit.asset, "A prefab cannot contain itself.");
-				for (nlohmann::ordered_json& row : source)
-				{
-					if (row.contains("Prefab"))
-					{
-						Check(row.at("Prefab").at("Asset") != session.edit.asset, "Circular prefab dependency.");
-					}
-				}
-			}
-			nlohmann::ordered_json local = Prefabs::CreateInstance(id, source, parent->uuid);
-			local.at(0).erase("Parent_UUID");
-			std::unique_ptr<GameObject> object = SceneFormat::Instantiate(local, false);
+			std::unique_ptr<GameObject> object = Instantiate(scene, id, parent->uuid);
 			SceneProperties::Instance()->UnselectGO();
 			object->selected = true;
 			parent->AddChildren(object.release());

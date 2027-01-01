@@ -126,8 +126,21 @@ namespace Ember
 				"Requires each command's windows. Returns checked counts and position bounds. Bind only meshes or materials. "
 				"Center a row with (index-(count-1)/2)*pitch. For rings use angle=Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)].",
 				0},
-			{"scene", "create_ui_prefab", "node, path:Assets/*.prefab", Hierarchy | Library | Inspector,
-				"Save this UI prefab and link the scene node?"},
+			{"scene", "create_prefab", "node, path:Assets/*.prefab", Hierarchy | Library | Inspector,
+				"Save this node and its children as a prefab and link the original node?"},
+			{"scene", "inspect_prefab", "Optional path:Assets/*.prefab, defaults to the open prefab. Returns path, source nodes, revision and open state. "
+				"Pass nextOffset as offset for the next page.",
+				Library | Inspector | Hierarchy},
+			{"scene", "edit_prefab", "path, revision from inspect_prefab, steps:[{action,args}]. Use source UUIDs or unique names. "
+				"Supports rename_node, transform, set_active, create_node, delete_node (children only), reparent_node, add_component, "
+				"remove_component, attach_script (node,type), remove_script, script_field, script_enabled (instance from Entries), ui, physics, light, camera, "
+				"animation, audio, bind_asset (mesh/material), place_model and place_prefab. New nodes default to the prefab root. "
+				"Open prefab edits stay unsaved. Closed prefab edits update the asset.", Library | Inspector | Hierarchy,
+				"Apply these edits to the prefab? Closed prefabs are saved and linked instances updated."},
+			{"scene", "place_prefab", "path:Assets/*.prefab, optional parent,folder:[names]. Returns linked root id.",
+				Library | Scene | Hierarchy},
+			{"scene", "apply_prefab", "node:linked instance root, path:matching Assets/*.prefab. Apply all overrides to the source.",
+				Hierarchy | Library | Inspector | Scene, "Save all instance overrides to this prefab and update linked instances?"},
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.",
 				Library | Scene | Hierarchy | Code, "Install the built-in Ember character package and attach its movement script?"},
 			{"scene", "animation",
@@ -199,7 +212,11 @@ namespace Ember
 				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Edits affect the shared asset. With node, use makeUnique:true to copy its material (including Packages), apply any changes to the copy and assign only to that node. Returns material path, id and values. Without changes it only reads.",
 				Inspector | Library},
 			{"code", "attach_script", "node,type:compiled class", Inspector | Code},
-			{"code", "script_field", "instance,field,value (omit value to reset)", Inspector | Code},
+			{"code", "script_fields", "type:compiled class name. Lists serialized fields and their types.", Code},
+			{"code", "script_field", "instance:script instanceId, field, and one of value, asset:Library path or UUID (array for collections), "
+				"target:node UUID/unique name for an object, component or behaviour. For ambiguous matches use value:exact attachment ID. "
+				"Null clears a reference. Omit all three to reset. "
+				"Use inside edit_prefab for internal references, standalone on placed instances for scene references.", Inspector | Code},
 			{"code", "script_enabled", "instance,enabled:bool", Inspector | Code},
 			{"code", "remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
 			{"assets", "vault_search",
@@ -1096,8 +1113,8 @@ namespace Ember
 
 	bool Step::IsObservation() const
 	{
-		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "assets", "shaders", "code_list",
-			"code_api", "read_code", "diagnostics", "logs", "search_docs", "search_web", "investigate", "game_state", "read_attachment",
+		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "inspect_prefab", "assets", "shaders", "code_list",
+			"code_api", "script_fields", "read_code", "diagnostics", "logs", "search_docs", "search_web", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
 		if (TeamCommand(action) || std::ranges::contains(reads, action))
 			return true;
@@ -1189,15 +1206,28 @@ namespace Ember
 			if (args.contains(key))
 				need(key, type);
 		};
-		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_playlist", "create_folder",
+		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_prefab", "place_prefab", "apply_prefab", "create_playlist", "create_folder",
 			"create_skybox", "create_render_texture", "create_render_profile", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown", "create_shader",
 			"texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
-		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node", "reparent_node",
+		constexpr std::string_view nodes[] = {"create_prefab", "apply_prefab", "inspect", "select_node", "rename_node", "duplicate_node", "reparent_node",
 			"delete_node", "animation", "audio", "ui", "transform", "set_active", "add_component", "remove_component", "physics", "camera",
 			"light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action))
 			need("path");
+		if (action == "inspect_prefab")
+		{
+			optional("path");
+			optional("offset", "integer");
+			if (args.contains("offset") && (args.at("offset") < 0 || args.at("offset") > INT_MAX))
+				throw InvalidReply("inspect_prefab.offset must be a nonnegative index.");
+		}
+		if (action == "edit_prefab")
+		{
+			need("path");
+			need("revision");
+			need("steps", "array");
+		}
 		if (std::ranges::contains(nodes, action))
 			need("node");
 		if (action == "ui" || action == "animation" || action == "audio")
@@ -1264,7 +1294,7 @@ namespace Ember
 		}
 		if (action.starts_with("create_"))
 			optional("text");
-		if (action == "place_ember" || action == "create_node" || action == "place_model" || action == "hierarchy")
+		if (action == "place_ember" || action == "create_node" || action == "place_model" || action == "place_prefab" || action == "hierarchy")
 			optional("parent");
 		if (action == "hierarchy")
 		{
@@ -1283,7 +1313,7 @@ namespace Ember
 			need("node");
 			need("folder", "array");
 		}
-		if ((action == "create_node" || action == "place_model" || action == "organize_node" || action == "hierarchy") &&
+		if ((action == "create_node" || action == "place_model" || action == "place_prefab" || action == "organize_node" || action == "hierarchy") &&
 			args.contains("folder"))
 		{
 			need("folder", "array");
@@ -1335,12 +1365,17 @@ namespace Ember
 			optional("instance");
 		if (action == "bind_asset")
 			need("asset");
-		if (action == "attach_script")
+		if (action == "attach_script" || action == "script_fields")
 			need("type");
 		if (action == "script_field" || action == "script_enabled" || action == "remove_script")
 			need("instance");
 		if (action == "script_field")
+		{
 			need("field");
+			optional("target");
+			if (args.count("target") + args.count("value") + args.count("asset") > 1)
+				throw InvalidReply("Use only one of target, asset or value for script_field.");
+		}
 		if (action == "script_enabled")
 			need("enabled", "boolean");
 		if (action == "window" || action == "screenshot")
@@ -1418,6 +1453,38 @@ namespace Ember
 		return *cmd;
 	}
 
+	static void CompilePrefabEdits(Step& step, const ToolGroups* selected)
+	{
+		constexpr std::string_view allowed[] = {"rename_node", "transform", "set_active", "create_node", "delete_node", "reparent_node",
+			"add_component", "remove_component", "attach_script", "remove_script", "script_field", "script_enabled",
+			"ui", "physics", "light", "camera", "animation",
+			"audio", "bind_asset", "place_model", "place_prefab"};
+		const Json& edits = step.args.at("steps");
+		if (edits.empty() || edits.size() > 128)
+			throw InvalidReply("Use 1 to 128 edits per prefab.");
+		for (const Json& item : edits)
+		{
+			const std::string action = RequireField(item, "action", "string", "edit_prefab").get<std::string>();
+			if (!std::ranges::contains(allowed, action))
+				throw InvalidReply("Unsupported prefab edit. Use a listed prefab action.");
+			const Command& command = RequireCommand(action, selected, "edit_prefab");
+			Step edit{action, RequireField(item, "args", "object", "edit_prefab"), command.needs};
+			ValidateArgs(action, edit.args, "edit_prefab." + action);
+			if (action == "delete_node" || action == "remove_component" || action == "remove_script")
+			{
+				edit.rule = action == "delete_node" ? "delete_object" : action;
+				if (!step.approval.contains(command.approval))
+					step.approval += std::string("\n") + command.approval;
+			}
+			if (action == "bind_asset" && edit.args.at("component") != "mesh" && edit.args.at("component") != "material")
+				throw InvalidReply("Prefab edits can only bind meshes or materials.");
+			if (action == "camera" && edit.args.value("main", false))
+				throw InvalidReply("A prefab camera cannot be the main scene camera.");
+			step.needs |= edit.needs;
+			step.operations.push_back(std::move(edit));
+		}
+	}
+
 	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected)
 	{
 		// Validate the entire batch before making the first step executable.
@@ -1464,6 +1531,13 @@ namespace Ember
 				ValidateArgs(action, step.args, path + ".args");
 				step.approval = cmd.approval;
 				step.needs = cmd.needs;
+				if (action == "script_field" && (step.args.contains("asset") ||
+					(step.args.contains("value") && step.args.at("value").dump().contains('/'))))
+					step.needs |= Access::Library;
+				if (action == "edit_prefab")
+					CompilePrefabEdits(step, selected);
+				if (action == "edit_prefab" || action == "inspect_prefab" || action == "script_fields")
+					follow = true;
 				if (action == "procedure")
 				{
 					try

@@ -269,6 +269,30 @@ namespace Ember
 		return data;
 	}
 
+	std::string Vault::TeamTranscript(const Json& team)
+	{
+		std::string text;
+		text += "\n### Team\n\n" + team.at("board").get<std::string>() + "\n";
+		for (const nlohmann::json& event : team.at("events"))
+			text += "\n- " + event.at("name").get<std::string>() + "  " + event.at("text").get<std::string>();
+		for (const nlohmann::json& w : team.at("workers"))
+		{
+			text += "\n\n#### " + w.at("name").get<std::string>() + " - " + w.at("specialty").get<std::string>() + "\n\n" +
+				w.at("assignment").get<std::string>() + "\n\n" + w.at("report").get<std::string>() + "\n";
+			for (const nlohmann::json& run : w.at("conversation").at("turns"))
+			{
+				text += "\n" + run.value("progress", "") + "\n";
+				for (const nlohmann::json& step : run.at("steps"))
+				{
+					if (step.at("action") == "search_web")
+						continue;
+					text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+				}
+			}
+		}
+		return text;
+	}
+
 	std::string Vault::Transcript(const Json& history, bool detailed)
 	{
 		std::string text = "# " + history.at("title").get<std::string>() + "\n";
@@ -279,27 +303,7 @@ namespace Ember
 				text += "\n## You\n\n" + prompt + "\n";
 			text += "\n## Ember\n\n" + turn.at("assistant").get<std::string>() + "\n";
 			if (turn.contains("team"))
-			{
-				const nlohmann::json& team = turn.at("team");
-				text += "\n### Team\n\n" + team.at("board").get<std::string>() + "\n";
-				for (const nlohmann::json& event : team.at("events"))
-					text += "\n- " + event.at("name").get<std::string>() + "  " + event.at("text").get<std::string>();
-				for (const nlohmann::json& w : team.at("workers"))
-				{
-					text += "\n\n#### " + w.at("name").get<std::string>() + " - " + w.at("specialty").get<std::string>() + "\n\n" +
-						w.at("assignment").get<std::string>() + "\n\n" + w.at("report").get<std::string>() + "\n";
-					for (const nlohmann::json& run : w.at("conversation").at("turns"))
-					{
-						text += "\n" + run.value("progress", "") + "\n";
-						for (const nlohmann::json& step : run.at("steps"))
-						{
-							if (step.at("action") == "search_web")
-								continue;
-							text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
-						}
-					}
-				}
-			}
+				text += TeamTranscript(turn.at("team"));
 			if (!detailed)
 			{
 				std::string error = turn.value("error", "");

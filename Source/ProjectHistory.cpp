@@ -2669,7 +2669,7 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 
 void ProjectHistory::PollEmber()
 {
-	if (!ember || Switching() || app.scene->editingPrefab)
+	if (!ember || Switching() || (background && app.scene->editingPrefab))
 		return;
 	Ember::ChatSession& session = ember->chatSession;
 	Ember::Conversation& chat = session.Current();
@@ -2852,6 +2852,33 @@ void ProjectHistory::ResumeSwitch()
 	StoreRecovery();
 	if (opened)
 		opened();
+}
+
+std::string ProjectHistory::UnsavedSceneLabel() const
+{
+	return scene.starts_with("untitled-") ? "Untitled scene" : scene;
+}
+
+bool ProjectHistory::SaveSceneForClose(std::string& message)
+{
+	if (!Dirty())
+		return true;
+	if (app.scene->CurrentPath().empty())
+	{
+		message = "The untitled scene needs a file name.";
+		return false;
+	}
+	if (!app.scene->SaveScene(scene))
+	{
+		message = app.scene->LastError();
+		return false;
+	}
+	return true;
+}
+
+void ProjectHistory::DiscardSceneForClose()
+{
+	Discard();
 }
 
 bool ProjectHistory::Quit()

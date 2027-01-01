@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <string>
 #include "Tools/NlohmannUtilities.h"
 #include <vector>
@@ -35,6 +36,12 @@ namespace PrefabEditor
 	void Open(const std::string& id);
 	void RequestSave();
 	void CreateAsset(ModuleScene& scene, const std::string& root, const std::string& folderPath, const std::string& name);
+	std::unique_ptr<GameObject> Instantiate(ModuleScene& scene, const std::string& id, const std::string& parent);
+	void ApplyAsset(ModuleScene& scene, const std::string& root);
+	nlohmann::ordered_json ReadAsset(ModuleScene& scene, const std::string& id);
+	std::string SourceRevision(const std::string& id, const nlohmann::ordered_json& source);
+	void EditAsset(ModuleScene& scene, const std::string& id, const std::string& revision,
+		const std::function<void(GameObject&)>& edit);
 	void SaveAs(GameObject& object, ProjectFolder& folder);
 	void Drop(const char* item, GameObject* parent, const std::string& folder = {}, std::function<void(GameObject&)> place = {});
 	void Inspector(GameObject& object);
@@ -48,4 +55,8 @@ namespace PrefabEditor
 	void Toolbar(float reserve = 0);
 	bool Finish(ModuleScene& scene);
 	void ScheduleRefresh();
+	std::string CurrentPath();
+	bool Unsaved(ModuleScene& scene);
+	bool SaveForClose(ModuleScene& scene, std::string& message);
+	void DiscardForClose(ModuleScene& scene);
 }

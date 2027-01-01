@@ -417,15 +417,18 @@ void WindowProjectSettings::HandleDialog()
 	IGFD::FileDialog* picker = ImGuiFileDialog::Instance();
 	if (dialog.empty() || !picker->Display(dialog, ImGuiWindowFlags_NoCollapse, {540, 360}))
 		return;
+	const std::string action = dialog;
+	bool sceneSaved = false;
+	std::string sceneSaveError;
 	try
 	{
 		if (picker->IsOk())
 		{
-			if (dialog == "Output folder" || dialog == "Application icon")
+			if (action == "Output folder" || action == "Application icon")
 				dirty = true;
-			if (dialog == "Output folder")
+			if (action == "Output folder")
 				settings.output = picker->GetCurrentPath();
-			else if (dialog == "Application icon")
+			else if (action == "Application icon")
 				settings.icon = picker->GetFilePathName();
 			else
 			{
@@ -436,15 +439,20 @@ void WindowProjectSettings::HandleDialog()
 				{
 					throw std::runtime_error("Choose a .sc file in a project asset folder.");
 				}
-				if (dialog == "Add Scene")
+				if (action == "Add Scene")
 					AddScene(path);
-				else if (dialog == "Open Scene")
+				else if (action == "Open Scene")
 					ProjectHistory::current->Switch(path);
 				else
 				{
-					Authoring::Result result = Authoring::GetProject().SceneFile(scene, path, dialog == "Save Scene As");
+					Authoring::Result result = Authoring::GetProject().SceneFile(scene, path, action == "Save Scene As");
 					if (!result.ok)
+					{
 						sceneError = result.Message();
+						sceneSaveError = sceneError;
+					}
+					else if (action == "Save Scene As")
+						sceneSaved = true;
 				}
 			}
 		}
@@ -452,9 +460,16 @@ void WindowProjectSettings::HandleDialog()
 	catch (const std::exception& e)
 	{
 		sceneError = e.what();
+		sceneSaveError = sceneError;
 	}
 	picker->Close();
 	dialog.clear();
+	if (action == "Save Scene As" && sceneSaveFinished)
+	{
+		std::function<void(bool, const std::string&)> finished = std::move(sceneSaveFinished);
+		sceneSaveFinished = {};
+		finished(sceneSaved, sceneSaveError);
+	}
 }
 
 void WindowProjectSettings::SaveCurrent()

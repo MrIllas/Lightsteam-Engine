@@ -3,6 +3,7 @@
 
 #include "Globals.h"
 #include <SDL3/SDL.h>
+#include <functional>
 #include <vector>
 
 #define CONFIG_FILENAME "Resources/config.xml"
@@ -85,7 +86,7 @@ public:
 	bool SaveOnExit() const;
 
 	void StopEngine();
-	bool (*canQuit)() = nullptr;
+	std::function<bool()> canQuit;
 
 	static Application* Instance();
 

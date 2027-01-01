@@ -38,6 +38,10 @@ A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera an
 
 The editor reopens the last saved scene you worked on. If that file is missing, it opens the first enabled scene in Build Settings, then the first `.sc` file in alphabetical order. If there is none, it creates `Assets/Scenes/Main.sc`.
 
+## Closing the editor
+
+Close the editor with **Alt+F4**, the window close button or **File > Exit**. If open scenes, prefabs, assets or code have unsaved changes, one dialog lists them with checkboxes. Check the items to save. **Save** saves the checked items and closes, **Don't Save** discards all changes, and **Cancel** returns to the editor. Saving an untitled scene asks for a file name first.
+
 ## The menu and the toolbar
 
 The menu at the top of the editor stays visible, also while you play. In fullscreen (**F11**), its right end has buttons to minimize, restore and exit.

@@ -6,7 +6,7 @@
 
 To create a script, choose **File > New behaviour...** or right-click a folder in the [Library](Library.md) and choose **New > Behaviour...**. Enter a path such as `Assets/Actors/Runner.cs`. The file name becomes the class name, so use a valid C# name. Missing folders are created.
 
-To open a file, double-click it in the Library or use **File > Open**. Unsaved changes are never lost silently: closing a tab, the window or the engine asks first.
+To open a file, double-click it in the Library or use **File > Open**. Unsaved changes are never lost silently: closing a tab, the window or the engine asks first. Closing the engine lists unsaved code together with other open items, each with a checkbox.
 
 If another program changes a file, the editor loads the new version. If you also have unsaved changes, it marks the tab **Disk changed** and does not save over the other version. Copy the text you want to keep, then reload.
 

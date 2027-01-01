@@ -373,11 +373,11 @@ namespace Authoring
 		}
 	}
 
-	Result Project::Attach(ModuleScene& scene, std::string object, std::string type)
+	Result Project::Attach(ModuleScene& scene, std::string object, std::string type, GameObject* prefabRoot)
 	{
 		if (!Main() || scene.Playing())
 			return GetMode();
-		GameObject* o = Scripts::Find(scene.Authored(), object);
+		GameObject* o = Scripts::Find(prefabRoot ? prefabRoot : scene.Authored(), object);
 		if (!o || !classes.contains(type))
 			return Error("LS404", "Choose an existing object and compiled behaviour");
 		nlohmann::ordered_json objectData = o->Save();
@@ -445,12 +445,12 @@ namespace Authoring
 		}
 		return {true, Json(c->entries.back())};
 	}
-	Result Project::ChangeScript(ModuleScene& scene, std::string id, Change change, std::string type)
+	Result Project::ChangeScript(ModuleScene& scene, std::string id, Change change, std::string type, GameObject* prefabRoot)
 	{
 		if (!Main() || scene.Playing())
 			return GetMode();
 		size_t i;
-		ComponentScript* c = Locate(scene.Authored(), id, i);
+		ComponentScript* c = Locate(prefabRoot ? prefabRoot : scene.Authored(), id, i);
 		if (!c)
 			return Error("LS404", "Unknown script instance", id);
 		std::vector<ScriptEntry>& entries = c->entries;
@@ -496,12 +496,13 @@ namespace Authoring
 		CheckValue(shape, value, objects, types, {});
 	}
 
-	Result Project::SetField(ModuleScene& scene, std::string id, std::string key, Json value)
+	Result Project::SetField(ModuleScene& scene, std::string id, std::string key, Json value, GameObject* prefabRoot)
 	{
 		if (!Main() || scene.Playing())
 			return GetMode();
 		size_t i;
-		ComponentScript* c = Locate(scene.Authored(), id, i);
+		GameObject* root = prefabRoot ? prefabRoot : scene.Authored();
+		ComponentScript* c = Locate(root, id, i);
 		if (!c)
 			return Error("LS404", "Unknown script instance", id, key);
 		ScriptEntry& e = c->entries[i];
@@ -511,7 +512,7 @@ namespace Authoring
 		nlohmann::ordered_json& field = classes.at(e.className).at("fields").at(key);
 		try
 		{
-			CheckValue(field, value, Scripts::Snapshot(scene.Authored()), classes, {});
+			CheckValue(field, value, Scripts::Snapshot(root), classes, {});
 		}
 		catch (const std::exception& ex)
 		{
@@ -575,12 +576,12 @@ namespace Authoring
 		}
 		return Done();
 	}
-	Result Project::ResetField(ModuleScene& scene, std::string id, std::string key)
+	Result Project::ResetField(ModuleScene& scene, std::string id, std::string key, GameObject* prefabRoot)
 	{
 		if (!Main() || scene.Playing())
 			return GetMode();
 		size_t i;
-		ComponentScript* c = Locate(scene.Authored(), id, i);
+		ComponentScript* c = Locate(prefabRoot ? prefabRoot : scene.Authored(), id, i);
 		if (!c || !c->entries[i].fields.contains(key))
 			return Error("LS404", "Unknown field override", id, key);
 		c->entries[i].fields.erase(key);

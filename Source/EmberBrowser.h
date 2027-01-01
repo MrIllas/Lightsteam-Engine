@@ -15,7 +15,7 @@ namespace Ember
 		bool visible = false;
 		void Begin();
 		void Finish();
-		void Draw();
+		void Draw(ImFont* codeFont);
 		static bool DrawWebResearch(const std::vector<WebRecord>& records);
 		void AttachButton(float size);
 		bool HasControls() const;
@@ -60,8 +60,22 @@ namespace Ember
 		int turnIndex = 0, filter = 0, type = 0, sort = 0;
 		bool grid = true;
 		bool showingArchives = false;
-		std::string archiveQuery, archiveId, archiveText, archiveStatus;
-		std::vector<WebRecord> archiveWeb;
+		struct ArchiveTurn
+		{
+			std::string user, reply, error, activity;
+			std::vector<WebRecord> web;
+			FileIds attached, generated;
+		};
+		struct ArchiveView
+		{
+			std::string id, title, draft, missing;
+			std::vector<ArchiveTurn> turns;
+		};
+		ArchiveView archive;
+		EmberTranscript archiveTranscript;
+		std::string archiveQuery, archiveStatus;
+		void OpenArchive(const std::string& id);
+		void DrawArchiveTranscript();
 		std::vector<std::pair<std::string, std::string>> archiveMatches;
 		void DrawArchives();
 		void SearchArchives();

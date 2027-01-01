@@ -739,6 +739,71 @@ bool WindowCodeEditor::SaveAll()
 	return true;
 }
 
+std::vector<std::string> WindowCodeEditor::UnsavedPaths() const
+{
+	std::vector<std::string> paths;
+	for (const std::pair<const std::string, Document>& entry : GetProject().Buffers())
+	{
+		if (entry.second.Dirty())
+			paths.push_back(entry.first);
+	}
+	for (const std::pair<const std::string, Tab>& entry : tabs)
+	{
+		if (!entry.second.IsScript() && entry.second.fileDirty)
+			paths.push_back(entry.first);
+	}
+	return paths;
+}
+
+bool WindowCodeEditor::SaveForClose(const std::string& path, std::string& message)
+{
+	const std::string warning = SaveWarning(path);
+	if (!warning.empty())
+	{
+		message = "Invalid JSON: " + warning;
+		return false;
+	}
+	std::map<std::string, Tab>::iterator found = tabs.find(path);
+	if (found != tabs.end())
+	{
+		if (!found->second.Dirty(path))
+			return true;
+		if (Save(path))
+			return true;
+		message = notice.empty() ? "Cannot save " + path + "." : notice;
+		return false;
+	}
+	const std::map<std::string, Document>& buffers = GetProject().Buffers();
+	std::map<std::string, Document>::const_iterator buffer = buffers.find(path);
+	if (buffer == buffers.end() || !buffer->second.Dirty())
+		return true;
+	const Result result = GetProject().Save(path, buffer->second.revision);
+	if (!result.ok)
+	{
+		message = result.Message();
+		return false;
+	}
+	return true;
+}
+
+void WindowCodeEditor::DiscardForClose(const std::string& path)
+{
+	std::map<std::string, Tab>::iterator found = tabs.find(path);
+	if (found == tabs.end())
+	{
+		if (GetProject().Buffers().contains(path))
+			DiscardScript(path);
+		return;
+	}
+	if (found->second.IsScript())
+		DiscardScript(path);
+	tabs.erase(found);
+	if (focus == path)
+		focus.clear();
+	if (activePath == path)
+		activePath.clear();
+}
+
 bool WindowCodeEditor::DiscardScript(const std::string& path)
 {
 	const std::map<std::string, Document>& buffers = GetProject().Buffers();

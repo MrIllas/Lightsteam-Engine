@@ -73,6 +73,9 @@ public:
 	bool Detached() const;
 	bool Switching() const;
 	bool Quit();
+	std::string UnsavedSceneLabel() const;
+	bool SaveSceneForClose(std::string& message);
+	void DiscardSceneForClose();
 	void ScenesMoved(const std::map<std::string, std::string>& paths);
 	void Saved(const std::string& path);
 	void Protect(const std::string& path);

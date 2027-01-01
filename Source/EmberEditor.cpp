@@ -2,6 +2,7 @@
 #include "Tools/NlohmannUtilities.h"
 #include "ComponentUI.h"
 #include "PrefabEditor.h"
+#include "Prefabs.h"
 #include "ModuleUI.h"
 #include "ModuleEditor.h"
 #include "Application.h"
@@ -206,6 +207,19 @@ namespace
 		return match;
 	}
 
+	void CollectInstances(GameObject* node, const std::string& asset, std::vector<GameObject*>& instances)
+	{
+		if (node->prefab.contains("Asset") && node->prefab.at("Asset") == asset)
+		{
+			instances.push_back(node);
+			return;
+		}
+		for (GameObject* child : node->children)
+		{
+			CollectInstances(child, asset, instances);
+		}
+	}
+
 	CO_TYPE ParseComponent(const Json& args)
 	{
 		std::string name = GetField(args, "component");
@@ -392,6 +406,8 @@ namespace
 		if (!paged)
 			return nodes;
 		Json page = Json::object();
+		if (overview && !PrefabEditor::CurrentPath().empty() && Accessible(PrefabEditor::CurrentPath()))
+			page["openPrefab"] = PrefabEditor::CurrentPath();
 		if (more)
 			page["nextOffset"] = offset + nodes.size();
 		page["nodes"] = std::move(nodes);
@@ -459,14 +475,107 @@ namespace
 		return "Assigned";
 	}
 
+	const Authoring::Json& ScriptField(const ScriptEntry& entry, const std::string& key)
+	{
+		const Authoring::Json& types = Authoring::GetProject().Types();
+		Require(types.contains(entry.className) && types.at(entry.className).at("fields").contains(key), "Missing behaviour or field.");
+		return types.at(entry.className).at("fields").at(key);
+	}
+
+	std::string LibraryPath(const Resource& resource)
+	{
+		if (const ResourceMesh* mesh = dynamic_cast<const ResourceMesh*>(&resource))
+		{
+			const ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(mesh->modelUuid.c_str());
+			if (model)
+				return model->GetAssetsFile();
+		}
+		return resource.GetAssetsFile();
+	}
+
+	std::string ScriptAsset(const std::string& name, RESOURCE_TYPE expected)
+	{
+		Require(!name.empty() && name.find('\0') == std::string::npos, "Choose a Library path or UUID. Use null to clear a reference.");
+		const FileSystemProperties& files = *FileSystemProperties::Instance();
+		std::string match;
+		for (const std::pair<const std::string, Resource*>& item : ResourceProperties::Instance()->resources)
+		{
+			const Resource* resource = item.second;
+			if (!resource)
+				continue;
+			const RESOURCE_TYPE kind = resource->GetType();
+			if (IsEditorDocument(kind) || (kind != expected && expected != RESOURCE_TYPE::UNKNOWN &&
+				!(expected == RESOURCE_TYPE::TEXTURE && kind == RESOURCE_TYPE::RENDER_TEXTURE)))
+				continue;
+			const std::string path = LibraryPath(*resource);
+			if (item.first != name && _stricmp(path.c_str(), name.c_str()) != 0)
+				continue;
+			if (!files.CanAIRead(path))
+				continue;
+			if (item.first == name)
+				return item.first;
+			if (kind == RESOURCE_TYPE::MESH && expected == RESOURCE_TYPE::UNKNOWN)
+				continue;
+			Require(match.empty(), "Several resources match this path. Use the exact asset UUID from assets.");
+			match = item.first;
+		}
+		Require(!match.empty(), "Choose a readable Library asset matching the script field type.");
+		return match;
+	}
+
+	void ResolveScriptAssets(const Authoring::Json& field, Json& value)
+	{
+		if (value.is_null())
+			return;
+		if (field.at("kind") == "collection")
+		{
+			Require(value.is_array(), "Use an array of Library paths or UUIDs for this field.");
+			for (Json& item : value)
+				ResolveScriptAssets(field.at("element"), item);
+			return;
+		}
+		Require(value.is_string(), "Expected an asset path or UUID.");
+		value = ScriptAsset(value.get<std::string>(), Authoring::ResourceType(field.at("type").get<std::string>()));
+	}
+
+	std::string ScriptTarget(const Authoring::Json& field, GameObject* target)
+	{
+		const Authoring::Json& types = Authoring::GetProject().Types();
+		const std::string type = field.at("type").get<std::string>();
+		if (field.at("kind") == "object")
+			return target->uuid;
+		std::map<std::string, std::string> matches;
+		if (field.at("kind") == "component")
+			matches = Authoring::FindReferences(target->Save(), type);
+		else if (field.at("kind") == "script")
+		{
+			if (ComponentScript* scripts = target->GetComponent<ComponentScript>(SCRIPT))
+			{
+				for (const ScriptEntry& candidate : scripts->entries)
+				{
+					if (!types.contains(candidate.className))
+						continue;
+					const Authoring::Json& bases = types.at(candidate.className).at("bases");
+					if (std::find(bases.begin(), bases.end(), type) != bases.end())
+						matches.emplace(candidate.instanceId, candidate.className);
+				}
+			}
+		}
+		else
+			throw Ember::EditorIssue("Use target only for a single object, component or behaviour reference. Otherwise use value.");
+		Require(!matches.empty(), "The target has no compatible component or behaviour.");
+		Require(matches.size() == 1, "Several attachments match. Inspect the target and pass the exact instanceId as value.");
+		return matches.begin()->first;
+	}
+
 	Json SceneAction(ModuleScene& scene, const Ember::Step& step, std::string& selected, std::shared_ptr<Camera>& view,
-		GameObject* resolvedNode = nullptr, GameObject* resolvedParent = nullptr)
+		GameObject* resolvedNode = nullptr, GameObject* resolvedParent = nullptr, GameObject* prefabRoot = nullptr)
 	{
 		using Authoring::Control;
 		Authoring::Project& project = Authoring::GetProject();
 		const nlohmann::json& a = step.args;
 		const std::string& op = step.action;
-		GameObject* root = scene.Authored();
+		GameObject* root = prefabRoot ? prefabRoot : scene.Authored();
 		if (op == "game_state")
 		{
 			return {{"playing", scene.Playing()}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
@@ -547,17 +656,22 @@ namespace
 		}
 		Require(!scene.Playing(), "Stop Play before editing the scene.");
 		EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
-		tree.Sync(root);
+		if (!prefabRoot)
+			tree.Sync(root);
 		if (op == "script_field" || op == "script_enabled" || op == "remove_script")
 		{
 			const std::string id = GetField(a, "instance");
+			const ScriptEntry* attachment = nullptr;
 			auto check = [&](auto& self, GameObject* node) -> void
 			{
 				if (ComponentScript* scripts = node->GetComponent<ComponentScript>(SCRIPT))
 				{
-					if (std::ranges::find(scripts->entries, id, &ScriptEntry::instanceId) != scripts->entries.end())
+					std::vector<ScriptEntry>::const_iterator found = std::ranges::find(scripts->entries, id, &ScriptEntry::instanceId);
+					if (found != scripts->entries.cend())
 					{
 						Require(!tree.Locked(node), "Script owner is locked.");
+						attachment = &*found;
+						return;
 					}
 				}
 				for (GameObject* child : node->children)
@@ -565,8 +679,33 @@ namespace
 					self(self, child);
 				}
 			};
-			if (!tree.locked.empty())
+			if (!tree.locked.empty() || op == "script_field")
 				check(check, root);
+			if (op == "script_field")
+			{
+				Require(attachment, "Unknown script instance in this hierarchy.");
+				const std::string key = GetField(a, "field");
+				if (!a.contains("value") && !a.contains("target") && !a.contains("asset"))
+					return Checked(project.ResetField(scene, id, key, prefabRoot));
+				const Authoring::Json& field = ScriptField(*attachment, key);
+				if (a.contains("target"))
+				{
+					GameObject* target = Object(root, GetField(a, "target"));
+					return Checked(project.SetField(scene, id, key, ScriptTarget(field, target), prefabRoot));
+				}
+				const Authoring::Json* element = &field;
+				while (element->contains("element"))
+					element = &element->at("element");
+				Json value = a.at(a.contains("asset") ? "asset" : "value");
+				if (element->at("kind") == "resource")
+					ResolveScriptAssets(field, value);
+				else
+					Require(!a.contains("asset"), "This script field does not hold a Library asset.");
+				return Checked(project.SetField(scene, id, key, std::move(value), prefabRoot));
+			}
+			using Authoring::Change;
+			Change change = op == "remove_script" ? Change::Remove : a.at("enabled").get<bool>() ? Change::Enable : Change::Disable;
+			return Checked(project.ChangeScript(scene, id, change, {}, prefabRoot));
 		}
 		if (op == "new_scene")
 		{
@@ -579,7 +718,7 @@ namespace
 			ScenePath(path, op == "save_scene" ? aiEdit : FolderAccess::AIRead);
 			return Checked(project.SceneFile(scene, path, op == "save_scene"));
 		}
-		if (op == "create_node" || op == "place_ember" || op == "place_model")
+		if (op == "create_node" || op == "place_ember" || op == "place_prefab" || op == "place_model")
 		{
 			GameObject* parent = resolvedParent;
 			if (!parent)
@@ -598,7 +737,15 @@ namespace
 				Require(node, "Failed to install the built-in character package.");
 				return {{"id", node->uuid}, {"name", node->name}, {"hasTransform", true}};
 			}
-			if (op == "place_model")
+			if (op == "place_prefab")
+			{
+				const std::string path = GetField(a, "path");
+				Require(ProjectPath(path).extension() == ".prefab", "Choose a .prefab asset.");
+				Require(!tree.Locked(parent), "The parent is locked.");
+				const std::string id = AssetReference(path, {RESOURCE_TYPE::PREFAB});
+				child = PrefabEditor::Instantiate(scene, id, parent->uuid);
+			}
+			else if (op == "place_model")
 			{
 				const std::string path = GetField(a, "path");
 				ProjectPath(path);
@@ -655,19 +802,6 @@ namespace
 				result["folder"] = FolderPath(parent, folder);
 			return result;
 		}
-		if (op == "script_field")
-		{
-			std::string instance = GetField(a, "instance"), key = GetField(a, "field");
-			if (!a.contains("value"))
-				return Checked(project.ResetField(scene, instance, key));
-			return Checked(project.SetField(scene, instance, key, a.at("value")));
-		}
-		if (op == "script_enabled" || op == "remove_script")
-		{
-			using Authoring::Change;
-			Authoring::Change change = op == "remove_script" ? Change::Remove : a.at("enabled").get<bool>() ? Change::Enable : Change::Disable;
-			return Checked(project.ChangeScript(scene, GetField(a, "instance"), change));
-		}
 		if (op == "scene_lighting")
 		{
 			Require(!tree.Locked(root), "The scene root is locked.");
@@ -693,7 +827,7 @@ namespace
 		if (op == "material" && a.contains("path"))
 			return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
 		GameObject* o = resolvedNode ? resolvedNode : Object(root, GetField(a, "node"));
-		Require(o != root, "Choose a node other than the scene root.");
+		Require(o != root || (prefabRoot && op != "reparent_node" && op != "delete_node"), "Keep the hierarchy root in place.");
 		Require(!tree.Locked(o), "Node is locked. Ask the user to unlock it.");
 		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
 		{
@@ -997,7 +1131,7 @@ namespace
 			return next.Save();
 		}
 		if (op == "attach_script")
-			return Checked(project.Attach(scene, o->uuid, GetField(a, "type")));
+			return Checked(project.Attach(scene, o->uuid, GetField(a, "type"), prefabRoot));
 		if (op == "material" || op == "bind_asset")
 			return EditMaterial(o, step);
 		throw std::runtime_error("Unsupported scene operation.");
@@ -1082,7 +1216,7 @@ namespace
 			const std::string& op = step.action;
 			const nlohmann::json& args = step.args;
 			int depth = 0;
-			const bool created = op == "create_node" || op == "place_ember" || op == "place_model" || op == "duplicate_node";
+			const bool created = op == "create_node" || op == "place_ember" || op == "place_prefab" || op == "place_model" || op == "duplicate_node";
 			if (created)
 			{
 				std::string id = GetField(result, "id");
@@ -1396,7 +1530,7 @@ struct EmberEditor
 				task.ownsSceneChanges = true;
 			if (op == "new_scene" || op == "open_scene")
 				task.scene.clear();
-			if (op == "create_node" || op == "place_ember" || op == "place_model" || op == "duplicate_node")
+			if (op == "create_node" || op == "place_ember" || op == "place_prefab" || op == "place_model" || op == "duplicate_node")
 			{
 				GameObject* created = Object(scene.Authored(), result->at("id").get<std::string>());
 				for (nlohmann::ordered_json& row : Scripts::Snapshot(created))
@@ -1792,6 +1926,14 @@ struct EmberEditor
 			}
 			return files;
 		}
+		if (op == "script_fields")
+		{
+			const std::string type = GetField(a, "type");
+			const Authoring::Json& types = project.Types();
+			Require(types.contains(type) && Accessible(types.at(type).at("path").get<std::string>()),
+				"Choose a compiled behaviour available to Ember.");
+			return types.at(type).at("fields");
+		}
 		if (op == "code_api")
 		{
 			return Ember::SearchCodeApi(CodeApiTypes(), a.value("search", ""));
@@ -2078,6 +2220,89 @@ struct EmberEditor
 		}
 	}
 
+	Json PrefabSource(const Ember::Step& step) const
+	{
+		const bool inspect = step.action == "inspect_prefab";
+		const std::string path = inspect ? step.args.value("path", PrefabEditor::CurrentPath()) : GetField(step.args, "path");
+		Require(!path.empty(), "No prefab is open. Supply an asset path.");
+		Require(ProjectPath(path, inspect ? FolderAccess::AIRead : aiEdit).extension() == ".prefab", "Choose a .prefab asset.");
+		const std::string id = AssetReference(path, {RESOURCE_TYPE::PREFAB});
+		if (inspect)
+		{
+			const Prefabs::Json rows = PrefabEditor::ReadAsset(scene, id);
+			Json page = {{"path", path}, {"open", scene.editingPrefab}, {"revision", PrefabEditor::SourceRevision(id, rows)},
+				{"nodes", Json::array()}};
+			const size_t overhead = page.dump().size() + 32;
+			size_t bytes = overhead;
+			for (size_t i = step.args.value("offset", size_t{}); i < rows.size(); ++i)
+			{
+				Json row = rows.at(i);
+				if (step.resultBudget)
+				{
+					size_t size = row.dump().size() + 1;
+					if (overhead + size > step.resultBudget)
+					{
+						row = {{"UUID", row.at("UUID")}, {"Name", row.at("Name")}, {"detailsOmitted", true}};
+						for (const Prefabs::Json& component : rows.at(i).at("Components"))
+						{
+							if (component.at("Type") != SCRIPT)
+								continue;
+							Json entries = Json::array();
+							for (const Prefabs::Json& entry : component.at("Entries"))
+							{
+								entries.push_back({{"className", entry.at("className")}, {"instanceId", entry.at("instanceId")}});
+							}
+							row["Components"] = Json::array({{{"Type", SCRIPT}, {"Entries", std::move(entries)}}});
+							if (overhead + row.dump().size() + 1 > step.resultBudget)
+								row.erase("Components");
+							break;
+						}
+						size = row.dump().size() + 1;
+					}
+					if (bytes + size > step.resultBudget && !page.at("nodes").empty())
+					{
+						page["nextOffset"] = i;
+						break;
+					}
+					bytes += size;
+				}
+				page["nodes"].push_back(std::move(row));
+			}
+			return page;
+		}
+		Require(!step.operations.empty(), "Expected validated prefab edits.");
+		EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
+		tree.Sync(scene.Authored());
+		if (scene.editingPrefab)
+			Require(!tree.Protected(scene.Authored()), "The open prefab contains locked nodes.");
+		else
+		{
+			std::vector<GameObject*> instances;
+			CollectInstances(scene.Authored(), id, instances);
+			for (GameObject* instance : instances)
+				Require(!tree.Protected(instance), "A linked instance contains locked nodes.");
+		}
+		PrefabEditor::EditAsset(scene, id, GetField(step.args, "revision"), [&](GameObject& root)
+		{
+			std::string selected;
+			std::shared_ptr<Camera> camera;
+			bool validateScripts = false;
+			for (const Ember::Step& edit : step.operations)
+			{
+				Require(!(edit.needs & ~step.needs) && edit.approval.empty() && Review(edit).empty(), "Review this action separately.");
+				SceneAction(scene, edit, selected, camera, nullptr, nullptr, &root);
+				if (edit.action == "attach_script" || edit.action == "remove_script" || edit.action == "delete_node" ||
+					edit.action == "remove_component")
+					validateScripts = true;
+			}
+			if (validateScripts)
+				Checked(project.Validate(Scripts::Snapshot(&root)));
+		});
+		Observe(step.actor);
+		library.gridDirty = true;
+		return Json{{"path", path}, {"saved", !scene.editingPrefab}, {"edits", step.operations.size()}};
+	}
+
 	Json Assets(const Ember::Step& step) const
 	{
 		const nlohmann::json& a = step.args;
@@ -2089,6 +2314,12 @@ struct EmberEditor
 			Json entries = Json::array();
 			for (nlohmann::ordered_json& asset : project.Assets())
 			{
+				if (asset.at("type") == RESOURCE_TYPE::MESH)
+				{
+					const ResourceMesh* mesh = library.resInstance->Find<ResourceMesh>(asset.at("id").get_ref<const std::string&>().c_str());
+					if (mesh)
+						asset["path"] = LibraryPath(*mesh);
+				}
 				const std::string path = asset.at("path").get<std::string>();
 				if (!fs.CanAIRead(path) || !path.contains(term))
 				{
@@ -2117,7 +2348,7 @@ struct EmberEditor
 		}
 		Require(!scene.Playing(), "Stop Play before changing project assets.");
 		std::string path = GetField(a, "path");
-		const bool modify = op == "move_asset" || op == "delete_asset" || op == "texture" || op == "camera_asset";
+		const bool modify = op == "apply_prefab" || op == "move_asset" || op == "delete_asset" || op == "texture" || op == "camera_asset";
 		std::filesystem::path file = ProjectPath(path, modify ? aiEdit : FolderAccess::AIWrite);
 		ProjectFolder* parent = Folder(path);
 		auto cameraProperties = [&]()
@@ -2220,20 +2451,37 @@ struct EmberEditor
 			editor.history->Delete(path);
 			return "Moved to Pending Deletions";
 		}
-		Require(!fs::exists(file) && !fs::exists(Projects::FromUtf8(path + ".meta")), "Choose an unused path.");
-		if (op == "create_ui_prefab")
+		if (op == "create_prefab" || op == "apply_prefab")
 		{
 			Require(file.extension() == ".prefab", "Choose a .prefab filename.");
 			GameObject* node = Object(scene.Authored(), GetField(a, "node"));
 			EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
 			tree.Sync(scene.Authored());
-			Require(!tree.Protected(node) && !tree.Locked(node), "This branch contains locked nodes.");
-			Require(UI::Part(node, UI_RECTTRANSFORM, true) || UI::Part(node, UI_CANVAS, true), "Select a UI node or Canvas.");
-			PrefabEditor::CreateAsset(scene, node->uuid, parent->path, Projects::Utf8(file.stem()));
+			Require(!tree.Protected(node), "This branch contains locked nodes.");
+			if (op == "apply_prefab")
+			{
+				Require(!scene.editingPrefab, "Finish prefab editing before applying a scene instance.");
+				const std::string id = AssetReference(path, {RESOURCE_TYPE::PREFAB});
+				Require(node->prefab.contains("Asset") && node->prefab.at("Asset") == id,
+					"Select the linked root instance of the requested prefab.");
+				std::vector<GameObject*> instances;
+				CollectInstances(scene.Authored(), id, instances);
+				for (GameObject* instance : instances)
+				{
+					Require(!tree.Protected(instance), "A linked instance contains locked nodes.");
+				}
+				const std::string root = node->uuid;
+				PrefabEditor::ApplyAsset(scene, root);
+			}
+			else
+			{
+				PrefabEditor::CreateAsset(scene, node->uuid, parent->path, Projects::Utf8(file.stem()));
+			}
 			library.gridDirty = true;
 			Observe(step.actor);
 			return Json{{"path", path}, {"id", Identify(path)}};
 		}
+		Require(!fs::exists(file) && !fs::exists(Projects::FromUtf8(path + ".meta")), "Choose an unused path.");
 		if (op == "create_folder")
 			Require(fs::create_directory(file), "Could not create folder.");
 		else if (op == "import_asset")
@@ -2318,7 +2566,8 @@ struct EmberEditor
 		}
 		ProjectManager::FolderSystemUpdate(parent);
 		// Import now, so that the next step can use the new asset.
-		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
+		if ((op == "import_asset" && !Ember::ModelFile(path)) || Ember::DocumentFile(path) ||
+			op == "create_shader" || op == "create_material" || op == "create_skybox" ||
 			op == "create_render_texture" || op == "create_render_profile" || op == "create_playlist")
 			resources.FolderFileCheck(parent);
 		else
@@ -2338,7 +2587,8 @@ struct EmberEditor
 			keys.push_back("Assets/Ember");
 		if (op == "material" && args.contains("path"))
 			keys.push_back(EmberMaterials::FindMaterial(GetField(args, "path")).GetAssetsFile());
-		if (op == "delete_node" || op == "reparent_node" || op == "new_scene" || op == "open_scene")
+		if (op == "create_prefab" || op == "apply_prefab" || op == "edit_prefab" || op == "delete_node" ||
+			op == "reparent_node" || op == "new_scene" || op == "open_scene")
 		{
 			GameObject* root = args.contains("node") ? Object(scene.Authored(), GetField(args, "node")) : scene.Authored();
 			auto visit = [&](auto& self, GameObject* node) -> void
@@ -2349,7 +2599,19 @@ struct EmberEditor
 				for (GameObject* child : node->children)
 					self(self, child);
 			};
-			visit(visit, root);
+			if (op == "apply_prefab" || (op == "edit_prefab" && !scene.editingPrefab))
+			{
+				std::vector<GameObject*> instances;
+				CollectInstances(scene.Authored(), AssetReference(args.at("path"), {RESOURCE_TYPE::PREFAB}), instances);
+				for (GameObject* instance : instances)
+				{
+					visit(visit, instance);
+				}
+			}
+			else
+			{
+				visit(visit, root);
+			}
 			return keys;
 		}
 		if (args.contains("node"))
@@ -2427,6 +2689,20 @@ struct EmberEditor
 		std::string& op = step.action;
 		if (step.started && op != "import_asset")
 			return true;
+		if (scene.editingPrefab && op != "edit_prefab" && !step.IsObservation())
+			throw EditorIssue("A prefab is open. Use inspect_prefab and edit_prefab, or return to the scene first.");
+		if (op == "inspect_prefab")
+			return true;
+		if (op == "edit_prefab")
+		{
+			if (scene.editingPrefab && (ImGui::IsAnyItemActive() || ImGui::IsMouseDown(0)))
+			{
+				step.waitingFor = "Waiting for you to finish editing the prefab.";
+				return false;
+			}
+			step.waitingFor.clear();
+			return true;
+		}
 		if (op == "publish_scripts" || op == "compile" || op == "play" || op == "build")
 		{
 			uint64_t revision = project.Version();
@@ -2533,8 +2809,9 @@ struct EmberEditor
 			GameObject* target = step.args.contains("node") ? Object(scene.Authored(), GetField(step.args, "node")) : nullptr;
 			GameObject* selected = SceneProperties::Instance()->GetSelectedGO();
 			WindowInspector* inspector = dynamic_cast<WindowInspector*>(editor.PanelByTitle("Inspector"));
+			const bool wholeBranch = op == "delete_node" || op == "create_prefab" || op == "apply_prefab";
 			editing = !editor.history->Detached() &&
-				(!target || target == selected || (inspector && inspector->Inspects(target->uuid)) || op == "delete_node") &&
+				(!target || target == selected || (inspector && inspector->Inspects(target->uuid)) || wholeBranch) &&
 				(active("Inspector") || active("Hierarchy") || Gizmos::CapturesMouse());
 			if (target)
 			{
@@ -2572,7 +2849,7 @@ struct EmberEditor
 				}
 				Require(found, "Script instance was removed.");
 			}
-			else if (whole || !target || op == "delete_node")
+			else if (whole || !target || wholeBranch)
 			{
 				stamp = std::hash<std::string>{}(Scripts::Snapshot(target ? target : scene.Authored()).dump());
 				if (whole && op != "new_scene")
@@ -2667,6 +2944,8 @@ struct EmberEditor
 	{
 		const std::string& op = step.action;
 		const nlohmann::json& args = step.args;
+		if (op == "inspect_prefab" || op == "edit_prefab")
+			return PrefabSource(step);
 		if (op == "window")
 		{
 			Require(step.userWindow, "Only a user request can change a window.");
@@ -2740,7 +3019,7 @@ struct EmberEditor
 				ProjectPath(GetField(args, "path"), FolderAccess::AIWrite);
 			return editor.vaultWindow->Execute(step);
 		}
-		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
+		if (op == "assets" || op == "create_prefab" || op == "apply_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" ||
 			op == "create_material" || op == "create_skybox" || op == "create_render_texture" || op == "create_render_profile" ||
 			op == "camera_asset" || op == "create_playlist" || op == "texture")
@@ -2790,7 +3069,8 @@ void ModuleEditor::ConnectEmber()
 		return bridge.Review(step);
 	}, [bridge](const Ember::Step& step)
 	{
-		return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics");
+		return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics" && step.action != "edit_prefab" &&
+			step.action != "script_fields" && step.action != "script_field");
 	}});
 	Ember::Executor& api = ember->chatSession.editor;
 	api.inspectVault = [this](Ember::Request& request, const Ember::Profile& profile, const std::string& file, const std::string& version)

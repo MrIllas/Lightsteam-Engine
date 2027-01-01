@@ -103,13 +103,13 @@ namespace Authoring
 		Result Publish(uint64_t compiledRevision, const Json& compiled);
 		Result QueryLanguage(Language action, std::string path, size_t line, size_t column, std::string name = {});
 		void DrawGizmos(Application&, const std::string& selected, const Json& filters = Json::object());
-		Result Attach(ModuleScene&, std::string object, std::string type);
-		Result ChangeScript(ModuleScene&, std::string instance, Change change, std::string type = {});
-		Result SetField(ModuleScene&, std::string instance, std::string field, Json value);
+		Result Attach(ModuleScene&, std::string object, std::string type, GameObject* prefabRoot = nullptr);
+		Result ChangeScript(ModuleScene&, std::string instance, Change change, std::string type = {}, GameObject* prefabRoot = nullptr);
+		Result SetField(ModuleScene&, std::string instance, std::string field, Json value, GameObject* prefabRoot = nullptr);
 		static bool IsReferenceField(const Json& shape);
 		static void CheckField(const Json& shape, const Json& value, const Json& objects, const Json& types);
 		Result Duplicate(ModuleScene&, std::string object);
-		Result ResetField(ModuleScene&, std::string instance, std::string field);
+		Result ResetField(ModuleScene&, std::string instance, std::string field, GameObject* prefabRoot = nullptr);
 		Result Build(const GameBuilder::Settings&);
 		Result SceneFile(ModuleScene&, const std::string& path, bool save);
 		Result SetControl(ModuleScene&, Control);

@@ -51,6 +51,7 @@ class WindowAudioMixer;
 class ProjectHistory;
 class WindowCodeEditor;
 class WindowProjectSettings;
+class AssetEditor;
 class Camera;
 class ModuleAI;
 
@@ -69,8 +70,6 @@ public:
 	std::function<void()> openPostProcessing;
 	// Opens a clip of a model or an .lsanim file. The character is the object that plays it, if any.
 	std::function<void(const std::string& asset, const std::string& clip, GameObject* character)> openClip;
-	// Returns false while an asset editor asks about unsaved changes.
-	std::function<bool()> settleEditors;
 
 	static EditorProperties* Instance();
 
@@ -142,7 +141,34 @@ private:
 	// The room that Ember Chat takes on the right and the Library at the bottom.
 	ImVec2 DrawerInset() const;
 	void AddEditor(PanelEditor& editor);
-	bool SettleEditors();
+	enum class CloseItemKind
+	{
+		Scene,
+		Prefab,
+		AssetEditor,
+		Code
+	};
+	struct CloseItem
+	{
+		CloseItemKind kind;
+		std::string key;
+		std::string label;
+		AssetEditor* editor = nullptr;
+		bool checked = true;
+	};
+	std::vector<CloseItem> closeItems;
+	bool closeAwaitingSceneSave = false;
+	bool closeAccepted = false;
+	std::string closeError;
+	bool CanQuit();
+	void CollectCloseItems();
+	bool SaveCloseItem(CloseItem& item, std::string& error, bool& deferredScene);
+	void SaveClosePrompt();
+	void DiscardCloseItem(const CloseItem& item);
+	void DiscardClosePrompt();
+	void CloseSceneSaveFinished(bool saved, const std::string& error);
+	void AcceptClose();
+	void DrawClosePrompt();
 	// The space that a running Game has, including while its view is closed.
 	ImVec2 GameRoom() const;
 	// A separator divides the groups of a menu.

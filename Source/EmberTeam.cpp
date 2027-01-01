@@ -911,7 +911,7 @@ namespace Ember
 				for (const std::string& key : editor.resources(operation))
 					claims.push_back(ResourceKey(key));
 			}
-			if (operation.action == "place_model" || operation.action == "open_scene")
+			if (operation.action == "place_model" || operation.action == "place_prefab" || operation.action == "open_scene")
 				return;
 			for (const char* field : {"path", "to"})
 			{
@@ -920,8 +920,11 @@ namespace Ember
 			}
 		};
 		check(step);
-		for (const Ember::Step& operation : step.operations)
-			check(operation);
+		if (step.action != "edit_prefab")
+		{
+			for (const Ember::Step& operation : step.operations)
+				check(operation);
+		}
 		for (const std::string& key : claims)
 		{
 			for (const std::pair<const std::string, std::string>& resourceEntry : team->owners)

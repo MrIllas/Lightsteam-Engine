@@ -153,7 +153,7 @@ namespace Ember
 				{
 					throw InvalidReply("Procedures can only bind meshes or materials.");
 				}
-				if ((action == "create_node" || action == "place_model") && !args.contains("folder") && !args.contains("parent") &&
+				if ((action == "create_node" || action == "place_model" || action == "place_prefab") && !args.contains("folder") && !args.contains("parent") &&
 					!implicitRoots.insert(&statement).second)
 				{
 					throw InvalidReply("Give repeated creations a folder path matching this scene or a functional parent. "
@@ -161,7 +161,7 @@ namespace Ember
 				}
 				if (statement.contains("as"))
 				{
-					if (action != "create_node" && action != "duplicate_node" && action != "place_model")
+					if (action != "create_node" && action != "duplicate_node" && action != "place_model" && action != "place_prefab")
 					{
 						throw InvalidReply("Only node creation returns a procedure reference.");
 					}
@@ -254,7 +254,7 @@ namespace Ember
 
 	bool ProcedureAction(std::string_view action)
 	{
-		constexpr std::string_view allowed[] = {"create_node", "duplicate_node", "place_model", "rename_node", "reparent_node", "organize_node",
+		constexpr std::string_view allowed[] = {"create_node", "duplicate_node", "place_model", "place_prefab", "rename_node", "reparent_node", "organize_node",
 			"transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
 		return std::ranges::contains(allowed, action);
 	}

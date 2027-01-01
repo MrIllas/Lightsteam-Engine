@@ -33,6 +33,9 @@ public:
 	// These run even when the window is hidden.
 	void PollProject();
 	bool Dirty() const;
+	std::vector<std::string> UnsavedPaths() const;
+	bool SaveForClose(const std::string& path, std::string& message);
+	void DiscardForClose(const std::string& path);
 	void Dialogs();
 
 	void InspectStyle(const std::string& path, bool writable);

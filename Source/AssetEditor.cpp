@@ -132,6 +132,26 @@ void AssetEditor::Discard()
 	DocumentChanged();
 }
 
+bool AssetEditor::SaveForClose(std::string& message)
+{
+	if (!unsaved)
+		return true;
+	if (Save())
+	{
+		error.clear();
+		return true;
+	}
+	message = error.empty() ? "Cannot save " + AssetName() + "." : error;
+	error.clear();
+	return false;
+}
+
+void AssetEditor::DiscardForClose()
+{
+	if (unsaved)
+		Discard();
+}
+
 void AssetEditor::Close()
 {
 	Settle([this]

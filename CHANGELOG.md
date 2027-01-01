@@ -59,6 +59,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - **New > UI** in the Hierarchy sorts its presets into Canvases, Containers, Controls, Graphics and Layout. **Canvas** and **UI Node** stay at the top.
 - Double-click the name in a reference field to show the asset in the Library or frame the node in the Scene.
 - Choosing a layer for an object with children asks whether to apply it to all children too.
+- Closing the editor with unsaved changes shows one list of open scenes, prefabs, assets and code files. Check the items to save, then choose **Save**, **Don't Save** or **Cancel**.
 - The Inspector lists scripts and built-in components together.
 - In **Find**, one click selects a node and a double-click enters it.
 - The Inspector has a single search field with the search icon inside it, instead of a separate **Find** button. **Ctrl+F** still jumps to it.
