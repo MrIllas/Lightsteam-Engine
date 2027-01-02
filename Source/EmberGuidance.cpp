@@ -89,7 +89,7 @@ namespace Ember
 		"- For physics use a collider with a Rigidbody, driven in FixedUpdate. Writing its transform teleports it. "
 		"Override OnCollisionEnter(Collision) or OnTriggerEnter(Collider). Move players with CharacterController.Move.\n"
 		"- Use AudioSource, AudioListener, MusicPlayer, AudioClip, AudioPlaylist and static Audio, Music and AudioMixer. "
-		"Use add_component then audio to assign clip or playlist by asset path. Verify audioPlaying, audioPlayCount and musicPlaying with silent Play. Use animation to inspect clips, bones and settings. Use Animator.CrossFade in WorldUpdate, Behaviour.OnAnimationEvent for markers and Director for sequences. Use Play checks animationClip, animationPlaying, animationTime, timelinePlaying and timelineTime. Capture Game to check the pose.\n"
+		"Use add_component then audio to assign clip or playlist by asset path. Verify audioPlaying, audioPlayCount and musicPlaying with silent Play. Use animation to inspect clips, bones and settings. Use Animator.CrossFade in WorldUpdate, Behaviour.OnAnimationEvent for markers and Director for sequences. For motion authoring use scene animation_editor. Never automatically enter Play to check animation. Block poses, anticipate impacts, preserve balance and joint limits, refine spacing, follow-through, foot planting, loop seams and responsiveness. Inspect Animation viewport screenshots of key poses and intermediate frames at multiple angles. Disclose missing vision. For a character-specific change duplicate the clip, then link it. Preserve unsaved human work.\n"
 		"- Use create_prefab with a non-root node UUID and an unused Assets/*.prefab path to save the node and its children, "
 		"including gameplay objects and UI. The original becomes a linked instance.\n"
 		"- Use place_prefab with path and optional parent or folder. Edit the returned root id or its children with scene actions. "
@@ -150,7 +150,7 @@ namespace Ember
 			"Use follow_up for reads, code review and verification. Compare results after the last change with the intended outcome. ";
 
 		constexpr std::string_view testingGuide =
-			"For measurable gameplay changes select scene and play. Test each change in isolated Play with checks chosen from the requested behavior before running it. "
+			"For clip authoring use the Animation viewport and skip automatic Play. For other measurable gameplay changes select scene and play. Test each change in isolated Play with checks chosen from the requested behavior before running it. "
 			"Only claim the outcomes that passed on the latest version. On failure inspect the cause, fix the game and repeat the same test from fresh play within budget. "
 			"Never weaken a check to make it pass. Report remaining failures and unverified outcomes, including denied, stale or unavailable tests. ";
 

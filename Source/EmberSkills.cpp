@@ -234,6 +234,8 @@ namespace Ember
 
 	const WorkerRoleSettings* Skills::Role(std::string_view role) const
 	{
+		if (role == "animator")
+			return &animator;
 		if (role == "developer" || role == "development")
 			return &developer;
 		if (role == "researcher" || role == "research")
@@ -263,7 +265,7 @@ namespace Ember
 			return item;
 		};
 		Json data = {
-			{"automatic", automaticDelegation}, {"developer", save(developer)}, {"researcher", save(researcher)}, {"reviewer", save(reviewer)}};
+			{"automatic", automaticDelegation}, {"developer", save(developer)}, {"animator", save(animator)}, {"researcher", save(researcher)}, {"reviewer", save(reviewer)}};
 		if (!practice)
 		{
 			data["miniEmbers"] = showMiniEmbers;
@@ -287,6 +289,7 @@ namespace Ember
 			role.effort = item.value("effort", "");
 		};
 		load("developer", developer);
+		load("animator", animator);
 		load("researcher", researcher);
 		load("reviewer", reviewer);
 		concurrency = std::clamp(settings.value("concurrency", 3), 0, 16);

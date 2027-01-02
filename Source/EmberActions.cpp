@@ -23,7 +23,7 @@ namespace Ember
 			const char* purpose;
 		};
 
-		constexpr ToolGroup catalogue[] = {{"scene", "Scenes, hierarchy, node IDs, components, transforms, cameras and audio"},
+		constexpr ToolGroup catalogue[] = {{"scene", "Scenes, hierarchy, node IDs, components, transforms, animation editor, cameras and audio"},
 			{"procedure", "Loops and math for repeated edits. Also select the commands used inside"},
 			{"physics", "Configure bodies, colliders and joints. Add components via scene"},
 			{"appearance", "Lights, materials, textures and shaders"},
@@ -47,7 +47,7 @@ namespace Ember
 		constexpr Permissions simulation = Game | Code | Hierarchy | Inspector | Console;
 		constexpr Command commands[] = {
 			{"view", "screenshot",
-				"window (exact panel title), optional camera:node UUID for a private Game camera only, mode: window (default) or viewport (Scene Editor or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.",
+				"window (exact panel title), optional camera:node UUID for a private Game camera only, mode: window (default) or viewport (Scene Editor, Animation or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.",
 				0},
 			{"chat", "deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
@@ -56,7 +56,7 @@ namespace Ember
 				0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
 			{"team", "spawn_agent",
-				"Lead only. role:developer|researcher|reviewer, task:string, optional specialty, criteria, depends:[earlier worker names], resources:[Assets/paths or node UUIDs with optional /component], files:[attached IDs], image:bool for a developer image job. Returns assigned name immediately.",
+				"Lead only. role:developer|animator|researcher|reviewer, task:string, optional specialty, criteria, depends:[earlier worker names], resources:[Assets/paths or node UUIDs with optional /component], files:[attached IDs], image:bool for a developer image job. Returns assigned name immediately.",
 				0},
 			{"team", "team",
 				"List current workers, reports, owned resources and shared knowledge. An empty list is normal. Optional name for details, including closed workers.",
@@ -143,6 +143,18 @@ namespace Ember
 				Hierarchy | Library | Inspector | Scene, "Save all instance overrides to this prefab and update linked instances?"},
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.",
 				Library | Scene | Hierarchy | Code, "Install the built-in Ember character package and attach its movement script?"},
+			{"scene", "animation_editor",
+				"path:model or .lsanim, clip:name for models, optional node:Animator UUID. op:inspect (default), view, analyze, draft, save or discard. "
+				"Inspect first. Returns revision, bones, shapes, keys for selected bone/shape. view supports time seconds, playing, loop, rate, fps, yaw and pitch degrees, bone, shape, skeleton, ghosts, inPlace. "
+				"Use screenshot window Animation mode viewport after view. Treat guidancePath as project data. Use code tools to read and maintain this Markdown document for reusable character motion style, timing and poses. No automatic Play. "
+				"draft requires revision and steps array. Supply to:Assets/Name.lsanim for a copy (blank:true starts fresh), or shared:true ONLY for explicitly requested original edits. "
+				"Steps use op:pose with bone,time,position/rotation XYZ degrees/scale arrays, morph(shape,time,value), event(name,time,end,data,audio,prefab,burst), move/delete(bone or shape or event index,time,to), "
+				"curve(bone,time,mode Linear/Step/Curve,in,out), trim(offset,length), retime(length), revert, copy/mirror(from,time,optional bone), "
+				"combine(reference clip name or file .lsanim path,from,end,time,fade,map,partial), ik/plant(bone,time,end,target XYZ rig space,depth), smooth(bone,time,span,weight), "
+				"walk/run or breathe/anticipate/overlap(bone), optional duration,speed,stride,weight,intensity,stiffness,exaggeration,rootMotion. "
+				"Review draft visually and numerically. For preview requests leave Apply/Discard to user. Otherwise save with latest revision and same to or shared. "
+				"Supply node on every step to link a new file automatically. Without node use animation properties.clips preserving other links. Follow movement system, configure states/transitions and triggers as requested.",
+				Library | Inspector},
 			{"scene", "animation",
 				"node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
 				"ParticleEmitter material accepts a mesh material path or UUID, empty clears it. renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. softDistance 0..10 metres fades billboards with scene depth. sortingLayer and sortingOrder are signed integers in -32768..32767. "
@@ -911,6 +923,11 @@ namespace Ember
 			titles.push_back(panel.title);
 			description.append(" ").append(panel.title).append(";");
 		}
+		if (selected.contains("view") || selected.contains("scene"))
+		{
+			titles.push_back("Animation");
+			description += " Animation (viewport only, Library and Inspector permissions);";
+		}
 		description += "\nCommands with args:";
 		Json names = Json::array();
 		std::string operations, reads;
@@ -1118,6 +1135,11 @@ namespace Ember
 		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "inspect_prefab", "assets", "shaders", "code_list",
 			"code_api", "script_fields", "read_code", "diagnostics", "logs", "search_docs", "search_web", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
+		if (action == "animation_editor")
+		{
+			const std::string op = args.value("op", "inspect");
+			return op == "inspect" || op == "analyze" || op == "view";
+		}
 		if (TeamCommand(action) || std::ranges::contains(reads, action))
 			return true;
 		if (action == "animation" || action == "audio" || action == "material" || action == "camera" || action == "camera_asset" ||
@@ -1217,6 +1239,26 @@ namespace Ember
 			"light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action))
 			need("path");
+		if (action == "animation_editor")
+		{
+			need("path");
+			optional("op");
+			optional("clip");
+			optional("node");
+			optional("to");
+			optional("shared", "boolean");
+			const std::string op = args.value("op", "inspect");
+			if (op == "draft")
+			{
+				need("steps", "array");
+				if (args.at("steps").size() > 256)
+					throw InvalidReply("Use at most 256 animation operations.");
+				for (const Json& change : args.at("steps"))
+					RequireField(change, "op", "string", path + ".steps");
+			}
+			if (op == "draft" || op == "save" || op == "discard")
+				need("revision", "integer");
+		}
 		if (action == "inspect_prefab")
 		{
 			optional("path");
@@ -1510,6 +1552,8 @@ namespace Ember
 			{
 				const nlohmann::json& title = windows[w];
 				unsigned int bit = title.is_string() ? WindowBit(title.get<std::string>()) : 0;
+				if (title == "Animation")
+					bit = Access::Library | Access::Inspector;
 				if (!bit)
 					throw InvalidReply(tool + ".windows[" + std::to_string(w) + "] expected a listed window title.");
 				required |= bit;
@@ -1533,6 +1577,12 @@ namespace Ember
 				ValidateArgs(action, step.args, path + ".args");
 				step.approval = cmd.approval;
 				step.needs = cmd.needs;
+				if (action == "animation_editor")
+				{
+					follow = true;
+					if (step.args.value("op", "") == "save" && step.args.value("shared", false))
+						step.approval = "Update the original animation for every character that uses it?";
+				}
 				if (action == "script_field" && (step.args.contains("asset") ||
 					(step.args.contains("value") && step.args.at("value").dump().contains('/'))))
 					step.needs |= Access::Library;
@@ -1595,11 +1645,12 @@ namespace Ember
 				}
 				if (step.action == "screenshot")
 				{
-					step.needs = WindowBit(step.args.at("window").get<std::string>());
+					const bool animation = step.args.at("window") == "Animation";
+					step.needs = animation ? Access::Library | Access::Inspector : WindowBit(step.args.at("window").get<std::string>());
 					std::string mode = step.args.value("mode", "window");
 					std::string view = step.args.value("view", "private");
 					if ((view != "private" && view != "user") || !step.needs ||
-						(mode != "window" && !(mode == "viewport" && (step.needs & (Access::Scene | Access::Game)))))
+						(animation ? mode != "viewport" : (mode != "window" && !(mode == "viewport" && (step.needs & (Access::Scene | Access::Game))))))
 					{
 						throw InvalidReply(path + ".args: Invalid screenshot target.");
 					}

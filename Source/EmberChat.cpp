@@ -477,7 +477,7 @@ namespace Ember
 			return;
 
 		recipients.insert(ModelSelection(*ai.Active()));
-		for (const char* role : {"developer", "researcher", "reviewer"})
+		for (const char* role : {"developer", "animator", "researcher", "reviewer"})
 		{
 			if (!ai.skills.RoleEnabled(role))
 				continue;

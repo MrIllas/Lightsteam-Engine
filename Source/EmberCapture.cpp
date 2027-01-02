@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ModuleEditor.h"
+#include "AnimationEditor.h"
 #include "Application.h"
 #include "Loggs.h"
 #include "ModuleCamera3D.h"
@@ -294,10 +295,11 @@ struct EmberCapture
 		if (!target)
 		{
 			std::string title = step.args.at("window").get<std::string>();
-			unsigned int bit = Ember::WindowBit(title);
-			if (!bit || !(bit & allowed))
+			const bool animation = title == "Animation";
+			const unsigned int bit = animation ? Ember::Access::Library | Ember::Access::Inspector : Ember::WindowBit(title);
+			if (!bit || (bit & ~allowed))
 				throw std::runtime_error("Window permission is missing.");
-			target = editor.PanelByTitle(title);
+			target = animation ? editor.animation : editor.PanelByTitle(title);
 			if (!target)
 				throw std::runtime_error("Window is unavailable.");
 			owner = id;
@@ -636,6 +638,17 @@ struct EmberCapture
 		try
 		{
 			Ember::Conversation* chat = &editor.ember->chatSession.Current();
+			if (target == editor.animation && chat->id != owner)
+			{
+				if (const Ember::Team* team = editor.ember->chatSession.ActiveTeam())
+				{
+					for (const std::unique_ptr<Ember::Worker>& worker : team->workers)
+					{
+						if (worker->chat.id == owner)
+							chat = &worker->chat;
+					}
+				}
+			}
 			if (!editor.ai->IsEnabled() || chat->id != owner || !chat->Busy())
 			{
 				throw std::runtime_error("Capture cancelled because the active task changed.");
@@ -644,6 +657,13 @@ struct EmberCapture
 			Ember::Permissions allowed = editor.ai->GetPermissions() | plan.once;
 			if ((plan.required | sources) & ~allowed)
 				throw std::runtime_error("Capture permission was revoked.");
+			if (target == editor.animation)
+			{
+				const Graphics::Handle texture = editor.animation->CaptureTexture();
+				if (texture)
+					result.rgba = Graphics::CaptureCamera(texture, result.width, result.height);
+				return;
+			}
 			ImGuiWindow* w = ImGui::FindWindowByName(target == editor.eProps->codeEditor ? "Documents##Code Editor" : target->name.c_str());
 			const bool visible = target->enabled && w && w->Active && !w->Hidden && !w->Collapsed && !w->SkipItems &&
 				(!w->DockIsActive || w->DockTabIsVisible) && !w->Appearing && w->Size.x >= 2 && w->Size.y >= 2;

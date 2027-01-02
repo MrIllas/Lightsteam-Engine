@@ -23,6 +23,7 @@ The first assignment starts a managed task if you did not already have a checkli
 | Role | What it can do |
 | --- | --- |
 | Developer | Edit project files and scene objects, create assets, write scripts and run approved checks. |
+| Animator | Author and review clips in the [Animation Editor](Animation.md), link animations and update Animator settings. Cannot start Play or edit scripts. |
 | Researcher | Inspect authorized data, read code and consult the manual. Cannot edit or run tests. |
 | Reviewer | Inspect work and request compilation or isolated gameplay checks. Cannot edit the project or load scripts into the editor. |
 
@@ -44,7 +45,7 @@ Open **Configuration > Ember > Sub-agents**. These settings apply across project
   to 16 workers in addition to Ember. Extra assignments queue. Your live work gets priority
   over [Evolve practice](Evolve-Ember.md#delegation-in-practice) for the next available slot.
 - Turn off **Allow automatic delegation** to require an explicit request. You can also
-  disable developer, research or reviewer assignments individually. An explicit request
+  disable developer, animator, research or reviewer assignments individually. An explicit request
   cannot enable a disabled role.
 - Each role starts with **Inherit Ember** and **Automatic** effort. To change it, select a
   saved **Profile** and **Effort** under the role. Check the provider, model and billing

@@ -204,6 +204,8 @@
     <ClCompile Include="AnimationEditor.cpp" />
     <ClCompile Include="ClipCurves.cpp" />
     <ClCompile Include="ClipEditor.cpp" />
+    <ClCompile Include="MotionTools.cpp" />
+    <ClCompile Include="AnimationAuthoring.cpp" />
     <ClCompile Include="ClipPreview.cpp" />
     <ClCompile Include="ClipSource.cpp" />
     <ClCompile Include="ClipTimeline.cpp" />
@@ -364,6 +366,7 @@
     <ClInclude Include="EditorTabs.h" />
     <ClInclude Include="EditorTitleBar.h" />
     <ClInclude Include="AnimationEditor.h" />
+    <ClInclude Include="MotionTools.h" />
     <ClInclude Include="ClipCurves.h" />
     <ClInclude Include="ClipEditor.h" />
     <ClInclude Include="ClipPreview.h" />

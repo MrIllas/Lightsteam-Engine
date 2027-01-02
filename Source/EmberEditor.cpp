@@ -5,6 +5,7 @@
 #include "Prefabs.h"
 #include "ModuleUI.h"
 #include "ModuleEditor.h"
+#include "AnimationEditor.h"
 #include "Application.h"
 #include "WindowAIChat.h"
 #include "EmberMedia.h"
@@ -2751,6 +2752,9 @@ struct EmberEditor
 		};
 		bool editing = false;
 		size_t stamp = 0;
+		if (op == "animation_editor" && (editor.animation->AuthorBusy() || (ctx->ActiveIdWindow && ctx->ActiveId &&
+			std::string_view(ctx->ActiveIdWindow->Name).contains("##Animation"))))
+			return wait("Waiting for you to finish editing the animation.");
 		if (op == "vault_inspect" || op == "vault_import")
 		{
 			std::string source = GetField(step.args, "source");
@@ -2944,6 +2948,70 @@ struct EmberEditor
 	{
 		const std::string& op = step.action;
 		const nlohmann::json& args = step.args;
+		if (op == "animation_editor")
+		{
+			Require(!scene.Playing() && !scene.editingPrefab && !editor.history->Detached(), "Return to the active scene to edit clips.");
+			const std::string path = GetField(args, "path");
+			const std::string operation = args.value("op", "inspect");
+			const bool save = operation == "save";
+			const bool shared = args.value("shared", false);
+			ProjectPath(path, shared ? aiEdit : FolderAccess::AIRead, !shared);
+			const std::string asset = AssetReference(path, {RESOURCE_TYPE::MODEL, RESOURCE_TYPE::ANIMATION_DATA});
+			Animation::Json request = args;
+			if (args.contains("to"))
+			{
+				const std::filesystem::path destination = ProjectPath(GetField(args, "to"), aiEdit);
+				Require(destination.extension() == ".lsanim" && !fs::exists(destination), "Choose a new .lsanim file.");
+			}
+			if (args.contains("node"))
+			{
+				GameObject* object = Object(scene.Authored(), GetField(args, "node"));
+				Require(object && !EditorProperties::Instance()->hierarchy.Locked(object), "Choose an unlocked character.");
+				ComponentAnimator* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
+				Require(animator, "Choose an Animator.");
+				request["node"] = object->uuid;
+				const std::string model = animator->settings.value("model", "");
+				if (!model.empty())
+					ProjectPath(Resolve(model), FolderAccess::AIRead, true);
+			}
+			if (save && shared)
+				Require(step.state == Ember::Step::Approved, "Review editing the shared original first.");
+			if (operation == "draft")
+			{
+				for (Animation::Json& change : request.at("steps"))
+				{
+					if (change.at("op") == "event")
+					{
+						if (change.contains("audio"))
+							change["audio"] = AssetReference(change.at("audio"), {RESOURCE_TYPE::AUDIO_CLIP});
+						if (change.contains("prefab"))
+							change["prefab"] = AssetReference(change.at("prefab"), {RESOURCE_TYPE::PREFAB});
+					}
+					if (change.at("op") == "combine" && change.contains("file"))
+					{
+						const std::string file = change.at("file");
+						Require(ProjectPath(file, FolderAccess::AIRead, true).extension() == ".lsanim", "Choose a .lsanim reference.");
+						change["file"] = AssetReference(file, {RESOURCE_TYPE::ANIMATION_DATA});
+					}
+				}
+			}
+			Json result = editor.animation->Author(asset, request, step.actor);
+			if (operation == "inspect")
+			{
+				const std::string identity = request.value("node", asset);
+				const std::string guidance = "Assets/Animation-" + identity + ".md";
+				if (LibraryFiles::ValidName("Animation-" + identity + ".md") && Accessible(guidance))
+				{
+					result["guidancePath"] = guidance;
+					result["guidanceAvailable"] = fs::is_regular_file(ProjectPath(guidance));
+				}
+			}
+			if (operation == "inspect" || !editor.animation->enabled)
+				editor.OpenPanel(*editor.animation);
+			if (save && request.contains("node"))
+				Observe(step.actor);
+			return result;
+		}
 		if (op == "inspect_prefab" || op == "edit_prefab")
 			return PrefabSource(step);
 		if (op == "window")

@@ -94,9 +94,9 @@ std::string AnimationEditor::AssetName() const
 	return resource ? FileName(resource->GetAssetsFile()) : name;
 }
 
-const ComponentAnimator* AnimationEditor::Character() const
+const ComponentAnimator* AnimationEditor::Character(const std::string& id) const
 {
-	GameObject* object = character.empty() ? nullptr : Scripts::Find(SceneProperties::Instance()->root, character);
+	GameObject* object = id.empty() ? nullptr : Scripts::Find(SceneProperties::Instance()->root, id);
 	return object ? object->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
 }
 
@@ -109,20 +109,60 @@ std::string AnimationEditor::Folder() const
 	return path.substr(0, path.find_last_of('/'));
 }
 
+void AnimationEditor::RequestAsset(const std::string& asset)
+{
+	if (asset.empty())
+		return;
+
+	Resource* resource = ResourceProperties::Instance()->Find<Resource>(asset.c_str());
+	ResourceModel* selected = dynamic_cast<ResourceModel*>(resource);
+	const ResourceAnimation* animation = dynamic_cast<ResourceAnimation*>(resource);
+	if (!selected && (!animation || !animation->IsClip()))
+	{
+		message = "Choose a model with a skeleton or an animation clip (.lsanim).";
+		return;
+	}
+	if (selected && Unsaved())
+	{
+		try
+		{
+			const std::shared_ptr<const Animation::Rig> rig = selected->AnimationRig();
+			if (!rig || rig->bones.empty())
+			{
+				message = selected->GetName() + " has no skeleton.";
+				return;
+			}
+		}
+		catch (const std::exception& e)
+		{
+			message = e.what();
+			return;
+		}
+	}
+	Settle([this, asset]
+	{
+		pendingAsset = asset;
+	});
+}
+
 bool AnimationEditor::Open(const std::string& asset, const std::string& clip, const std::string& newCharacter)
 {
+	if (draft.active)
+	{
+		message = "Apply or discard the animation preview before switching.";
+		return false;
+	}
 	try
 	{
 		ClipSource first{asset, clip, Find<ResourceAnimation>(asset) != nullptr};
 		std::string modelId = asset;
-		character = newCharacter;
 		if (first.file)
 		{
 			const std::shared_ptr<const Animation::Rig> clipRig = Find<ResourceAnimation>(asset)->Take();
 			if (!clipRig)
 				throw std::runtime_error("This file is not a readable clip.");
 			first.name = clipRig->clips.front().name;
-			const ComponentAnimator* animator = Character();
+			const ComponentAnimator* animator = Character(newCharacter);
 			modelId = animator ? animator->settings.value("model", "") : "";
 		}
 		std::shared_ptr<const AnimatedModel> newModel;
@@ -130,8 +170,14 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 			newModel = AnimatedModel::Read(*resource);
 		if (!first.file && !newModel)
 			throw std::runtime_error("The model of this clip is missing.");
+		if (!first.file && newModel->rig.bones.empty())
+			throw std::runtime_error("This model has no skeleton.");
+		if (!first.file && !clip.empty() && !newModel->rig.Find(clip))
+			throw std::runtime_error("The model no longer has the clip " + clip + ".");
 
 		search.Reset();
+		++revision;
+		character = newCharacter;
 		model = std::move(newModel);
 		message.clear();
 		known.clear();
@@ -143,6 +189,8 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 		source = take = {};
 		bone.clear();
 		shape.clear();
+		lastClip.clear();
+		lastModel.clear();
 		assetChanges = Resource::Changes();
 		if (first.file || !first.name.empty())
 			LoadClip(first);
@@ -157,6 +205,7 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 	}
 	catch (const std::exception& e)
 	{
+		message = e.what();
 		LOG(LOG_TYPE::ERRO, "Cannot open the clip %s: %s", clip.c_str(), e.what());
 		return false;
 	}
@@ -165,7 +214,7 @@ bool AnimationEditor::Open(const std::string& asset, const std::string& clip, co
 
 bool AnimationEditor::Show(const std::string& asset, const std::string& clip, const std::string& newCharacter)
 {
-	if (!enabled || character != newCharacter)
+	if (!enabled || draft.active || character != newCharacter)
 		return false;
 	const std::vector<ClipSource>::const_iterator found = std::ranges::find_if(clips, [&](const ClipSource& candidate)
 	{
@@ -179,13 +228,16 @@ bool AnimationEditor::Show(const std::string& asset, const std::string& clip, co
 
 bool AnimationEditor::Reopen()
 {
-	if (HasClip() || model)
+	if (HasClip() || model || lastAsset.empty())
 		return true;
-	if (lastAsset.empty())
-		return false;
 	const std::string clip = lastClip, preferred = lastModel;
-	if (!Open(lastAsset, clip, {}))
-		return false;
+	if (!Find<Resource>(lastAsset) || !Open(lastAsset, clip, {}))
+	{
+		lastAsset.clear();
+		lastClip.clear();
+		lastModel.clear();
+		return true;
+	}
 	if (open.file && !preferred.empty() && Find<ResourceModel>(preferred))
 		SetModel(preferred);
 	return true;
@@ -217,6 +269,8 @@ void AnimationEditor::SaveSettings(pugi::xml_node settings) const
 
 void AnimationEditor::LoadClip(const ClipSource& clip)
 {
+	CancelDraft();
+	++revision;
 	Animation::Rig loaded;
 	if (clip.file)
 		loaded = ClipAssets::ReadFile(clip);
@@ -328,6 +382,8 @@ void AnimationEditor::FindModel()
 void AnimationEditor::ListClips()
 {
 	clips.clear();
+	if (!model && !HasClip())
+		return;
 	const auto add = [this](const ClipSource& clip)
 	{
 		const std::string key = clip.Key();
@@ -339,7 +395,7 @@ void AnimationEditor::ListClips()
 		for (const Animation::Clip& clip : model->rig.clips)
 			add({model->id, clip.name, false});
 	}
-	const ComponentAnimator* animator = Character();
+	const ComponentAnimator* animator = Character(character);
 	if (animator)
 	{
 		for (const ComponentAnimator::LinkedClip& link : animator->LinkedClips())
@@ -407,6 +463,12 @@ void AnimationEditor::CheckAssets()
 				SetDocument(shownDocument);
 			}
 			reload = true;
+		}
+		if (reload && draft.active)
+		{
+			draft.paused = true;
+			message = "The source changed. Discard the preview and inspect the new version.";
+			return;
 		}
 		if (reload && HasClip())
 			LoadClip(ClipSource(open));
@@ -487,6 +549,8 @@ bool AnimationEditor::Changing() const
 
 AssetEditor::Json AnimationEditor::Edit() const
 {
+	if (draft.active)
+		return draft.edit;
 	if (!HasClip())
 		return nullptr;
 	const std::string key = open.Key();
@@ -496,6 +560,14 @@ AssetEditor::Json AnimationEditor::Edit() const
 
 void AnimationEditor::Store(Json edit)
 {
+	++revision;
+	if (draft.active)
+	{
+		draft.edit = std::move(edit);
+		draft.paused = true;
+		editChanged = true;
+		return;
+	}
 	const std::string key = open.Key();
 	if (edit == opened.at(key))
 		document.erase(key);
@@ -537,6 +609,8 @@ void AnimationEditor::Write()
 
 void AnimationEditor::DocumentChanged()
 {
+	CancelDraft();
+	++revision;
 	Release();
 	timeline.selected.clear();
 	editChanged = true;
@@ -600,6 +674,10 @@ void AnimationEditor::Refresh()
 
 void AnimationEditor::BeginFrame()
 {
+	if (!pendingAsset.empty())
+		Open(std::exchange(pendingAsset, {}), {}, {});
+	if (!model && !HasClip())
+		return;
 	CheckAssets();
 	if (!HasClip())
 		return;
@@ -833,7 +911,7 @@ bool AnimationEditor::HasClip() const
 
 bool AnimationEditor::CanEdit() const
 {
-	return HasClip() && writable;
+	return HasClip() && (writable || draft.active);
 }
 
 bool AnimationEditor::Holding() const

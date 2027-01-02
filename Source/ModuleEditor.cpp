@@ -679,9 +679,9 @@ void ModuleEditor::EndRender()
 const std::vector<ModuleEditor::WindowMenu>& ModuleEditor::WindowMenus()
 {
 	static const std::vector<WindowMenu> menus = {
-		{"Editors", {{"Animation", "Animator", "Timeline"}, {"Audio Mixer", "Code Editor"}, {"Vault"}}},
+		{"Editors", {{"Animation", "Animator", "Timeline"}, {"Code Editor"}, {"Vault"}}},
 		{"Panels",
-			{{"Hierarchy", "Inspector", "Library", "Console"}, {"Lighting", "Post-Processing"}, {"History", "Find Usages"},
+			{{"Hierarchy", "Inspector", "Library", "Console"}, {"Lighting", "Post-Processing", "Audio Mixer"}, {"History", "Find Usages"},
 				{"Ember Chat", WindowEvolveEmber::Title}, {"Configuration", "Project Settings"}}}};
 	return menus;
 }

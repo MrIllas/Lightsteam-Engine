@@ -38,7 +38,7 @@ namespace Ember
 		bool projectTrusted = false, textOnly = false;
 		int concurrency = 3;
 		bool automaticDelegation = true, showMiniEmbers = true, taskAnimations = true;
-		WorkerRoleSettings developer, researcher, reviewer;
+		WorkerRoleSettings developer, animator, researcher, reviewer;
 		const WorkerRoleSettings* Role(std::string_view role) const;
 		bool RoleEnabled(std::string_view role) const;
 		Json WorkerSettings(bool practice) const;

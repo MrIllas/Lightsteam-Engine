@@ -16,6 +16,51 @@ and script under `Packages/Ember`. Adjust speed, acceleration, jump height, land
 threshold and idle timing in the Inspector. Gravity comes from the script. If Ember
 falls immediately, check the floor collider and the scene's layer settings.
 
+## Animate with Ember
+
+Ask [Ember](Ember-Chat.md) to work on a character and name the motion. For example, try
+"Preview a slower walk for the guard. Keep the feet planted and show me the side view."
+
+Ember opens the Animation tab. Watch the timeline and the 3D view. A preview stays in memory.
+**Apply** writes the result. **Discard** drops the draft. Changing a key yourself pauses
+Ember. Finish your edits and choose **Resume Ember** when you want it to continue.
+Save or discard unrelated manual edits before starting. Keep the editor open while reviewing a preview.
+
+For a change to one character, Ember can save a new `.lsanim` and link it to that Animator.
+A copy with the same clip name overrides the original on that character. Ask explicitly to
+change the shared source if every character should get the edit. Read-only clips require a copy.
+Ember can save a finished task through its normal permission and task history workflow.
+Applying a preview yourself is a manual edit.
+
+Ember checks motion in this editor. It can inspect rendered frames with a vision model
+and Library and Inspector access. Keep the 3D view visible. Numerical checks flag abrupt
+rotation, acceleration, possible foot sliding and differences between the first and last
+poses. These are clues. A jump or a non-looping action can trigger them intentionally.
+Animation checks do not require entering Play.
+
+To reuse a character's motion style across chats, ask Ember to remember the poses,
+timing or movement conventions in the project. The lead can use the document tools to
+maintain `Assets/Animation-<node UUID>.md`, or the asset UUID when working without a
+scene character. Edit or remove this file in the Library like any other Markdown document.
+
+## Motion tools
+
+Expand **Motion tools** under **Clip details** on a writable clip. Changes go into
+editable keys. Check the result and save with **Ctrl+S**.
+
+- **copy** and **mirror** sample the pose at **From** and key it at the playhead.
+  Mirroring reflects local motion across X and swaps recognized left and right bones.
+- **retime** stretches poses, morphs and events to **Duration** in seconds.
+- **combine** samples the selected reference from **From** to its end at the playhead.
+  It transfers compatible bone tracks. Check the mapping when proportions differ.
+- **ik** bakes a selected end joint toward **IK target** in skeleton coordinates.
+  **plant** holds the joint at its current position for **Duration**. Check the reach
+  of the arm or leg. **smooth** blends a selected pose with its neighbors.
+- **walk** and **run** generate a starting cycle for humanoid rigs. Adjust stride,
+  stiffness, weight and arm and leg swing. Enable **Root motion** for forward travel.
+  **breathe**, **anticipate** and **overlap** add motion to a selected bone.
+  Speed changes the time taken. Intensity and exaggeration control the rotation.
+
 ## Open a clip
 
 - Double-click an animation clip of a model, or an `.lsanim` file, in the [Library](Library.md).

@@ -30,6 +30,9 @@ public:
 	bool Open(const std::string& asset, const std::string& clip, const std::string& character);
 	// Switches to another clip of the open character. Returns false when it does not have the clip.
 	bool Show(const std::string& asset, const std::string& clip, const std::string& character);
+	Json Author(const std::string& asset, const Json& args, int actor);
+	Graphics::Handle CaptureTexture() const;
+	bool AuthorBusy() const;
 	// Shows a file in the Library.
 	std::function<void(const std::string& path)> revealAsset;
 
@@ -57,7 +60,8 @@ private:
 	void FindModel();
 	void ListClips();
 	void CheckAssets();
-	const ComponentAnimator* Character() const;
+	const ComponentAnimator* Character(const std::string& id) const;
+	void RequestAsset(const std::string& asset);
 	std::string Folder() const;
 	Json Edit() const;
 	void Store(Json edit);
@@ -87,11 +91,33 @@ private:
 
 	// Panels, in AnimationPanels.cpp.
 	void DrawClipDetails();
+	void DrawMotionTools();
+	void CancelDraft();
+	Json ApplyDraft();
+	Animation::Rig Reference(const ClipSource& clip) const;
+	struct MotionDraft
+	{
+		int actor = 0;
+		bool active = false;
+		std::string output;
+		Json edit;
+		uint64_t stamp = 0;
+		bool blank = false;
+		bool paused = false;
+	};
+	MotionDraft draft;
+	uint64_t revision = 1;
+	float motionLength = 1, motionFrom = 0, motionSpeed = 1, motionStride = 1;
+	float motionWeight = 1, motionStrength = 1, motionStiffness = .5f, motionExaggeration = 1;
+	float3 motionTarget = float3::zero;
+	bool motionTravel = false;
+	std::string motionReference;
 	void DrawPreviewModel();
 	void DrawBones();
 	void DrawBone(int index, const std::vector<std::vector<int>>& children);
 	void DrawShapes();
 	void DrawView();
+	void DrawAssetSelection();
 	void DrawViewTools();
 	void DrawTimeline();
 	void DrawTimelineMenu();
@@ -145,4 +171,5 @@ private:
 	ModelJoints joints;
 
 	std::string lastAsset, lastClip, lastModel;
+	std::string pendingAsset;
 };

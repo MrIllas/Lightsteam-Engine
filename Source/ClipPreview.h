@@ -51,6 +51,8 @@ public:
 	void Focus(const std::string& bone);
 	bool Dragging() const;
 
+	void Orbit(float yaw, float pitch);
+	Graphics::Handle CaptureTexture() const;
 	Options options;
 
 private:
@@ -96,6 +98,8 @@ private:
 	AssetPreview empty;
 	Camera camera;
 	RenderTarget target;
+	Graphics::Handle rendered = 0;
+	uint64_t renderedFrame = 0;
 	Graphics::Handle quad = 0;
 	PreviewFraming framing;
 	float height = 1;

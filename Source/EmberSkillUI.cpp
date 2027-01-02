@@ -159,6 +159,8 @@ namespace Ember
 			"Selected profiles can send project content to another provider and use its subscription or API credits. An unavailable profile blocks that worker.");
 		if (DrawWorkerRole(ai, "Allow developer agents", skills.developer))
 			changed = true;
+		if (DrawWorkerRole(ai, "Allow animator agents", skills.animator))
+			changed = true;
 		if (DrawWorkerRole(ai, "Allow research agents", skills.researcher))
 			changed = true;
 		if (DrawWorkerRole(ai, "Allow reviewer agents", skills.reviewer))

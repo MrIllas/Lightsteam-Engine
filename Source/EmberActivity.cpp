@@ -29,7 +29,7 @@ namespace Ember
 			{"organize_node", Activity::Place}, {"procedure", Activity::Construct}, {"create_prefab", Activity::Construct},
 			{"place_prefab", Activity::Place}, {"apply_prefab", Activity::Save},
 			{"inspect_prefab", Activity::Assets}, {"edit_prefab", Activity::Construct},
-			{"place_ember", Activity::Place}, {"animation", Activity::Animate}, {"audio", Activity::Audio},
+			{"place_ember", Activity::Place}, {"animation_editor", Activity::Animate}, {"animation", Activity::Animate}, {"audio", Activity::Audio},
 			{"create_playlist", Activity::Audio}, {"ui", Activity::Interface}, {"create_node", Activity::Construct},
 			{"select_node", Activity::Place}, {"rename_node", Activity::Place}, {"duplicate_node", Activity::Place},
 			{"reparent_node", Activity::Place}, {"delete_node", Activity::Construct}, {"transform", Activity::Place},

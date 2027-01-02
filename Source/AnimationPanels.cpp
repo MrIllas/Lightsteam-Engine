@@ -47,13 +47,42 @@ bool AnimationEditor::DrawMessage() const
 		ImGui::TextWrapped("%s", message.c_str());
 	if (HasClip())
 		return true;
-	if (message.empty())
+	if (message.empty() && model)
 		ImGui::TextWrapped("This character has no clips yet. Create one in the Clips panel.");
+	else if (message.empty())
+		ImGui::TextDisabled("Open a model or animation in the 3D view.");
 	return false;
 }
 
 void AnimationEditor::DrawTools()
 {
+	if (draft.active)
+	{
+		ImGui::TextUnformatted(draft.paused ? "Ember paused" : "Ember preview");
+		ImGui::SetItemTooltip("%s", draft.output.empty() ? "Apply to the shared original" : draft.output.c_str());
+		if (draft.paused)
+		{
+			ImGui::SameLine();
+			if (ImGui::Button("Resume Ember"))
+				draft.paused = false;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Apply"))
+		{
+			try
+			{
+				ApplyDraft();
+			}
+			catch (const std::exception& error)
+			{
+				message = error.what();
+			}
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Discard"))
+			CancelDraft();
+		return;
+	}
 	AssetEditor::DrawTools();
 	const Resource* character = model ? ResourceProperties::Instance()->Find<Resource>(model->id.c_str()) : nullptr;
 	const Resource* shown = HasClip() ? ResourceProperties::Instance()->Find<Resource>(open.asset.c_str()) : character;
@@ -113,6 +142,7 @@ void AnimationEditor::DrawClipDetails()
 	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 	DrawPreviewModel();
+	DrawMotionTools();
 	ImGui::Separator();
 
 	Json edit = Edit();
@@ -157,7 +187,7 @@ void AnimationEditor::DrawPreviewModel()
 {
 	std::string id = model ? model->id : "";
 	// A model shows its own clips.
-	ImGui::BeginDisabled(!open.file);
+	ImGui::BeginDisabled(!open.file || draft.active);
 	Inspector::FieldOptions options;
 	options.empty = "Bones only";
 	options.title = "Preview model";
@@ -235,8 +265,48 @@ void AnimationEditor::DrawShapes()
 
 #pragma region View
 
+void AnimationEditor::DrawAssetSelection()
+{
+	std::string asset;
+	if (!model && !HasClip())
+	{
+		const char* hint = "Drop a model or animation here";
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const ImVec2 room = ImGui::GetContentRegionAvail();
+		const ImVec2 start = ImGui::GetCursorPos();
+		const float width = ImGui::CalcTextSize("Open Model").x + ImGui::CalcTextSize("Open Animation").x
+			+ 4 * style.FramePadding.x + style.ItemSpacing.x;
+		const float height = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight();
+		ImGui::SetCursorPos({start.x + std::max(0.f, (room.x - ImGui::CalcTextSize(hint).x) * .5f),
+			start.y + std::max(0.f, (room.y - height) * .5f)});
+		ImGui::TextUnformatted(hint);
+		ImGui::SetCursorPosX(start.x + std::max(0.f, (room.x - width) * .5f));
+		asset = Inspector::AssetButton("Open Model", RESOURCE_TYPE::MODEL);
+		NextButton("Open Animation");
+		const std::string clip = Inspector::ClipButton("Open Animation");
+		if (!clip.empty())
+			asset = clip;
+	}
+
+	ImGuiWindow* window = ImGui::GetCurrentWindow();
+	if (ImGui::BeginDragDropTargetCustom(window->InnerRect, window->GetID("##AnimationDrop")))
+	{
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+			asset = static_cast<const char*>(payload->Data);
+		ImGui::EndDragDropTarget();
+	}
+	RequestAsset(asset);
+}
+
 void AnimationEditor::DrawView()
 {
+	DrawAssetSelection();
+	if (!model && !HasClip())
+	{
+		if (!message.empty())
+			ImGui::TextWrapped("%s", message.c_str());
+		return;
+	}
 	if (!DrawMessage())
 		return;
 	DrawViewTools();
@@ -661,7 +731,7 @@ void AnimationEditor::DrawClips()
 		skeleton = &model->rig;
 	if (skeleton && skeleton->bones.empty())
 		skeleton = nullptr;
-	ImGui::BeginDisabled(!skeleton);
+	ImGui::BeginDisabled(!skeleton || draft.active);
 	if (ImGui::Button("New clip"))
 		ImGui::OpenPopup("##NewClip");
 	ImGui::EndDisabled();
@@ -692,7 +762,7 @@ void AnimationEditor::DrawClips()
 			ImGui::PopID();
 		}
 		const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, chosen, &ClipSource::Key);
-		if (!chosen.empty() && found != clips.end())
+		if (!draft.active && !chosen.empty() && found != clips.end())
 		{
 			Inspector::ObjectPicker::Instance().Accept();
 			Select(ClipSource(*found));

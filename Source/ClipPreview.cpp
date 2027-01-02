@@ -440,6 +440,19 @@ bool ClipPreview::DrawHandles(int bone, Animation::Pose& pose)
 	return pose.position.IsFinite() && pose.rotation.IsFinite() && pose.scale.IsFinite();
 }
 
+void ClipPreview::Orbit(float yaw, float pitch)
+{
+	const float3 direction(-sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch));
+	camera.Move(camera.reference + direction * std::max(.01f, (camera.frustum.pos - camera.reference).Length()));
+	camera.LookAt(camera.reference);
+	framed = true;
+}
+
+Graphics::Handle ClipPreview::CaptureTexture() const
+{
+	return renderedFrame + 1 == Graphics::FrameCount() ? rendered : 0;
+}
+
 void ClipPreview::Render(float2 size)
 {
 	if (!Graphics::Recording() || !target.GetTexture())
@@ -447,7 +460,9 @@ void ClipPreview::Render(float2 size)
 	if (!quad)
 		quad = SceneDisplay::CreateQuad();
 	AssetPreview& character = stage ? *stage : empty;
-	character.Render(target.GetTexture(), size, camera, [this]
+	rendered = target.GetTexture();
+	renderedFrame = Graphics::FrameCount();
+	character.Render(rendered, size, camera, [this]
 	{
 		if (options.floor)
 		{
