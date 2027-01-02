@@ -10,6 +10,7 @@ class WindowProjectSettings : public WindowSettings
 	friend struct EmberCapture;
 	friend class WindowAudioMixer;
 	friend class ModuleEditor;
+	friend class EditorClosePrompt;
 	friend class CommandPalette;
 
 public:

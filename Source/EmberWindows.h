@@ -13,8 +13,6 @@ namespace Ember
 
 	// Settings, chats and layouts from before the window became Ember Chat still use this title.
 	inline constexpr const char* previousChatTitle = "Ember";
-	// Earlier permission files still use the old title of the Scene Editor.
-	inline constexpr const char* previousSceneTitle = "Scene";
 
 	struct Panel
 	{

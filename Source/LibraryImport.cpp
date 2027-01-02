@@ -1,4 +1,5 @@
 #include "LibraryImport.h"
+#include "AnimationImport.h"
 #include "AssetVault.h"
 #include "EmberMedia.h"
 #include "EmberPaths.h"
@@ -12,6 +13,7 @@
 #include "Radiance.h"
 #include "WindowCodeEditor.h"
 #include "ModuleScene.h"
+#include "Tools/AssimpUtilities.h"
 #include "ImGui/imgui_internal.h"
 #include <stdexcept>
 
@@ -29,6 +31,16 @@ namespace
 			throw std::runtime_error("Choose a writable Library folder.");
 		}
 		return AssetVault::CheckedPath(".", path);
+	}
+
+	// Throws when the importer cannot read the file.
+	void CheckModel(const std::string& path)
+	{
+		const std::string extension = FromUtf8(path).extension().string();
+		if (_stricmp(extension.c_str(), ".glb") == 0 || _stricmp(extension.c_str(), ".gltf") == 0)
+			Animation::ReadGltf(path);
+		else
+			AssimpUtilities::Import(path);
 	}
 
 	void AddFile(const fs::path& source, const std::string& target)
@@ -64,7 +76,7 @@ void LibraryImport::Drop(const std::string& path, const std::string& folder)
 
 		// Retain the original folder even if the user browses elsewhere before resolving the drop.
 		Conflict conflict{path, target, AssetVault::Version(source)};
-		if (fs::is_regular_file(file) && !Ember::ModelFile(name) && !fs::equivalent(source, file))
+		if (fs::is_regular_file(file) && !fs::equivalent(source, file))
 		{
 			conflict.target = folder + "/" + Utf8(fs::canonical(file).filename());
 			conflict.existingVersion = AssetVault::Version(file);
@@ -104,6 +116,8 @@ void LibraryImport::Resolve(Choice choice)
 			Radiance::Validate(data);
 		else if (Ember::ImageFile(conflict.target))
 			Ember::LoadPicture(source, 128);
+		else if (Ember::ModelFile(conflict.target))
+			CheckModel(conflict.source);
 		if (conflict.existingVersion.empty() || AssetVault::Version(target) != conflict.existingVersion)
 		{
 			throw std::runtime_error("The destination changed. Drop the file again to review it.");

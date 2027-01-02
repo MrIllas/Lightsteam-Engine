@@ -9,6 +9,7 @@
 
 class Window;
 class PanelMaximizer;
+class EditorWorkspace;
 
 class EditorLayouts
 {
@@ -26,7 +27,7 @@ public:
 	// An empty name requests the factory layout. Apply only between frames.
 	void Request(const std::string& name);
 	bool Pending() const;
-	void Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer);
+	void Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer, EditorWorkspace& workspace);
 
 private:
 	struct Layout

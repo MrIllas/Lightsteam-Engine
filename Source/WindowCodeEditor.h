@@ -107,11 +107,9 @@ private:
 		None,
 		SaveOnly,
 		Tab,
-		Window,
-		Exit
+		Window
 	};
 
-	bool RequestExit();
 	std::string SaveWarning(const std::string& path);
 	void RequestSave(const std::string& path);
 	bool Save(const std::string& path);
@@ -143,7 +141,6 @@ private:
 	std::map<std::string, Tab> tabs;
 	std::string focus, activePath, closing;
 	CloseAction pendingClose = CloseAction::None;
-	bool allowQuit = false;
 
 	bool minimap = true, wordWrap = true;
 	TextEditor::Palette palette = TextEditor::GetDefaultPalette();

@@ -573,7 +573,9 @@ void Projects::UpdateEngineVersion(const fs::path& root)
 
 void Projects::MarkOpened(const fs::path& root)
 {
-	fs::last_write_time(root / manifestFile, fs::file_time_type::clock::now());
+	// The time only sorts the list, so a read-only project still opens.
+	std::error_code error;
+	fs::last_write_time(root / manifestFile, fs::file_time_type::clock::now(), error);
 }
 
 fs::path Projects::ImportProject(const fs::path& selection)

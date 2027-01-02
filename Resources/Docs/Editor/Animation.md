@@ -151,8 +151,9 @@ it ends.
 
 ## Reimport clips
 
-After changing an animation in the source model, press **Reimport clips**. Your edits stay on
-top of the new clips. Use a separate model import if you changed the bone hierarchy or geometry.
+Clips update when you [save the source model again](../Assets/Import.md#update-an-asset). Your
+edits stay on top of the new clips. Press **Reimport clips** to read only the clips again. It
+needs the bone hierarchy of the last import.
 
 ## Events
 

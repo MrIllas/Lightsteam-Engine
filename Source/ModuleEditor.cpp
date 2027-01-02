@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "AudioEditor.h"
+#include "EditorClosePrompt.h"
 #include "ModuleEditor.h"
 #include "WindowLighting.h"
 #include "WindowPostProcessing.h"
@@ -439,9 +440,10 @@ bool ModuleEditor::Start()
 		windows[i]->Start();
 	}
 
+	closePrompt = std::make_unique<EditorClosePrompt>(*app, *history, *projectSettings, tabs);
 	app->canQuit = [this]
 	{
-		return CanQuit();
+		return closePrompt->CanClose();
 	};
 	layouts.Load();
 	Graphics::InitUI();
@@ -471,6 +473,7 @@ bool ModuleEditor::CleanUp()
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
 	app->canQuit = nullptr;
+	closePrompt.reset();
 	if (ImGuiContext* context = ImGui::GetCurrentContext())
 	{
 		ImGui::SetLabelIconProvider(nullptr, nullptr);
@@ -654,7 +657,7 @@ void ModuleEditor::DrawEditorGui()
 	projectSettings->Dialogs();
 	history->End();
 	imports.DrawDialog();
-	DrawClosePrompt();
+	closePrompt->Draw();
 
 	EndRender();
 	// Change layout metrics only between frames.
@@ -673,7 +676,7 @@ void ModuleEditor::BeginRender()
 		tabs.Show(nullptr);
 		workspace.SetCovered(false, maximizer);
 		workspace.ForgetHidden();
-		layouts.Apply(windows, maximizer);
+		layouts.Apply(windows, maximizer, workspace);
 	}
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
@@ -1235,312 +1238,6 @@ void ModuleEditor::AddEditor(PanelEditor& editor)
 	{
 		tabs.Show(&editor);
 	};
-}
-
-bool ModuleEditor::CanQuit()
-{
-	if (closeAccepted)
-	{
-		closeAccepted = false;
-		return ProjectHistory::current->Quit();
-	}
-	if (closeAwaitingSceneSave || !closeItems.empty())
-		return false;
-	if (app->scene->Playing())
-	{
-		if (ProjectHistory::current->Dirty())
-			return ProjectHistory::current->Quit();
-	}
-	else if (!app->scene->editingPrefab)
-	{
-		ProjectHistory::current->CaptureEdit();
-	}
-	if (app->scene->editingPrefab && !PrefabEditor::Unsaved(*app->scene))
-		PrefabEditor::DiscardForClose(*app->scene);
-	CollectCloseItems();
-	if (closeItems.empty())
-		return ProjectHistory::current->Quit();
-	closeError.clear();
-	return false;
-}
-
-void ModuleEditor::CollectCloseItems()
-{
-	std::vector<CloseItem> previous = std::move(closeItems);
-	closeItems.clear();
-	auto wasChecked = [&](CloseItemKind kind, const std::string& key, AssetEditor* editor)
-	{
-		for (const CloseItem& item : previous)
-		{
-			if (item.kind == kind && item.key == key && item.editor == editor)
-				return item.checked;
-		}
-		return true;
-	};
-	if (history->Dirty())
-	{
-		CloseItem item{CloseItemKind::Scene, {}, "Scene: " + history->UnsavedSceneLabel()};
-		item.checked = wasChecked(item.kind, item.key, item.editor);
-		closeItems.push_back(item);
-	}
-	if (app->scene->editingPrefab && PrefabEditor::Unsaved(*app->scene))
-	{
-		const std::string path = PrefabEditor::CurrentPath();
-		CloseItem item{CloseItemKind::Prefab, path, "Prefab: " + path};
-		item.checked = wasChecked(item.kind, item.key, item.editor);
-		closeItems.push_back(item);
-	}
-	for (PanelEditor* panels : tabs.Editors())
-	{
-		AssetEditor* editor = dynamic_cast<AssetEditor*>(panels);
-		if (!editor || !editor->Unsaved())
-			continue;
-		const std::string tab = editor->TabName();
-		CloseItem item{CloseItemKind::AssetEditor, tab, editor->name + ": " + tab, editor};
-		item.checked = wasChecked(item.kind, item.key, item.editor);
-		closeItems.push_back(item);
-	}
-	if (eProps->codeEditor)
-	{
-		for (const std::string& path : eProps->codeEditor->UnsavedPaths())
-		{
-			CloseItem item{CloseItemKind::Code, path, "Code: " + path};
-			item.checked = wasChecked(item.kind, item.key, item.editor);
-			closeItems.push_back(item);
-		}
-	}
-}
-
-bool ModuleEditor::SaveCloseItem(CloseItem& item, std::string& error, bool& deferredScene)
-{
-	switch (item.kind)
-	{
-		case CloseItemKind::Scene:
-			if (app->scene->CurrentPath().empty())
-			{
-				deferredScene = true;
-				return true;
-			}
-			return history->SaveSceneForClose(error);
-		case CloseItemKind::Prefab:
-			return PrefabEditor::SaveForClose(*app->scene, error);
-		case CloseItemKind::AssetEditor:
-			return item.editor && item.editor->SaveForClose(error);
-		case CloseItemKind::Code:
-			return eProps->codeEditor && eProps->codeEditor->SaveForClose(item.key, error);
-	}
-	return true;
-}
-
-void ModuleEditor::SaveClosePrompt()
-{
-	closeError.clear();
-	bool deferredScene = false;
-	std::string error;
-	for (CloseItem& item : closeItems)
-	{
-		if (item.kind != CloseItemKind::Prefab)
-			continue;
-		if (!item.checked)
-		{
-			DiscardCloseItem(item);
-			break;
-		}
-		if (!SaveCloseItem(item, error, deferredScene))
-		{
-			closeError = error;
-			CollectCloseItems();
-			return;
-		}
-		break;
-	}
-	for (CloseItem& item : closeItems)
-	{
-		if (item.kind == CloseItemKind::Prefab || !item.checked)
-			continue;
-		if (!SaveCloseItem(item, error, deferredScene))
-		{
-			closeError = error;
-			CollectCloseItems();
-			return;
-		}
-	}
-	if (deferredScene)
-	{
-		closeAwaitingSceneSave = true;
-		projectSettings->sceneSaveFinished = [this](bool saved, const std::string& message)
-		{
-			CloseSceneSaveFinished(saved, message);
-		};
-		ImGui::CloseCurrentPopup();
-		projectSettings->Choose("Save Scene As");
-		return;
-	}
-	for (const CloseItem& item : closeItems)
-	{
-		if (item.checked || item.kind == CloseItemKind::Prefab)
-			continue;
-		DiscardCloseItem(item);
-	}
-	CollectCloseItems();
-	if (!closeItems.empty())
-		return;
-	closeError.clear();
-	ImGui::CloseCurrentPopup();
-	AcceptClose();
-}
-
-void ModuleEditor::DiscardCloseItem(const CloseItem& item)
-{
-	switch (item.kind)
-	{
-		case CloseItemKind::Scene:
-			history->DiscardSceneForClose();
-			break;
-		case CloseItemKind::Prefab:
-			PrefabEditor::DiscardForClose(*app->scene);
-			break;
-		case CloseItemKind::AssetEditor:
-			if (item.editor)
-				item.editor->DiscardForClose();
-			break;
-		case CloseItemKind::Code:
-			if (eProps->codeEditor)
-				eProps->codeEditor->DiscardForClose(item.key);
-			break;
-	}
-}
-
-void ModuleEditor::DiscardClosePrompt()
-{
-	for (const CloseItem& item : closeItems)
-	{
-		if (item.kind == CloseItemKind::Prefab)
-			DiscardCloseItem(item);
-	}
-	for (const CloseItem& item : closeItems)
-	{
-		if (item.kind == CloseItemKind::Scene)
-			DiscardCloseItem(item);
-	}
-	for (const CloseItem& item : closeItems)
-	{
-		if (item.kind != CloseItemKind::Prefab && item.kind != CloseItemKind::Scene)
-			DiscardCloseItem(item);
-	}
-	CollectCloseItems();
-	if (!closeItems.empty())
-		return;
-	closeError.clear();
-	ImGui::CloseCurrentPopup();
-	AcceptClose();
-}
-
-void ModuleEditor::CloseSceneSaveFinished(bool saved, const std::string& error)
-{
-	if (!closeAwaitingSceneSave)
-		return;
-	closeAwaitingSceneSave = false;
-	if (!saved)
-	{
-		if (!error.empty())
-		{
-			closeError = error;
-			CollectCloseItems();
-		}
-		else
-		{
-			closeItems.clear();
-			closeError.clear();
-		}
-		return;
-	}
-	for (const CloseItem& item : closeItems)
-	{
-		if (!item.checked && item.kind != CloseItemKind::Prefab)
-			DiscardCloseItem(item);
-	}
-	closeItems.clear();
-	closeError.clear();
-	AcceptClose();
-}
-
-void ModuleEditor::AcceptClose()
-{
-	closeItems.clear();
-	closeError.clear();
-	closeAccepted = true;
-	app->StopEngine();
-}
-
-void ModuleEditor::DrawClosePrompt()
-{
-	constexpr const char* title = "Unsaved Changes";
-	if (closeItems.empty() || closeAwaitingSceneSave)
-		return;
-	if (!ImGui::IsPopupOpen(title))
-	{
-		if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
-			return;
-		ImGui::OpenPopup(title);
-	}
-	ImGui::SetNextWindowSizeConstraints({0, 0}, {ImGui::GetFontSize() * 40, ImGui::GetMainViewport()->Size.y * .8f});
-	if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
-		return;
-	ImGui::TextUnformatted("Save changes before closing?");
-	ImGui::TextDisabled("Checked items are saved. Unchecked items are discarded.");
-	if (!closeError.empty())
-	{
-		ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
-		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34);
-		ImGui::TextWrapped("%s", closeError.c_str());
-		ImGui::PopTextWrapPos();
-		ImGui::PopStyleColor();
-	}
-	const float row = ImGui::GetFrameHeightWithSpacing();
-	const float height = ImMin(row * float(closeItems.size()) + 4.f, ImGui::GetFontSize() * 16.f);
-	if (ImGui::BeginChild("##items", {ImGui::GetFontSize() * 36, height}, ImGuiChildFlags_Borders))
-	{
-		for (size_t i = 0; i < closeItems.size(); ++i)
-		{
-			CloseItem& item = closeItems[i];
-			ImGui::PushID(int(i));
-			ImGui::Checkbox("##save", &item.checked);
-			ImGui::SameLine();
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(item.label.c_str());
-			if (ImGui::IsItemHovered())
-				ImGui::SetItemTooltip("%s", item.label.c_str());
-			ImGui::PopID();
-		}
-	}
-	ImGui::EndChild();
-	const bool save = ImGui::Button("Save", {110, 0});
-	if (ImGui::IsWindowAppearing())
-		ImGui::SetItemDefaultFocus();
-	ImGui::SameLine();
-	const bool discard = ImGui::Button("Don't Save", {110, 0});
-	ImGui::SameLine();
-	const bool cancel = ImGui::Button("Cancel", {110, 0}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-	if (save)
-	{
-		SaveClosePrompt();
-		ImGui::EndPopup();
-		return;
-	}
-	if (discard)
-	{
-		DiscardClosePrompt();
-		ImGui::EndPopup();
-		return;
-	}
-	if (cancel)
-	{
-		closeItems.clear();
-		closeError.clear();
-		ImGui::CloseCurrentPopup();
-	}
-	ImGui::EndPopup();
 }
 
 ImVec2 ModuleEditor::GameRoom() const

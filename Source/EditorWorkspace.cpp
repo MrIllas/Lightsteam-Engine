@@ -214,6 +214,25 @@ void EditorWorkspace::Place(const Window& panel)
 	ImGui::SetNextWindowPos(area.Min + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);
 }
 
+void EditorWorkspace::BuildDefaultDocking(ImVec2 size) const
+{
+	const ImGuiID root = DockSpaceId();
+	ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
+	ImGui::DockBuilderSetNodeSize(root, size);
+	const float room = ImGui::GetMainViewport()->WorkSize.x;
+	const float side = ImClamp(room * .24f, 280.f, 465.f);
+	ImGuiID hierarchy = ImGui::DockBuilderSplitNode(root, ImGuiDir_Left, side / room, nullptr, nullptr);
+	const ImGuiID inspector = ImGui::DockBuilderSplitNode(hierarchy, ImGuiDir_Down, .5f, nullptr, &hierarchy);
+	ImGui::DockBuilderDockWindow("Hierarchy", hierarchy);
+	ImGui::DockBuilderDockWindow("Inspector", inspector);
+	for (Window* window : windows)
+	{
+		if (window->name == "Inspector")
+			window->tabBarHidden = true;
+	}
+	ImGui::DockBuilderFinish(root);
+}
+
 void EditorWorkspace::DrawDockSpace(ImVec2 inset)
 {
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -231,23 +250,7 @@ void EditorWorkspace::DrawDockSpace(ImVec2 inset)
 	if (defaultDocking)
 	{
 		defaultDocking = false;
-		const ImGuiID root = DockSpaceId();
-		ImGui::DockBuilderRemoveNode(root);
-		ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
-		ImGui::DockBuilderSetNodeSize(root, ImMax(viewport->WorkSize - inset, ImVec2(1, 1)));
-		ImGuiID center = root;
-		const float side = ImClamp(viewport->WorkSize.x * .24f, 280.f, 465.f);
-		const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, side / viewport->WorkSize.x, nullptr, &center);
-		ImGuiID hierarchy = left;
-		const ImGuiID inspector = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, .5f, nullptr, &hierarchy);
-		ImGui::DockBuilderDockWindow("Hierarchy", hierarchy);
-		ImGui::DockBuilderDockWindow("Inspector", inspector);
-		for (Window* window : windows)
-		{
-			if (window->name == "Inspector")
-				window->tabBarHidden = true;
-		}
-		ImGui::DockBuilderFinish(root);
+		BuildDefaultDocking(ImGui::GetWindowSize());
 	}
 	// The view behind shows through the empty center and gets its mouse input.
 	ImGui::DockSpace(DockSpaceId(), {0, 0}, ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode);
@@ -273,6 +276,7 @@ bool EditorWorkspace::Docked(const Window& panel)
 void EditorWorkspace::ResetDocking()
 {
 	ImGui::DockBuilderRemoveNode(DockSpaceId());
+	defaultDocking = true;
 }
 
 void EditorWorkspace::AlignWindows() const

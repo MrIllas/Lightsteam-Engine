@@ -15,10 +15,9 @@
 #include "Tools/MathGeoLibUtilities.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cctype>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 
 namespace
 {
@@ -120,42 +119,18 @@ AssetEditor::Json AnimationEditor::ApplyDraft()
 AssetEditor::Json AnimationEditor::Author(const std::string& asset, const Json& args, int actor)
 {
 	const std::string op = args.value("op", "inspect");
-	const std::string clip = args.value("clip", "");
-	const std::string node = args.value("node", "");
 	Ensure(!AuthorBusy() && !draft.paused, "Finish manual animation edits and resume Ember before continuing.");
 	Ensure(!draft.active || draft.actor == actor, "Another author has an animation preview. Apply or discard it first.");
-	const bool same = HasClip() && open.asset == asset && (clip.empty() || open.name == clip) && node == character;
-	if (!same || (HasClip() && open.Stamp() != openStamp))
-	{
-		Ensure(op == "inspect" && !draft.active, "Inspect this clip before making changes.");
-		Ensure(Open(asset, clip, node), "Cannot open the requested animation.");
-	}
-	if (!HasClip() && model && model->id == asset && !model->rig.bones.empty())
-	{
-		open = {asset, "New clip", false};
-		openStamp = open.Stamp();
-		writable = false;
-		source.bones = model->rig.bones;
-		source.clips = {{"New clip", 1.f}};
-		opened[open.Key()] = nullptr;
-		take = source;
-		timeline.Reset();
-		playing = false;
-		shapes.clear();
-		preview.Load(source, model, true);
-		editChanged = true;
-	}
-	Ensure(HasClip(), "Select a model with a skeleton or a .lsanim file.");
+	OpenAuthored(asset, args);
 	if (editChanged)
 		Refresh();
-	const bool write = op == "draft" || op == "save" || op == "discard";
-	if (write)
+	if (op == "draft" || op == "save" || op == "discard")
 		Ensure(args.at("revision").get<uint64_t>() == revision, "Animation changed. Inspect it again.");
-	const std::string output = args.value("to", "");
-	if (op == "save" || op == "draft")
+	if (op == "draft" || op == "save")
 	{
-		Ensure((!output.empty() && !args.value("shared", false)) || (output.empty() && args.value("shared", false) && writable),
-			"Choose a new .lsanim path or explicitly edit a writable shared source.");
+		const std::string output = args.value("to", "");
+		const bool shared = args.value("shared", false);
+		Ensure(output.empty() ? shared && writable : !shared, "Choose a new .lsanim path or explicitly edit a writable shared source.");
 		Ensure(!draft.active || draft.output == output, "Keep the same preview destination.");
 	}
 	if (op == "save")
@@ -163,64 +138,119 @@ AssetEditor::Json AnimationEditor::Author(const std::string& asset, const Json& 
 	if (op == "discard")
 		CancelDraft();
 	else if (op == "draft")
-	{
-		const Json& steps = args.at("steps");
-		Ensure(steps.is_array() && steps.size() <= 256, "Supply at most 256 animation operations.");
-		Json edit = Edit();
-		if (args.value("blank", false))
-		{
-			Ensure(!output.empty() && !draft.active, "Start a new file to create a blank animation.");
-			edit = Animation::NewEdit(source.clips.front());
-			edit["events"] = Json::array();
-			for (const ClipTrack& track : tracks)
-			{
-				if (track.kind != ClipKey::Kind::Event)
-					edit[track.kind == ClipKey::Kind::Bone ? "bones" : "shapes"][track.name] = Json::array();
-			}
-		}
-		for (const Json& step : steps)
-		{
-			Animation::Rig reference;
-			if (step.at("op") == "combine" && step.contains("file"))
-				reference = Reference({step.at("file").get<std::string>(), "", true});
-			else if (step.at("op") == "combine")
-			{
-				const std::string name = step.at("reference");
-				const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, name, &ClipSource::name);
-				Ensure(found != clips.end() && FileSystemProperties::Instance()->CanAIRead(found->Path()), "Reference not available.");
-				reference = Reference(*found);
-			}
-			Json operation = step;
-			if ((step.at("op") == "walk" || step.at("op") == "run") && !step.contains("rootMotion"))
-			{
-				const ComponentAnimator* animator = Character(character);
-				operation["rootMotion"] = animator && animator->settings.value("rootMotion", "InPlace") != "InPlace";
-			}
-			MotionTools::Apply(source, edit, operation, reference.clips.empty() ? nullptr : &reference);
-		}
-		Animation::Rig checked = source;
-		if (!edit.is_null())
-			Animation::ApplyEdit(checked, edit);
-		search.Reset();
-		draft = {actor, true, output, std::move(edit), openStamp, draft.blank || args.value("blank", false) || !known.contains(open.Key())};
-		++revision;
-		editChanged = true;
-		playing = false;
-	}
+		DraftSteps(args, actor);
 	else
 		Ensure(op == "inspect" || op == "view" || op == "analyze", "Unknown editor operation.");
 	if (editChanged)
 		Refresh();
 	if (op == "draft" && !args.at("steps").empty())
+		ShowStep(args.at("steps").back());
+	ApplyView(args);
+
+	Json result = {{"path", open.Path()}, {"clip", open.name}, {"revision", revision}, {"draft", draft.active},
+		{"length", take.clips.front().length}, {"time", timeline.time}, {"writable", writable}, {"playing", playing}};
+	if (op == "analyze")
+		result["analysis"] = MotionTools::Analyze(take);
+	if (op == "inspect")
+		result.update(Describe());
+	return result;
+}
+
+void AnimationEditor::OpenAuthored(const std::string& asset, const Json& args)
+{
+	const std::string clip = args.value("clip", "");
+	const std::string node = args.value("node", "");
+	const bool same = HasClip() && open.asset == asset && (clip.empty() || open.name == clip) && node == character;
+	if (!same || open.Stamp() != openStamp)
 	{
-		const Json& last = args.at("steps").back();
-		if (last.contains("bone") && take.Index(last.at("bone").get<std::string>()) >= 0)
-			ChooseBone(last.at("bone").get<std::string>());
-		else if (last.contains("shape"))
-			ChooseShape(last.at("shape").get<std::string>());
-		if (last.contains("time"))
-			SetTime(last.at("time"));
+		Ensure(args.value("op", "inspect") == "inspect" && !draft.active, "Inspect this clip before making changes.");
+		Ensure(Open(asset, clip, node), "Cannot open the requested animation.");
 	}
+	if (!HasClip() && model && model->id == asset && !model->rig.bones.empty())
+		StartNewClip();
+	Ensure(HasClip(), "Select a model with a skeleton or a .lsanim file.");
+}
+
+void AnimationEditor::StartNewClip()
+{
+	open = {model->id, "New clip", false};
+	openStamp = open.Stamp();
+	writable = false;
+	source.bones = model->rig.bones;
+	source.clips = {{"New clip", 1.f}};
+	opened[open.Key()] = nullptr;
+	take = source;
+	timeline.Reset();
+	playing = false;
+	shapes.clear();
+	preview.Load(source, model, true);
+	editChanged = true;
+}
+
+Animation::Rig AnimationEditor::StepReference(const Json& step) const
+{
+	if (step.at("op") != "combine")
+		return {};
+	if (step.contains("file"))
+		return Reference({step.at("file").get<std::string>(), "", true});
+	const std::string name = step.at("reference");
+	const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, name, &ClipSource::name);
+	Ensure(found != clips.end() && FileSystemProperties::Instance()->CanAIRead(found->Path()), "Reference not available.");
+	return Reference(*found);
+}
+
+void AnimationEditor::DraftSteps(const Json& args, int actor)
+{
+	const Json& steps = args.at("steps");
+	Ensure(steps.is_array() && steps.size() <= 256, "Supply at most 256 animation operations.");
+	const std::string output = args.value("to", "");
+	const bool blank = args.value("blank", false);
+	Json edit = Edit();
+	if (blank)
+	{
+		Ensure(!output.empty() && !draft.active, "Start a new file to create a blank animation.");
+		edit = Animation::NewEdit(source.clips.front());
+		edit["events"] = Json::array();
+		for (const ClipTrack& track : tracks)
+		{
+			if (track.kind != ClipKey::Kind::Event)
+				edit[track.kind == ClipKey::Kind::Bone ? "bones" : "shapes"][track.name] = Json::array();
+		}
+	}
+	for (const Json& step : steps)
+	{
+		const Animation::Rig reference = StepReference(step);
+		Json operation = step;
+		if ((step.at("op") == "walk" || step.at("op") == "run") && !step.contains("rootMotion"))
+		{
+			const ComponentAnimator* animator = Character(character);
+			operation["rootMotion"] = animator && animator->settings.value("rootMotion", "InPlace") != "InPlace";
+		}
+		MotionTools::Apply(source, edit, operation, reference.clips.empty() ? nullptr : &reference);
+	}
+	// Throws before the preview changes when the result is not a valid edit.
+	Animation::Rig checked = source;
+	if (!edit.is_null())
+		Animation::ApplyEdit(checked, edit);
+	search.Reset();
+	draft = {actor, true, output, std::move(edit), openStamp, draft.blank || blank || !known.contains(open.Key())};
+	++revision;
+	editChanged = true;
+	playing = false;
+}
+
+void AnimationEditor::ShowStep(const Json& step)
+{
+	if (step.contains("bone") && take.Index(step.at("bone").get<std::string>()) >= 0)
+		ChooseBone(step.at("bone").get<std::string>());
+	else if (step.contains("shape"))
+		ChooseShape(step.at("shape").get<std::string>());
+	if (step.contains("time"))
+		SetTime(step.at("time"));
+}
+
+void AnimationEditor::ApplyView(const Json& args)
+{
 	if (args.contains("bone"))
 	{
 		const std::string selected = args.at("bone");
@@ -250,38 +280,36 @@ AssetEditor::Json AnimationEditor::Author(const std::string& asset, const Json& 
 		const float radians = std::numbers::pi_v<float> / 180;
 		preview.Orbit(args.value("yaw", 0.f) * radians, std::clamp(args.value("pitch", 0.f), -89.f, 89.f) * radians);
 	}
-	Json result = {{"path", open.Path()}, {"clip", open.name}, {"revision", revision}, {"draft", draft.active},
-		{"length", take.clips.front().length}, {"time", timeline.time}, {"writable", writable}, {"playing", playing}};
-	if (op == "analyze")
-		result["analysis"] = MotionTools::Analyze(take);
-	if (op == "inspect")
+}
+
+AssetEditor::Json AnimationEditor::Describe() const
+{
+	Json result;
+	for (const Animation::Bone& joint : take.bones)
+		result["bones"].push_back({joint.name, joint.parent});
+	for (const ClipSource& candidate : clips)
 	{
-		Json edit = Edit();
-		const ClipEditor editor(source, edit);
-		for (const Animation::Bone& joint : take.bones)
-			result["bones"].push_back({joint.name, joint.parent});
-		for (const ClipSource& candidate : clips)
-		{
-			if (FileSystemProperties::Instance()->CanAIRead(candidate.Path()))
-				result["clips"].push_back(candidate.name);
-		}
-		result["shapes"] = shapes;
-		if (draft.active)
-			result["destination"] = draft.output;
-		result["events"] = events;
-		if (!bone.empty())
-		{
-			result["keys"] = editor.Keys(ClipKey::Kind::Bone, bone);
-			std::vector<Animation::Pose> pose;
-			take.Sample(take.clips.front(), timeline.time, pose);
-			const Animation::Pose& local = pose.at(take.Index(bone));
-			const float3 degrees = MathGeoLibUtilities::ToEulerDegrees(local.rotation);
-			result["pose"] = {{"position", {local.position.x, local.position.y, local.position.z}},
-				{"rotation", {degrees.x, degrees.y, degrees.z}}, {"scale", {local.scale.x, local.scale.y, local.scale.z}}};
-		}
-		if (!shape.empty())
-			result["keys"] = editor.Keys(ClipKey::Kind::Shape, shape);
+		if (FileSystemProperties::Instance()->CanAIRead(candidate.Path()))
+			result["clips"].push_back(candidate.name);
 	}
+	result["shapes"] = shapes;
+	if (draft.active)
+		result["destination"] = draft.output;
+	result["events"] = events;
+	Json edit = Edit();
+	const ClipEditor editor(source, edit);
+	if (!bone.empty())
+	{
+		result["keys"] = editor.Keys(ClipKey::Kind::Bone, bone);
+		std::vector<Animation::Pose> pose;
+		take.Sample(take.clips.front(), timeline.time, pose);
+		const Animation::Pose& local = pose.at(take.Index(bone));
+		const float3 degrees = MathGeoLibUtilities::ToEulerDegrees(local.rotation);
+		result["pose"] = {{"position", {local.position.x, local.position.y, local.position.z}},
+			{"rotation", {degrees.x, degrees.y, degrees.z}}, {"scale", {local.scale.x, local.scale.y, local.scale.z}}};
+	}
+	if (!shape.empty())
+		result["keys"] = editor.Keys(ClipKey::Kind::Shape, shape);
 	return result;
 }
 
@@ -289,71 +317,81 @@ void AnimationEditor::DrawMotionTools()
 {
 	if (!CanEdit() || !ImGui::CollapsingHeader("Motion tools"))
 		return;
-	ImGui::DragFloat("From", &motionFrom, .01f, 0, take.clips.front().length);
-	ImGui::DragFloat("Duration", &motionLength, .01f, .01f, 600);
-	ImGui::DragFloat("Speed", &motionSpeed, .01f, .05f, 20);
-	ImGui::DragFloat("Stride", &motionStride, .01f, 0, 5);
-	ImGui::DragFloat("Weight", &motionWeight, .01f, 0, 3);
-	ImGui::DragFloat("Intensity", &motionStrength, .01f, 0, 5);
-	ImGui::DragFloat("Stiffness", &motionStiffness, .01f, 0, 1);
-	ImGui::DragFloat("Exaggeration", &motionExaggeration, .01f, 0, 3);
-	ImGui::Checkbox("Root motion", &motionTravel);
-	ImGui::DragFloat3("IK target", &motionTarget.x, .01f);
+	DrawMotionSettings();
+	constexpr std::pair<const char*, const char*> tools[] = {
+		{"copy", "Copy"}, {"mirror", "Mirror"}, {"retime", "Retime"}, {"combine", "Combine"}, {"ik", "Bake IK"}, {"plant", "Plant"},
+		{"smooth", "Smooth"}, {"walk", "Walk"}, {"run", "Run"}, {"breathe", "Breathe"}, {"anticipate", "Anticipate"},
+		{"overlap", "Overlap"}};
+	for (const std::pair<const char*, const char*>& tool : tools)
+	{
+		if (ImGui::Button(tool.second, {-1, 0}))
+			ApplyMotion(tool.first);
+	}
+}
+
+void AnimationEditor::DrawMotionSettings()
+{
+	ImGui::DragFloat("From", &motion.from, .01f, 0, take.clips.front().length);
+	ImGui::DragFloat("Duration", &motion.length, .01f, .01f, 600);
+	ImGui::DragFloat("Speed", &motion.speed, .01f, .05f, 20);
+	ImGui::DragFloat("Stride", &motion.stride, .01f, 0, 5);
+	ImGui::DragFloat("Weight", &motion.weight, .01f, 0, 3);
+	ImGui::DragFloat("Intensity", &motion.intensity, .01f, 0, 5);
+	ImGui::DragFloat("Stiffness", &motion.stiffness, .01f, 0, 1);
+	ImGui::DragFloat("Exaggeration", &motion.exaggeration, .01f, 0, 3);
+	ImGui::Checkbox("Root motion", &motion.travel);
+	ImGui::DragFloat3("IK target", &motion.target.x, .01f);
 	const std::string picked = Inspector::ClipButton("Reference file");
 	if (!picked.empty())
-		motionReference = picked;
-	const std::vector<ClipSource>::const_iterator selected = std::ranges::find(clips, motionReference, &ClipSource::Key);
-	const std::string referenceLabel = selected != clips.end() ? selected->name : ClipSource{motionReference, "", true}.Path();
-	if (ImGui::BeginCombo("Reference", referenceLabel.c_str()))
+		motion.reference = picked;
+	const std::vector<ClipSource>::const_iterator selected = std::ranges::find(clips, motion.reference, &ClipSource::Key);
+	const std::string label = selected != clips.end() ? selected->name : ClipSource{motion.reference, "", true}.Path();
+	if (!ImGui::BeginCombo("Reference", label.c_str()))
+		return;
+	for (const ClipSource& candidate : clips)
 	{
-		for (const ClipSource& candidate : clips)
-		{
-			ImGui::PushID(candidate.Key().c_str());
-			if (ImGui::Selectable(candidate.name.c_str(), candidate.Key() == motionReference))
-				motionReference = candidate.Key();
-			ImGui::PopID();
-		}
-		ImGui::EndCombo();
+		ImGui::PushID(candidate.Key().c_str());
+		if (ImGui::Selectable(candidate.name.c_str(), candidate.Key() == motion.reference))
+			motion.reference = candidate.Key();
+		ImGui::PopID();
 	}
-	for (const char* action : {"copy", "mirror", "retime", "combine", "ik", "plant", "smooth", "walk", "run", "breathe", "anticipate", "overlap"})
+	ImGui::EndCombo();
+}
+
+void AnimationEditor::ApplyMotion(const std::string& op)
+{
+	try
 	{
-		std::string label = action;
-		label.front() = char(std::toupper(static_cast<unsigned char>(label.front())));
-		if (label == "Ik")
-			label = "Bake IK";
-		if (!ImGui::Button(label.c_str(), {-1, 0}))
-			continue;
-		try
+		Json args = {{"op", op}, {"time", timeline.time}, {"length", motion.length}, {"duration", motion.length},
+			{"speed", motion.speed}, {"stride", motion.stride}, {"weight", motion.weight}, {"intensity", motion.intensity},
+			{"stiffness", motion.stiffness}, {"exaggeration", motion.exaggeration}, {"rootMotion", motion.travel}};
+		if (op == "ik" || op == "smooth" || op == "plant" || op == "breathe" || op == "anticipate" || op == "overlap")
+			args["bone"] = bone;
+		// The other tools accept more weight than a blend does.
+		if (op == "smooth")
+			args["weight"] = std::min(motion.weight, 1.f);
+		if (op == "ik")
+			args["target"] = {motion.target.x, motion.target.y, motion.target.z};
+		if (op == "plant")
+			args["end"] = std::min(timeline.time + motion.length, take.clips.front().length);
+		if (op == "copy" || op == "mirror" || op == "combine")
+			args["from"] = motion.from;
+		Animation::Rig reference;
+		if (op == "combine")
 		{
-			const std::string op = action;
-			Json args = {{"op", op}, {"time", timeline.time}, {"length", motionLength}, {"duration", motionLength},
-				{"speed", motionSpeed}, {"stride", motionStride}, {"weight", motionWeight}, {"intensity", motionStrength},
-				{"stiffness", motionStiffness}, {"exaggeration", motionExaggeration}, {"rootMotion", motionTravel}};
-			if (op == "ik" || op == "smooth" || op == "plant" || op == "breathe" || op == "anticipate" || op == "overlap")
-				args["bone"] = bone;
-			if (op == "ik")
-				args["target"] = {motionTarget.x, motionTarget.y, motionTarget.z};
-			if (op == "plant")
-				args["end"] = std::min(timeline.time + motionLength, take.clips.front().length);
-			if (op == "copy" || op == "mirror" || op == "combine")
-				args["from"] = motionFrom;
-			Animation::Rig reference;
-			if (op == "combine")
-			{
-				const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, motionReference, &ClipSource::Key);
-				Ensure(!motionReference.empty(), "Choose a reference clip.");
-				reference = found == clips.end() ? Reference({motionReference, "", true}) : Reference(*found);
-			}
-			Json changed = Edit();
-			MotionTools::Apply(source, changed, args, &reference);
-			Animation::Rig checked = source;
-			Animation::ApplyEdit(checked, changed);
-			Store(std::move(changed));
-			message.clear();
+			Ensure(!motion.reference.empty(), "Choose a reference clip.");
+			const std::vector<ClipSource>::const_iterator found = std::ranges::find(clips, motion.reference, &ClipSource::Key);
+			reference = found == clips.end() ? Reference({motion.reference, "", true}) : Reference(*found);
 		}
-		catch (const std::exception& error)
-		{
-			message = error.what();
-		}
+		Json changed = Edit();
+		MotionTools::Apply(source, changed, args, &reference);
+		Animation::Rig checked = source;
+		Animation::ApplyEdit(checked, changed);
+		Store(std::move(changed));
+		message.clear();
+	}
+	catch (const std::exception& error)
+	{
+		message = error.what();
 	}
 }

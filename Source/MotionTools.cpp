@@ -136,7 +136,12 @@ namespace
 		const float stiffness = Number(args, "stiffness", .5f, 0, 1);
 		const float stride = Number(args, "stride", 1, 0, 5);
 		const float amount = Number(args, "exaggeration", 1, 0, 3) * intensity;
-		const float duration = Number(args, "duration", gait ? (op == "run" ? .65f : 1.f) : editor.Length(), .001f, 3600) / speed;
+		float cycleLength = editor.Length();
+		if (op == "walk")
+			cycleLength = 1;
+		else if (op == "run")
+			cycleLength = .65f;
+		const float duration = Number(args, "duration", cycleLength, .001f, 3600) / speed;
 		const float start = Number(args, "time", 0, 0, 3600);
 		const float cycle = 2 * std::numbers::pi_v<float>;
 		int count = 0;
@@ -193,49 +198,39 @@ namespace
 		Check(count > 0, "No matching bones. Use a mapped humanoid or select a bone.");
 		editor.SetLength(start == 0 && gait ? duration : std::max(editor.Length(), start + duration));
 	}
-}
 
-void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& args, const Animation::Rig* reference)
-{
-	using namespace Animation;
-	const std::string op = args.at("op");
-	ClipEditor editor(source, edit);
-	if (op == "revert")
-		return editor.Revert();
-	if (op == "retime")
-		return Retime(editor, edit, Number(args, "length", 0, .001f, 3600));
-	if (op == "trim")
+	ClipKey KeyOf(const Json& args, const std::string& bone, const std::string& shape, float time)
 	{
-		editor.SetOffset(Number(args, "offset", editor.Offset(), 0, source.clips.front().length));
-		editor.SetLength(Number(args, "length", editor.Length(), .001f, 3600));
-		return;
+		if (!bone.empty())
+			return {Kind::Bone, bone, time};
+		if (!shape.empty())
+			return {Kind::Shape, shape, time};
+		return {Kind::Event, "", time, args.value("event", -1)};
 	}
-	const float time = Number(args, "time", 0, 0, editor.Length());
-	const std::string bone = args.value("bone", "");
-	const int index = source.Index(bone);
-	Check(bone.empty() || index >= 0, "Unknown bone.");
-	const std::string shape = args.value("shape", "");
-	if (op == "delete" || op == "move" || op == "curve")
+
+	void EditKey(ClipEditor& editor, const Json& args, const std::string& op, const ClipKey& key)
 	{
-		const Kind kind = index >= 0 ? Kind::Bone : shape.empty() ? Kind::Event : Kind::Shape;
-		const ClipKey key{kind, index >= 0 ? bone : shape, time, args.value("event", -1)};
 		Json* row = editor.Find(key);
 		Check(row != nullptr, "Key not found. Supply the track and exact time or event index.");
 		if (op == "delete")
-			return editor.Remove({key});
-		if (op == "move")
-			editor.Move({key}, Number(args, "to", -1, 0, editor.Length()) - time);
+			editor.Remove({key});
+		else if (op == "move")
+		{
+			// An event is found by its index, so the key does not have to know its time.
+			const float from = row->at("time");
+			editor.Move({key}, Number(args, "to", -1, 0, editor.Length()) - from);
+		}
 		else
 		{
 			const std::string mode = args.value("mode", "Linear");
-			Check(kind == Kind::Bone && (mode == "Step" || mode == "Linear" || mode == "Curve"), "Invalid bone curve.");
+			Check(key.kind == Kind::Bone && (mode == "Step" || mode == "Linear" || mode == "Curve"), "Invalid bone curve.");
 			(*row)["mode"] = mode;
 			for (const char* field : {"in", "out"})
 				(*row)[field] = Number(args, field, 0, -1000, 1000);
 		}
-		return;
 	}
-	if (op == "event")
+
+	void AddEvent(ClipEditor& editor, const Json& args, float time)
 	{
 		const ClipKey key = editor.AddEvent(time, args.at("name").get<std::string>());
 		Json& row = *editor.Find(key);
@@ -246,27 +241,17 @@ void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& ar
 			if (args.contains(field))
 				row[field] = args.at(field);
 		}
-		return;
 	}
-	if (op == "morph")
+
+	// Copies a range of another clip into this one.
+	void Combine(const Rig& rig, const Rig& reference, ClipEditor& editor, const Json& args, float time, int only)
 	{
-		Check(!shape.empty(), "Select a morph.");
-		return editor.KeyShape(shape, time, Number(args, "value", 0, 0, 1));
-	}
-	Rig rig = source;
-	if (!edit.is_null())
-		ApplyEdit(rig, edit);
-	if (op == "walk" || op == "run" || op == "breathe" || op == "anticipate" || op == "overlap")
-		return Generate(rig, editor, args, op, index);
-	if (op == "combine")
-	{
-		Check(reference != nullptr, "Choose a reference clip.");
 		Rig mapped;
 		mapped.bones = rig.bones;
-		Retarget(*reference, mapped, {{"map", args.value("map", Json::object())}});
+		Retarget(reference, mapped, {{"map", args.value("map", Json::object())}});
 		Check(!mapped.clips.empty() && !mapped.clips.front().tracks.empty(), "No compatible tracks.");
 		const Clip& clip = mapped.clips.front();
-		Check(clip.tracks.size() == reference->clips.front().tracks.size() || args.value("partial", false),
+		Check(clip.tracks.size() == reference.clips.front().tracks.size() || args.value("partial", false),
 			"Some bones did not map. Supply map or allow partial transfer.");
 		const float start = Number(args, "from", 0, 0, clip.length);
 		const float end = Number(args, "end", clip.length, start, clip.length);
@@ -281,7 +266,7 @@ void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& ar
 			rig.Sample(rig.clips.front(), std::min(time + offset, rig.clips.front().length), base);
 			for (const Track& track : clip.tracks)
 			{
-				if (index >= 0 && track.bone != index)
+				if (only >= 0 && track.bone != only)
 					continue;
 				Pose value = sampled[track.bone];
 				if (offset < fade)
@@ -290,26 +275,22 @@ void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& ar
 			}
 			for (const std::pair<const std::string, std::vector<Key<float>>>& curve : clip.shapes)
 			{
-				if (index < 0 && rig.clips.front().shapes.contains(curve.first))
+				if (only < 0 && rig.clips.front().shapes.contains(curve.first))
 					editor.KeyShape(curve.first, time + offset, SampleCurve(curve.second, start + offset));
 			}
 		}
-		return;
 	}
-	const Clip& clip = rig.clips.front();
-	std::vector<Pose> pose;
-	rig.Sample(clip, Number(args, "from", time, 0, clip.length), pose);
-	if (op == "copy" || op == "mirror")
-		return CopyPose(rig, editor, pose, time, op == "mirror", index);
-	Check(index >= 0, "Choose a bone.");
-	if (op == "ik" || op == "plant")
+
+	// Keeps a bone on one point from the time to the end that the operation gives.
+	void HoldTarget(const Rig& rig, ClipEditor& editor, const Json& args, std::vector<Pose> pose, float time, int bone)
 	{
+		const Clip& clip = rig.clips.front();
 		std::vector<float4x4> world;
 		rig.Matrices(pose, world);
-		const float3 target = args.contains("target") ? Vector(args.at("target")) : world[index].TranslatePart();
+		const float3 target = args.contains("target") ? Vector(args.at("target")) : world[bone].TranslatePart();
 		const float end = Number(args, "end", time, time, clip.length);
 		const int depth = std::clamp(args.value("depth", 2), 1, 12);
-		int root = index;
+		int root = bone;
 		float reach = 0;
 		for (int i = 0; i < depth && rig.bones[root].parent >= 0; ++i)
 		{
@@ -323,23 +304,23 @@ void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& ar
 		{
 			const float at = time + (end - time) * i / std::max(steps, 1);
 			rig.Sample(clip, at, pose);
-			BakeIK(rig, editor, pose, index, target, at, depth);
+			BakeIK(rig, editor, pose, bone, target, at, depth);
 		}
-		return;
 	}
-	Pose& value = pose[index];
-	if (op == "smooth")
+
+	void Smooth(const Rig& rig, const Json& args, float time, int bone, Pose& value)
 	{
+		const Clip& clip = rig.clips.front();
 		const float span = Number(args, "span", .1f, .001f, clip.length);
 		std::vector<Pose> before, after;
 		rig.Sample(clip, std::max(0.f, time - span), before);
 		rig.Sample(clip, std::min(clip.length, time + span), after);
-		before[index].Blend(after[index], .5f);
-		value.Blend(before[index], Number(args, "weight", .5f, 0, 1));
+		before[bone].Blend(after[bone], .5f);
+		value.Blend(before[bone], Number(args, "weight", .5f, 0, 1));
 	}
-	else
+
+	void SetPose(const Json& args, Pose& value)
 	{
-		Check(op == "pose", "Unknown motion operation.");
 		if (args.contains("position"))
 			value.position = Vector(args.at("position"));
 		if (args.contains("rotation"))
@@ -347,7 +328,90 @@ void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& ar
 		if (args.contains("scale"))
 			value.scale = Vector(args.at("scale"));
 	}
-	editor.KeyPose(bone, time, value);
+}
+
+void MotionTools::Apply(const Animation::Rig& source, Json& edit, const Json& args, const Animation::Rig* reference)
+{
+	using namespace Animation;
+	const std::string op = args.at("op");
+	ClipEditor editor(source, edit);
+	if (op == "revert")
+	{
+		editor.Revert();
+		return;
+	}
+	if (op == "retime")
+	{
+		Retime(editor, edit, Number(args, "length", 0, .001f, 3600));
+		return;
+	}
+	if (op == "trim")
+	{
+		editor.SetOffset(Number(args, "offset", editor.Offset(), 0, source.clips.front().length));
+		editor.SetLength(Number(args, "length", editor.Length(), .001f, 3600));
+		return;
+	}
+
+	const float time = Number(args, "time", 0, 0, editor.Length());
+	const std::string bone = args.value("bone", "");
+	const std::string shape = args.value("shape", "");
+	const int index = source.Index(bone);
+	Check(bone.empty() || index >= 0, "Unknown bone.");
+	if (op == "delete" || op == "move" || op == "curve")
+	{
+		EditKey(editor, args, op, KeyOf(args, bone, shape, time));
+		return;
+	}
+	if (op == "event")
+	{
+		AddEvent(editor, args, time);
+		return;
+	}
+	if (op == "morph")
+	{
+		Check(!shape.empty(), "Select a morph.");
+		editor.KeyShape(shape, time, Number(args, "value", 0, 0, 1));
+		return;
+	}
+
+	// The editor changes the edit, so the poses come from a copy of the clip as it was before this operation.
+	Rig rig = source;
+	if (!edit.is_null())
+		ApplyEdit(rig, edit);
+	if (op == "walk" || op == "run" || op == "breathe" || op == "anticipate" || op == "overlap")
+	{
+		Generate(rig, editor, args, op, index);
+		return;
+	}
+	if (op == "combine")
+	{
+		Check(reference != nullptr, "Choose a reference clip.");
+		Combine(rig, *reference, editor, args, time, index);
+		return;
+	}
+	const Clip& clip = rig.clips.front();
+	std::vector<Pose> pose;
+	rig.Sample(clip, Number(args, "from", time, 0, clip.length), pose);
+	if (op == "copy" || op == "mirror")
+	{
+		CopyPose(rig, editor, pose, time, op == "mirror", index);
+		return;
+	}
+
+	Check(index >= 0, "Choose a bone.");
+	if (op == "ik" || op == "plant")
+	{
+		HoldTarget(rig, editor, args, pose, time, index);
+		return;
+	}
+	if (op == "smooth")
+		Smooth(rig, args, time, index, pose[index]);
+	else
+	{
+		Check(op == "pose", "Unknown motion operation.");
+		SetPose(args, pose[index]);
+	}
+	editor.KeyPose(bone, time, pose[index]);
 }
 
 MotionTools::Json MotionTools::Analyze(const Animation::Rig& rig)

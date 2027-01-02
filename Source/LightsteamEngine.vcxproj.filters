@@ -423,6 +423,9 @@
     <ClCompile Include="EditorTabs.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="EditorClosePrompt.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="EditorTitleBar.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -433,6 +436,12 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="ClipEditor.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="MotionTools.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="AnimationAuthoring.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="ClipPreview.cpp">
@@ -973,6 +982,9 @@
     <ClInclude Include="EditorTabs.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
+    <ClInclude Include="EditorClosePrompt.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
     <ClInclude Include="EditorTitleBar.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
@@ -983,6 +995,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ClipEditor.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="MotionTools.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ClipPreview.h">

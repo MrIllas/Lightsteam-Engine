@@ -810,15 +810,6 @@ bool WindowCodeEditor::DiscardScript(const std::string& path)
 	return !buffers.contains(path) || Report(GetProject().Reload(path, buffers.at(path).revision));
 }
 
-bool WindowCodeEditor::RequestExit()
-{
-	if (allowQuit || !Dirty())
-		return true;
-	pendingClose = CloseAction::Exit;
-	closing.clear();
-	return false;
-}
-
 void WindowCodeEditor::EditMenu(TextEditor& editor)
 {
 	bool ro = editor.IsReadOnlyEnabled();
@@ -1894,36 +1885,28 @@ void WindowCodeEditor::CloseDialog()
 	{
 		if (save)
 			close = SaveAll();
-		if (close && pendingClose == CloseAction::Exit)
+		else
 		{
-			allowQuit = true;
-			app.StopEngine();
+			// Reload can erase a script that was deleted on disk.
+			std::vector<std::string> paths;
+			for (const std::pair<const std::string, Document>& entry : GetProject().Buffers())
+			{
+				if (entry.second.Dirty())
+					paths.push_back(entry.first);
+			}
+			for (const std::string& path : paths)
+			{
+				if (!DiscardScript(path))
+				{
+					close = false;
+					break;
+				}
+			}
 		}
-		else if (close)
+		if (close)
 		{
-			if (discard)
-			{
-				// Reload can erase a script that was deleted on disk.
-				std::vector<std::string> paths;
-				for (const std::pair<const std::string, Document>& entry : GetProject().Buffers())
-				{
-					if (entry.second.Dirty())
-						paths.push_back(entry.first);
-				}
-				for (const std::string& path : paths)
-				{
-					if (!DiscardScript(path))
-					{
-						close = false;
-						break;
-					}
-				}
-			}
-			if (close)
-			{
-				tabs.clear();
-				enabled = false;
-			}
+			tabs.clear();
+			enabled = false;
 		}
 	}
 	if (cancel || close)

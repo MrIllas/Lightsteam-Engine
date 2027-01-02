@@ -6,6 +6,7 @@
 #include <memory>
 #include <filesystem>
 #include <map>
+#include <utility>
 
 #include "assimp/cimport.h"
 #include "assimp/scene.h"
@@ -77,9 +78,50 @@ namespace
 		return map.sampling.minFilter == MinFilter::MatchPointFilter || map.sampling.minFilter == previous;
 	}
 
-	std::string ImportMap(
-		ResourceModel& model, const std::string& slot, const Animation::SurfaceMap& map, const std::string& bytes, float cutoff)
+	// The embedded textures of one material.
+	struct MaterialMaps
 	{
+		ResourceModel& model;
+		const Material& material;
+		Json previous; // The record of the last import, or null.
+		Json images = Json::object(); // A hash of the image in each slot.
+	};
+
+	// Updates the texture of the last import, so that it keeps its ID and settings. Returns an empty ID if there is none to keep.
+	std::string RefreshMap(const MaterialMaps& maps, const std::string& slot, const std::string& png)
+	{
+		if (!maps.previous.is_object() || !maps.previous.contains("Maps") || !maps.previous.at("Maps").contains(slot))
+			return {};
+		const ShaderProperty* property = maps.material.FindSemantic(slot);
+		const Json& properties = maps.previous.at("Properties");
+		const std::string name = property ? property->name : slot;
+		if (!properties.contains(name) || !properties.at(name).is_string())
+			return {};
+		const std::string id = properties.at(name);
+		ResourceTexture* texture = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
+		if (!texture || !fs::is_regular_file(texture->GetAssetsFile()))
+			return {};
+		const Json& last = maps.previous.at("Maps").at(slot);
+		const size_t image = std::hash<std::string>{}(png);
+		if (last == image)
+			return id;
+		// A picture that was painted over in the project is not replaced. The new one gets its own file.
+		const std::string& path = texture->GetAssetsFile();
+		const size_t current = std::hash<std::string>{}(GameFiles::Read(path));
+		if (current == image)
+			return id;
+		if (last != current || !FileSystemProperties::Instance()->CanUserWrite(path))
+			return {};
+		GameFiles::Replace(path, png);
+		TextureImporter::ImportToProject(texture);
+		texture->Save();
+		return id;
+	}
+
+	std::string ImportMap(
+		MaterialMaps& maps, const std::string& slot, const Animation::SurfaceMap& map, const std::string& bytes, float cutoff)
+	{
+		ResourceModel& model = maps.model;
 		const bool normal = slot == "normalMap" || slot == "coatNormalMap";
 		const bool linear = slot != "albedo" && slot != "emissionMap" && slot != "sheenColorMap";
 		std::string name = slot == "albedo" ? "Albedo" : slot;
@@ -88,6 +130,10 @@ namespace
 		if (!files->IsAssetPath(stem + ".png"))
 			return {};
 		std::string png = DevILUtilities::BaseColorPNG(bytes);
+		maps.images[slot] = std::hash<std::string>{}(png);
+		const std::string kept = RefreshMap(maps, slot, png);
+		if (!kept.empty())
+			return kept;
 		std::string path;
 		for (unsigned suffix = 0;; ++suffix)
 		{
@@ -246,18 +292,22 @@ namespace
 		}
 	}
 
-	void BindGltfMaps(ResourceModel& resource, Material& material, const Animation::Model& model, const Animation::Surface& surface)
+	// Returns the record of the imported images.
+	Json BindGltfMaps(
+		ResourceModel& resource, const std::string& key, Material& material, const Animation::Model& model, const Animation::Surface& surface)
 	{
+		MaterialMaps maps{resource, material, resource.importedMaterials.value(key, Json())};
 		for (const std::pair<const std::string, Animation::SurfaceMap>& slotEntry : surface.maps)
 		{
 			const std::string& slot = slotEntry.first;
 			const Animation::SurfaceMap& map = slotEntry.second;
 			if (surface.unlit && slot != "albedo")
 				continue;
-			const std::string id = ImportMap(resource, slot, map, model.images.at(map.image), slot == "albedo" ? surface.cutoff : 0.f);
+			const std::string id = ImportMap(maps, slot, map, model.images.at(map.image), slot == "albedo" ? surface.cutoff : 0.f);
 			if (!id.empty())
 				material.SetSemantic(slot, TextureReference{id});
 		}
+		return std::move(maps.images);
 	}
 
 	bool RefreshSurface(ResourceModel& model, const std::string& key, Material& material, bool keepMaps,
@@ -281,11 +331,12 @@ namespace
 		nlohmann::ordered_json current = Json::parse(GameFiles::Read(path));
 		if (current.value("UUID", "") != id || current.at("Shader") != previous.at("Shader"))
 			return false;
+		Json images = previous.value("Maps", Json::object());
 		if (source)
 		{
 			if (previous.at("Name") != material.name)
 				return false;
-			BindGltfMaps(model, material, *source, source->materials.at(index));
+			images = BindGltfMaps(model, key, material, *source, source->materials.at(index));
 		}
 		material.uuid = id;
 		nlohmann::ordered_json incoming = material.Save();
@@ -317,11 +368,12 @@ namespace
 			existing->Reload();
 		}
 		incoming["SourceModel"] = model.GetUUID();
+		incoming["Maps"] = std::move(images);
 		previous = std::move(incoming);
 		return merged != current;
 	}
 
-	std::string SaveSurface(ResourceModel& model, const std::string& key, unsigned slot, Material& material)
+	std::string SaveSurface(ResourceModel& model, const std::string& key, unsigned slot, Material& material, Json images)
 	{
 		ResourceProperties* pool = ResourceProperties::Instance();
 		FileSystemProperties* files = FileSystemProperties::Instance();
@@ -333,6 +385,7 @@ namespace
 			// A copied model starts with its own mapped materials. Only a later reimport updates those defaults.
 			if (!model.GetProjectFile().empty())
 				RefreshSurface(model, key, material, false);
+			imports.at(key)["Maps"] = std::move(images);
 			return id;
 		}
 
@@ -354,6 +407,7 @@ namespace
 			throw std::runtime_error(resource->Problem());
 		resource->Save();
 		incoming["SourceModel"] = model.GetUUID();
+		incoming["Maps"] = std::move(images);
 		imports[key] = std::move(incoming);
 		pool->resources.emplace(material.uuid, resource.get());
 		resource.release();
@@ -365,6 +419,24 @@ namespace
 		if (!surface.name.empty() && names.at(surface.name) == 1)
 			return "name:" + surface.name;
 		return "slot:" + std::to_string(index);
+	}
+
+	// Finds the material of the last import by name, because another material can move it to a different slot.
+	std::string AssimpKey(const ResourceModel& model, const std::string& name, unsigned slot)
+	{
+		const Json& imports = model.importedMaterials;
+		const std::string key = "assimp:" + std::to_string(slot);
+		if (!imports.contains(key) || imports.at(key).value("Name", "") == name)
+			return key;
+		for (const NlohmannUtilities::Item<const Json>& entry : imports.items())
+		{
+			if (entry.key().starts_with("assimp:") && entry.value().value("Name", "") == name)
+				return entry.key();
+		}
+		size_t next = imports.size();
+		while (imports.contains("assimp:" + std::to_string(next)))
+			++next;
+		return "assimp:" + std::to_string(next);
 	}
 
 	void ImportSurfaces(ResourceModel& resource, Animation::Model& model)
@@ -385,8 +457,8 @@ namespace
 			Material material(name, ImportShader(surface));
 			// glTF defaults metallic and roughness to one even with only a base color.
 			ApplySurface(material, surface, true);
-			BindGltfMaps(resource, material, model, surface);
-			ids[index] = SaveSurface(resource, key, index, material);
+			Json images = BindGltfMaps(resource, key, material, model, surface);
+			ids[index] = SaveSurface(resource, key, index, material, std::move(images));
 		}
 		for (Animation::Part& part : model.parts)
 			if (part.sourceMaterial >= 0)
@@ -454,7 +526,7 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 		{
 			Animation::Surface surface;
 			AssimpUtilities::ReadSurface(*scene->mMaterials[i], surface);
-			refresh("assimp:" + std::to_string(i), i, surface);
+			refresh(AssimpKey(resource, surface.name.empty() ? "Material " + std::to_string(i) : surface.name, i), i, surface);
 		}
 	}
 	if (resource.importedMaterials != baseline)
@@ -482,6 +554,103 @@ namespace
 				delete mesh;
 			}
 		}
+	}
+
+	// A mesh that placed objects refer to.
+	struct MeshSlot
+	{
+		std::string name;
+		std::string id;
+		int skin = 0;
+	};
+
+	std::vector<MeshSlot> ImportedSlots(const ResourceModel& model)
+	{
+		std::vector<MeshSlot> slots;
+		for (const ResourceMesh* mesh : model.meshes)
+			slots.push_back({"", mesh->GetUUID(), int(slots.size())});
+		if (slots.empty() || model.GetProjectFile().empty() || !ProjectManager::Exists(model.GetProjectFile()))
+			return slots;
+		const Json cache = Json::parse(GameFiles::Load(model.GetProjectFile()));
+		for (const Json& row : cache.at("Model"))
+		{
+			for (const Json& component : row.at("Components"))
+			{
+				if (component.at("Type") != MESH_RENDERER)
+					continue;
+				const std::vector<MeshSlot>::iterator slot = std::ranges::find(slots, component.value("Mesh Uuid", ""), &MeshSlot::id);
+				if (slot == slots.end())
+					continue;
+				slot->name = row.at("Name");
+				slot->skin = component.value("Skin", slot->skin);
+			}
+		}
+		return slots;
+	}
+
+	// Gives each mesh of the source file the slot that it had in the last import, so that placed objects keep their mesh.
+	std::vector<MeshSlot> MatchSlots(const ResourceModel& model, const std::vector<std::string>& names)
+	{
+		std::vector<MeshSlot> previous = ImportedSlots(model);
+		// With the same number of meshes, one without a match was most likely renamed.
+		const bool renamed = previous.size() == names.size();
+		int nextSkin = 0;
+		for (const MeshSlot& slot : previous)
+			nextSkin = std::max(nextSkin, slot.skin + 1);
+		std::vector<MeshSlot> slots(names.size());
+		for (const bool byName : {true, false})
+		{
+			for (size_t i = 0; i < names.size(); ++i)
+			{
+				if (!slots[i].id.empty())
+					continue;
+				const std::vector<MeshSlot>::iterator match = std::ranges::find_if(previous, [&](const MeshSlot& slot)
+				{
+					if (slot.id.empty())
+						return false;
+					return byName ? slot.name == names[i] : renamed || slot.name.empty();
+				});
+				if (match != previous.end())
+					slots[i] = std::exchange(*match, {});
+			}
+		}
+		for (MeshSlot& slot : slots)
+		{
+			if (!slot.id.empty())
+				continue;
+			slot.id = LS_UUID::Generate();
+			slot.skin = nextSkin++;
+		}
+		return slots;
+	}
+
+	// Sorts the meshes like the source file and releases those that it no longer has.
+	void KeepMeshes(ResourceModel& model, const std::vector<MeshSlot>& slots)
+	{
+		for (size_t i = 0; i < slots.size(); ++i)
+		{
+			const std::vector<ResourceMesh*>::iterator mesh = std::ranges::find(model.meshes, slots[i].id, &ResourceMesh::GetUUID);
+			std::iter_swap(model.meshes.begin() + i, mesh);
+		}
+		TrimMeshes(model, slots.size());
+	}
+
+	std::string MeshName(const aiNode& node, const aiMesh& mesh)
+	{
+		return node.mNumMeshes == 1 ? node.mName.C_Str() : mesh.mName.C_Str();
+	}
+
+	// Lists the meshes in the order of GenerateGameObjects.
+	void CollectMeshNames(const aiNode& node, const aiScene& scene, std::vector<std::string>& names)
+	{
+		for (unsigned i = 0; i < node.mNumMeshes; ++i)
+		{
+			if (node.mMeshes[i] >= scene.mNumMeshes)
+				throw std::runtime_error("Invalid model mesh reference");
+			names.push_back(MeshName(node, *scene.mMeshes[node.mMeshes[i]]));
+		}
+		for (unsigned i = 0; i < node.mNumChildren; ++i)
+			CollectMeshNames(*node.mChildren[i], scene, names);
 	}
 }
 
@@ -523,7 +692,7 @@ void MeshImporter::ImportModel(ResourceModel* resource, const std::string& path)
 			return;
 		}
 		std::unique_ptr<GameObject> parent;
-		size_t nextMesh = 0;
+		std::vector<MeshSlot> slots;
 		// GlobalScale converts the unit that the file declares to metres.
 		AssimpUtilities::Scene imported = AssimpUtilities::Import(resource->GetAssetsFile());
 		const aiScene* scene = imported.get();
@@ -559,7 +728,13 @@ void MeshImporter::ImportModel(ResourceModel* resource, const std::string& path)
 			node = scene->mRootNode;
 
 			std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
-			parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, *resource, nextMesh));
+			std::vector<std::string> names;
+			CollectMeshNames(*node, *scene, names);
+			slots = MatchSlots(*resource, names);
+			std::deque<std::string> meshIds;
+			for (const MeshSlot& slot : slots)
+				meshIds.push_back(slot.id);
+			parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, *resource, meshIds));
 		}
 
 		if (parent != nullptr)
@@ -574,7 +749,7 @@ void MeshImporter::ImportModel(ResourceModel* resource, const std::string& path)
 			GameFiles::Replace(path, data.data.dump(4));
 			resource->SetProjectFile(path);
 			resource->ModelImported();
-			TrimMeshes(*resource, nextMesh);
+			KeepMeshes(*resource, slots);
 		}
 		else
 		{
@@ -597,14 +772,25 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	rig.Compress();
 	if (!rig.clips.empty())
 		animator->settings["clip"] = rig.Find("Idle") ? "Idle" : rig.clips.front().name;
+	std::vector<std::string> names;
+	for (const Animation::Part& part : model.parts)
+		names.push_back(part.name.empty() ? "Mesh" : part.name);
+	const std::vector<MeshSlot> slots = MatchSlots(*resource, names);
+	// Placed objects store the number of their skin, so a removed part leaves an empty one behind.
+	std::vector<Animation::Skin> skins = std::move(rig.skins);
+	rig.skins.clear();
 	for (size_t i = 0; i < model.parts.size(); ++i)
 	{
 		Animation::Part& part = model.parts[i];
-		std::unique_ptr<GameObject> child = std::make_unique<GameObject>(part.name.empty() ? "Mesh" : part.name);
+		const MeshSlot& slot = slots[i];
+		if (rig.skins.size() <= size_t(slot.skin))
+			rig.skins.resize(slot.skin + 1);
+		rig.skins[slot.skin] = std::move(skins.at(i));
+		std::unique_ptr<GameObject> child = std::make_unique<GameObject>(names[i]);
 		ComponentMeshRenderer* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
 		renderer->AssignMaterial(part.material.empty() ? Primitives::DefaultMaterial() : part.material);
-		renderer->skinIndex = int(i);
-		BindMesh(*resource, i, std::move(part.mesh), *renderer);
+		renderer->skinIndex = slot.skin;
+		BindMesh(*resource, slot.id, std::move(part.mesh), *renderer);
 		root->AddChildren(child.release());
 	}
 	std::vector<Animation::Json> rows;
@@ -613,23 +799,23 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	GameFiles::Replace(path, data.dump());
 	resource->SetProjectFile(path);
 	resource->ModelImported();
-	TrimMeshes(*resource, model.parts.size());
+	KeepMeshes(*resource, slots);
 }
 
-void MeshImporter::BindMesh(ResourceModel& resource, size_t index, Meshe mesh, ComponentMeshRenderer& renderer)
+void MeshImporter::BindMesh(ResourceModel& resource, const std::string& id, Meshe mesh, ComponentMeshRenderer& renderer)
 {
 	// Scenes store the mesh UUID independently of the model. Rebuilding the cache must
 	// reuse each original import slot, including repeated references to one Assimp mesh.
 	ResourceProperties* pool = ResourceProperties::Instance();
-	const bool existing = index < resource.meshes.size();
-	std::string id = existing ? resource.meshes[index]->GetUUID() : LS_UUID::Generate();
+	const std::vector<ResourceMesh*>::iterator existing = std::ranges::find(resource.meshes, id, &ResourceMesh::GetUUID);
+	ResourceMesh* slot = existing == resource.meshes.end() ? nullptr : *existing;
 	if (id.empty() || id.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos)
 		throw std::runtime_error("Invalid model mesh ID");
 	const std::string path = std::string(PROJECT_MESHES) + "/" + id + ".mh";
-	if (existing && (pool->Find<ResourceMesh>(id.c_str()) != resource.meshes[index] || resource.meshes[index]->modelUuid != resource.GetUUID()))
+	if (slot && (pool->Find<ResourceMesh>(id.c_str()) != slot || slot->modelUuid != resource.GetUUID()))
 		throw std::runtime_error("Conflicting model mesh ID " + id);
 	SaveMesh(mesh, path);
-	if (!existing)
+	if (!slot)
 	{
 		std::unique_ptr<ResourceMesh> added = std::make_unique<ResourceMesh>(id);
 		added->modelUuid = resource.GetUUID();
@@ -637,9 +823,9 @@ void MeshImporter::BindMesh(ResourceModel& resource, size_t index, Meshe mesh, C
 			resource.meshes.reserve(resource.meshes.size() * 2 + 1);
 		if (!pool->resources.emplace(id, added.get()).second)
 			throw std::runtime_error("Conflicting model mesh ID " + id);
-		resource.meshes.push_back(added.release());
+		slot = added.release();
+		resource.meshes.push_back(slot);
 	}
-	ResourceMesh* slot = resource.meshes[index];
 	slot->SetAssetsFile(resource.GetAssetsFile());
 	slot->SetProjectFile(path);
 	// A scene or LOD can still hold this resource. The temporary import hierarchy
@@ -659,7 +845,8 @@ void MeshImporter::BindMesh(ResourceModel& resource, size_t index, Meshe mesh, C
 }
 
 GameObject* MeshImporter::GenerateGameObjects(
-	aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid, GameObject* parent, ResourceModel& resource, size_t& nextMesh)
+	aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid, GameObject* parent, ResourceModel& resource,
+	std::deque<std::string>& meshIds)
 {
 	std::unique_ptr<GameObject> owned = std::make_unique<GameObject>(node->mName.C_Str());
 	GameObject* go = owned.get();
@@ -693,7 +880,7 @@ GameObject* MeshImporter::GenerateGameObjects(
 			meshGo = go;
 			if (node->mNumMeshes != 1)
 			{
-				meshGo = new GameObject(aimesh->mName.C_Str());
+				meshGo = new GameObject(MeshName(*node, *aimesh));
 				go->AddChildren(meshGo);
 			}
 
@@ -701,8 +888,8 @@ GameObject* MeshImporter::GenerateGameObjects(
 			const std::string& slot = matUuid[aimesh->mMaterialIndex];
 			renderer->AssignMaterial(slot.empty() ? Primitives::DefaultMaterial() : slot);
 
-			BindMesh(resource, nextMesh, GenerateMesh(aimesh, nullptr, scene), *renderer);
-			++nextMesh;
+			BindMesh(resource, meshIds.front(), GenerateMesh(aimesh, nullptr, scene), *renderer);
+			meshIds.pop_front();
 		}
 	}
 
@@ -711,7 +898,7 @@ GameObject* MeshImporter::GenerateGameObjects(
 	{
 		for (uint k = 0; k < node->mNumChildren; ++k)
 		{
-			GenerateGameObjects(node->mChildren[k], scene, matUuid, go, resource, nextMesh);
+			GenerateGameObjects(node->mChildren[k], scene, matUuid, go, resource, meshIds);
 		}
 	}
 
@@ -774,8 +961,10 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			Animation::Surface surface;
 			aiMaterial& source = *materials[i];
 			const bool hasSurface = AssimpUtilities::ReadSurface(source, surface);
-			const std::string key = "assimp:" + std::to_string(i);
-			Material material(surface.name.empty() ? "Material " + std::to_string(i) : surface.name, ImportShader(surface));
+			const std::string name = surface.name.empty() ? "Material " + std::to_string(i) : surface.name;
+			const std::string key = AssimpKey(*model, name, i);
+			Material material(name, ImportShader(surface));
+			MaterialMaps maps{*model, material, model->importedMaterials.value(key, Json())};
 			auto bind = [&](aiTextureType type, const std::string& slot)
 			{
 				aiString path;
@@ -790,7 +979,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 					if (image)
 					{
 						map.image = index;
-						std::string id = ImportMap(*model, slot, map, EmbeddedImage(*image), 0.f);
+						std::string id = ImportMap(maps, slot, map, EmbeddedImage(*image), 0.f);
 						if (id.empty())
 							return false;
 						material.SetSemantic(slot, TextureReference{id});
@@ -873,7 +1062,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 				{
 					Animation::SurfaceMap& map = surface.maps.at("metallicRoughness");
 					map.image = int(i);
-					std::string id = ImportMap(*model, "metallicRoughness", map, packed, 0.f);
+					std::string id = ImportMap(maps, "metallicRoughness", map, packed, 0.f);
 					if (!id.empty())
 						material.SetSemantic("metallicRoughness", TextureReference{id});
 				}
@@ -881,7 +1070,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			if (!textured && !hasSurface && !surface.pbr)
 				continue;
 			ApplySurface(material, surface, surface.pbr);
-			slots[i] = SaveSurface(*model, key, i, material);
+			slots[i] = SaveSurface(*model, key, i, material, std::move(maps.images));
 		}
 		return slots;
 	}

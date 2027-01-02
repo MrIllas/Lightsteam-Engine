@@ -30,8 +30,7 @@ public:
 	void Update() override;
 	void Start() override;
 	void Deactivate();
-	// Keep the existing XML key for project settings compatibility.
-	const char* SettingsKey() const override { return "Scene"; }
+	const char* SettingsKey() const override;
 	bool Manipulating() const;
 	SceneFind find;
 	ImVec2 gameResolution{960, 540};

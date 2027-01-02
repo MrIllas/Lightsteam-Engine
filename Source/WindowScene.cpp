@@ -55,6 +55,11 @@ bool WindowScene::Backdrop() const
 	return true;
 }
 
+const char* WindowScene::SettingsKey() const
+{
+	return "Scene";
+}
+
 void WindowScene::Start()
 {
 	Camera& camera = camInstance->editorCamera;

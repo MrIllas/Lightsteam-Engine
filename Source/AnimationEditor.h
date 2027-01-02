@@ -91,27 +91,6 @@ private:
 
 	// Panels, in AnimationPanels.cpp.
 	void DrawClipDetails();
-	void DrawMotionTools();
-	void CancelDraft();
-	Json ApplyDraft();
-	Animation::Rig Reference(const ClipSource& clip) const;
-	struct MotionDraft
-	{
-		int actor = 0;
-		bool active = false;
-		std::string output;
-		Json edit;
-		uint64_t stamp = 0;
-		bool blank = false;
-		bool paused = false;
-	};
-	MotionDraft draft;
-	uint64_t revision = 1;
-	float motionLength = 1, motionFrom = 0, motionSpeed = 1, motionStride = 1;
-	float motionWeight = 1, motionStrength = 1, motionStiffness = .5f, motionExaggeration = 1;
-	float3 motionTarget = float3::zero;
-	bool motionTravel = false;
-	std::string motionReference;
 	void DrawPreviewModel();
 	void DrawBones();
 	void DrawBone(int index, const std::vector<std::vector<int>>& children);
@@ -131,6 +110,41 @@ private:
 	void DrawClips();
 	void DrawNewClip(const Animation::Rig* skeleton);
 	bool DrawMessage() const;
+
+	// Motion tools and Ember's drafts, in AnimationAuthoring.cpp. A draft shows in the editor until the
+	// author applies or discards it.
+	struct MotionDraft
+	{
+		int actor = 0;
+		bool active = false;
+		std::string output;
+		Json edit;
+		uint64_t stamp = 0;
+		bool blank = false;
+		bool paused = false;
+	};
+	// The values of the Motion tools panel.
+	struct MotionSettings
+	{
+		float length = 1, from = 0, speed = 1, stride = 1;
+		float weight = 1, intensity = 1, stiffness = .5f, exaggeration = 1;
+		float3 target = float3::zero;
+		bool travel = false;
+		std::string reference;
+	};
+	void DrawMotionTools();
+	void DrawMotionSettings();
+	void ApplyMotion(const std::string& op);
+	Animation::Rig Reference(const ClipSource& clip) const;
+	Animation::Rig StepReference(const Json& step) const;
+	void OpenAuthored(const std::string& asset, const Json& args);
+	void StartNewClip();
+	void DraftSteps(const Json& args, int actor);
+	void ShowStep(const Json& step);
+	void ApplyView(const Json& args);
+	Json Describe() const;
+	void CancelDraft();
+	Json ApplyDraft();
 
 	ModuleResources& resources;
 	std::shared_ptr<const AnimatedModel> model;
@@ -169,6 +183,10 @@ private:
 	ClipCurves curves;
 	BackgroundJob<ModelData> search;
 	ModelJoints joints;
+
+	MotionDraft draft;
+	MotionSettings motion;
+	uint64_t revision = 1;
 
 	std::string lastAsset, lastClip, lastModel;
 	std::string pendingAsset;

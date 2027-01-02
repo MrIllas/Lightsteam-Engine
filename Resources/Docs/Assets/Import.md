@@ -9,8 +9,31 @@ If a name is taken, the editor asks before changing anything. Choose for each co
 - **Replace** updates the existing file and keeps its ID. Objects using that asset see
   the change. Save or discard unsaved edits to the file first.
 
-Stop Play and finish prefab editing to replace a file. For models, a folder with the same
-name or a name reserved by a leftover `.meta` file, choose **Keep Both** or **Skip**.
+Stop Play and finish prefab editing to replace a file. For a folder with the same name or a
+name reserved by a leftover `.meta` file, choose **Keep Both** or **Skip**.
+
+## Update an asset
+
+Save over a file in `Assets` from another program, or import the same file again and choose
+**Replace**. The editor notices the change and updates the asset with its ID, so the scene keeps
+its links. Changes made while the editor was closed load when you open the project. Changes made
+during Play or prefab editing load afterwards.
+
+Models keep more than their ID.
+
+- **Meshes** are matched by name, so you can reorder, add or remove parts. If the number of
+  parts stays the same, you can also rename them.
+- **Materials** take new values from the file. Values, textures and shaders that you changed in
+  the editor stay.
+- **Embedded textures** update in place with their import settings. If you painted over one in
+  the project, it stays and the new picture becomes a separate file.
+- **Clip edits** stay on top of the new animation.
+
+A `.gltf` model also updates when its buffer or image files change. If a file cannot be read, the
+Console shows the reason and the last version stays in use.
+
+A new part appears when you place the model again. Objects that are already in a scene do not
+get it. An object whose part was removed from the file has no mesh until you assign one.
 
 ## Supported file formats
 
@@ -68,7 +91,7 @@ For separate metallic and roughness images, the importer packs their red channel
 
 ### Reimport materials
 
-After changing material values in the source model, select it in the Library and choose **Reimport materials**. Lightsteam updates imported values that still match the previous import. It preserves edited and removed properties, assigned textures and custom shader choices. This command keeps the original meshes and material links.
+Materials update [with their model](#update-an-asset). To update only the materials, select the model in the Library and choose **Reimport materials**. Lightsteam updates imported values that still match the previous import. It preserves edited and removed properties, assigned textures and custom shader choices. This command keeps the original meshes and material links.
 
 Keep the model and material `.meta` files. Older imports without recorded defaults, missing links and read-only materials are skipped. Edit these materials by hand or import a new copy of the model.
 

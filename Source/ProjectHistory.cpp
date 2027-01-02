@@ -26,6 +26,7 @@
 #include "ResourceMaterial.h"
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
+#include "MeshImporter.h"
 #include "Shader.h"
 #include "LSUUID.h"
 #include "ImGui/imgui_internal.h"
@@ -34,6 +35,7 @@
 #include <fstream>
 #include <algorithm>
 #include <ctime>
+#include <regex>
 
 namespace fs = std::filesystem;
 namespace
@@ -807,6 +809,16 @@ void ProjectHistory::ReplaceAsset(const std::string& path, const std::string& da
 	else
 		Capture(true);
 	Protect(path);
+	// A model also updates the textures that it imported, so undo needs their current pictures.
+	const std::string generated = Utf8(FromUtf8(path).replace_extension()) + "_";
+	std::vector<std::string> pictures;
+	for (const std::pair<const std::string, nlohmann::ordered_json>& entry : disk)
+	{
+		if (Ember::ModelFile(path) && entry.first.starts_with(generated) && entry.first.ends_with(".png"))
+			pictures.push_back(entry.first);
+	}
+	for (const std::string& picture : pictures)
+		Protect(picture);
 	const std::string original = GameFiles::Read(file);
 	Check(disk.contains(path) && original == GameFiles::Read(Blob(disk.at(path))), "The asset changed. Refresh before replacing it.");
 	if (data == original)
@@ -1385,13 +1397,59 @@ void ProjectHistory::ReplaceScene(const std::string& path, const Json& rows)
 	objects = Scripts::Snapshot(app.scene->Authored());
 }
 
-void ProjectHistory::Reload(const std::set<std::string>& paths)
+std::set<std::string> ProjectHistory::ModelsUsing(const std::string& path) const
 {
-	if (paths.empty())
+	std::set<std::string> models;
+	const std::string name = Utf8(FromUtf8(path).filename());
+	const std::string encoded = std::regex_replace(name, std::regex(" "), "%20");
+	// The buffers and images of a .gltf lie beside it or in folders below it.
+	for (ProjectFolder* folder = LibraryFiles::FindFolder(Utf8(FromUtf8(path).parent_path())); folder; folder = folder->parent)
+	{
+		for (const ProjectItem* item : folder->projectItem)
+		{
+			if (_stricmp(item->extension.c_str(), "gltf") != 0 || !fs::is_regular_file(Local(item->path)))
+				continue;
+			const std::string source = GameFiles::Read(Local(item->path));
+			if (source.contains(name) || source.contains(encoded))
+				models.insert(item->path);
+		}
+	}
+	return models;
+}
+
+void ProjectHistory::ReimportModel(const std::string& path)
+{
+	ProjectFolder* folder = LibraryFiles::FindFolder(Utf8(FromUtf8(path).parent_path()));
+	const ProjectItem* item = folder ? folder->GetFile(path) : nullptr;
+	ResourceModel* model = item ? dynamic_cast<ResourceModel*>(library.FindResource(*item)) : nullptr;
+	if (!model)
 		return;
+	try
+	{
+		MeshImporter::ReimportModel(*model);
+		LOG(LOG_TYPE::SUCCESS, "Updated %s from its changed file.", path.c_str());
+	}
+	catch (const std::exception& e)
+	{
+		// A file that another program is still writing arrives again with its next change.
+		LOG(LOG_TYPE::ERRO, "Cannot update %s. The last version stays in use. %s", path.c_str(), e.what());
+	}
+	// The import can add textures and materials beside the model.
+	ProjectManager::FolderSystemUpdate(folder);
+	app.resources->FolderFileCheck(folder);
+}
+
+void ProjectHistory::Reload(const std::set<std::string>& changes)
+{
+	if (changes.empty())
+		return;
+	std::set<std::string> paths = changes;
+	for (const std::string& path : changes)
+		paths.merge(ModelsUsing(path));
 	ResourceProperties& pool = *ResourceProperties::Instance();
 	FileSystemProperties& files = *FileSystemProperties::Instance();
 	std::set<std::string> assets;
+	std::vector<std::string> models; // Imported before, so they have to read their file again.
 	bool scripts = false, render = false;
 	for (std::string path : paths)
 	{
@@ -1499,6 +1557,9 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 				{
 					if (ResourceModel* model = dynamic_cast<ResourceModel*>(res))
 					{
+						// A change to the .meta alone leaves the imported geometry valid.
+						if (paths.contains(item->path) && fs::exists(Local(item->path)))
+							models.push_back(item->path);
 						for (ResourceMesh* mesh : model->meshes)
 						{
 							release(mesh);
@@ -1571,6 +1632,10 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		for (ProjectFolder* root : changedRoots)
 		{
 			app.resources->FolderFileCheck(root, true);
+		}
+		for (const std::string& path : models)
+		{
+			ReimportModel(path);
 		}
 		if (scripts)
 		{
@@ -2839,11 +2904,6 @@ void ProjectHistory::ResumeSwitch()
 		Capture(true);
 		return;
 	}
-	if (request == SceneRequest::Quit)
-	{
-		app.StopEngine();
-		return;
-	}
 	if (request != SceneRequest::Open)
 		return;
 	std::function<void()> opened = std::exchange(onSceneOpened, {});
@@ -2876,48 +2936,30 @@ bool ProjectHistory::SaveSceneForClose(std::string& message)
 	return true;
 }
 
-void ProjectHistory::DiscardSceneForClose()
-{
-	Discard();
-}
-
-bool ProjectHistory::Quit()
+bool ProjectHistory::CanQuit()
 {
 	if (background && background->objects != background->saved)
 	{
 		Fail("Finish saving or reopen " + background->path + " before closing the project.");
 		return false;
 	}
-	if (app.scene->editingPrefab)
-	{
-		Fail("Return from prefab editing with Back in the top toolbar before quitting.");
-		return false;
-	}
-	if (started && !app.scene->Playing())
-		Perform([&]
-		{
-			Capture(true);
-		});
 	InspectorPlay* retention = InspectorPlay::Current(*app.scene);
-	if ((Dirty() || (retention && retention->Any())) && app.scene->Playing())
+	if (app.scene->Playing() && (Dirty() || (retention && retention->Any())))
 	{
 		Fail("Stop Play before closing a modified scene.");
 		return false;
 	}
-	if (Dirty())
-	{
-		sceneRequest = SceneRequest::Quit;
-		return false;
-	}
-	if (!code.RequestExit())
-		return false;
+	return true;
+}
+
+void ProjectHistory::Quit()
+{
 	closing = true;
 	if (started && recovery.is_null())
 	{
 		std::error_code ec;
 		fs::remove(recoveryFile, ec);
 	}
-	return true;
 }
 
 void ProjectHistory::Recover()

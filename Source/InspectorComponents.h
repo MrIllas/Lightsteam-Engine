@@ -60,7 +60,7 @@ namespace Inspector
 		std::string selection, scrollPage, renameId, renameText, jumpField, jumpComponent;
 		double highlightEnd = 0;
 		bool inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
-		int pendingLayer = -1;
+		int pendingLayer = 0;
 		AddMenu addMenu;
 		MaterialEditor materials;
 		PostProcessingEditor effects;
@@ -111,6 +111,8 @@ namespace Inspector
 		void Results();
 		void Details(Section& part, bool all);
 		void ObjectBar(const GameConfig& config);
+		// Asks whether the children of the selected nodes also get the new layer.
+		void LayerPrompt(const GameConfig& config);
 		void PrefabMenu();
 		void AddButton();
 		void ComponentBar(Section& part);

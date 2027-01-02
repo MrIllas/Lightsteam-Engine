@@ -388,10 +388,10 @@ void Animation::ReimportClips(ResourceModel& model)
 			const Bone& bone = fresh.bones.at(track.bone);
 			int index = rig.Index(bone.name);
 			if (index < 0)
-				throw std::runtime_error("New bone " + bone.name + " requires a new model import.");
+				throw std::runtime_error("The model does not have the bone " + bone.name + ". Save the source file again to update the whole model.");
 			int parent = rig.bones.at(index).parent;
 			if ((parent < 0) != (bone.parent < 0) || (parent >= 0 && rig.bones[parent].name != fresh.bones[bone.parent].name))
-				throw std::runtime_error("Bone hierarchy changed. Import as a separate model.");
+				throw std::runtime_error("The bone hierarchy changed. Save the source file again to update the whole model.");
 			track.bone = index;
 		}
 	}

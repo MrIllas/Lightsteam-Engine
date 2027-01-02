@@ -67,7 +67,6 @@ void EditorLayouts::Load(std::filesystem::path path)
 				EditorLayouts::Layout& layout = presets[title];
 				item.at("docking").get_to(layout.docking);
 				item.at("panels").get_to(layout.panels);
-				if (layout.panels.erase("Scene")) layout.panels.insert("Scene Editor");
 			}
 		}
 		file = std::move(path);
@@ -135,15 +134,23 @@ bool EditorLayouts::Pending() const
 	return pending.has_value();
 }
 
-void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer)
+void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& maximizer, EditorWorkspace& workspace)
 {
 	if (!pending)
 		return;
 	try
 	{
-		const Layout layout = pending->empty() ? Layout{} : presets.at(*pending);
-		if (!pending->empty() && !layout.docking.contains("[Docking][Data]"))
-			throw std::runtime_error("Missing docking data.");
+		Layout layout;
+		if (pending->empty())
+		{
+			layout.panels = {"Hierarchy", "Inspector"};
+		}
+		else
+		{
+			layout = presets.at(*pending);
+			if (!layout.docking.contains("[Docking][Data]"))
+				throw std::runtime_error("Missing docking data.");
+		}
 
 		maximizer.Reset();
 		// The focused tab from the old layout would override the new dock's saved selection.
@@ -151,7 +158,7 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 		// ImGui replaces the dock tree here. Never invalidate a window during its Update.
 		if (pending->empty())
 		{
-			EditorWorkspace::ResetDocking();
+			workspace.ResetDocking();
 			for (Window* panel : windows)
 			{
 				ImGui::ClearWindowSettings(panel->name.c_str());

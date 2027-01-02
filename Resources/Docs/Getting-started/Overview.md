@@ -93,7 +93,7 @@ To give a panel more room, open its **⋮** window menu and choose **Hide**. A s
 - Drag it to move the panel.
 - Right-click it for the window menu, which then starts with **Unhide** and ends with **Close**.
 
-The editor remembers this for each panel. Panels that share tabs always show their tab bar, so **Hide** is not available there. If you dock another panel into one without a tab bar, the bar returns and stays. **Restore Default Layout** shows every tab bar again. The Library and Ember Chat always keep their title bar.
+The editor remembers this for each panel. Panels that share tabs always show their tab bar, so **Hide** is not available there. If you dock another panel into one without a tab bar, the bar returns and stays. **Restore Default Layout** shows every tab bar again, except on the Inspector, which starts without one. The Library and Ember Chat always keep their title bar.
 
 To maximize a panel without a tab bar, show the bar first.
 
@@ -104,8 +104,9 @@ such as `Level Design`, and choose **Save**. Use **Replace** to update an existi
 The editor remembers the normal arrangement and open panels for this project on this computer.
 
 Choose a saved layout from **View > Layouts** or search its name with **F3**. Use
-**Restore Default Layout** to return to the starting arrangement. Unsaved documents stay
-open in Code Editor, and you keep any edits to the current scene or prefab.
+**Restore Default Layout** to show only the Hierarchy and the Inspector, docked on the left of
+the Scene Editor. Unsaved documents stay open in Code Editor, and you keep any edits to the
+current scene or prefab.
 **Delete Layout** removes a saved layout without changing the current arrangement.
 
 ## Project files

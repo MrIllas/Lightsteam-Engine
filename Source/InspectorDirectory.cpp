@@ -48,13 +48,13 @@ namespace Inspector
 
 	namespace
 	{
-		void ApplyLayer(GameObject& node, int layer, bool children)
+		constexpr const char* layerPrompt = "Set layer on children?";
+
+		void ApplyLayer(GameObject& node, int layer)
 		{
 			node.layer = layer;
-			if (!children)
-				return;
 			for (GameObject* child : node.children)
-				ApplyLayer(*child, layer, true);
+				ApplyLayer(*child, layer);
 		}
 
 		// Draw the text separately so a user-supplied name can't change the ImGui ID.
@@ -200,7 +200,7 @@ namespace Inspector
 		{
 			return o->layer != first->layer;
 		});
-		bool layerPrompt = false;
+		bool askAboutChildren = false;
 		if (ImGui::BeginCombo("##Layer", mixed ? "-" : config.layers.at(first->layer).c_str()))
 		{
 			ImGui::SeparatorText("Layer");
@@ -214,7 +214,7 @@ namespace Inspector
 				}))
 				{
 					panel.pendingLayer = i;
-					layerPrompt = true;
+					askAboutChildren = true;
 				}
 				else
 				{
@@ -227,46 +227,34 @@ namespace Inspector
 		ImGui::SetItemTooltip("Layer");
 		ImGui::EndDisabled();
 
-		constexpr const char* layerPromptTitle = "Set layer on children?";
-		if (layerPrompt)
-			ImGui::OpenPopup(layerPromptTitle);
-		if (panel.pendingLayer >= 0)
+		if (askAboutChildren)
+			ImGui::OpenPopup(layerPrompt);
+		LayerPrompt(config);
+	}
+
+	void Objects::LayerPrompt(const GameConfig& config)
+	{
+		if (!ImGui::BeginPopupModal(layerPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+			return;
+		const std::string& layer = config.layers.at(panel.pendingLayer);
+		if (nodes.size() == 1)
+			ImGui::Text("Also set layer \"%s\" on the children of \"%s\"?", layer.c_str(), nodes.front()->name.c_str());
+		else
+			ImGui::Text("Also set layer \"%s\" on the children of the %zu selected objects?", layer.c_str(), nodes.size());
+		ImGui::Spacing();
+		const bool selected = ImGui::Button("Only Selected");
+		ImGui::SameLine();
+		const bool children = ImGui::Button("Include Children");
+		for (GameObject* node : nodes)
 		{
-			if (ImGui::BeginPopupModal(layerPromptTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-			{
-				const std::string& layer = config.layers.at(panel.pendingLayer);
-				if (nodes.size() == 1)
-					ImGui::Text("Also set layer \"%s\" on the children of \"%s\"?", layer.c_str(), first->name.c_str());
-				else
-					ImGui::Text("Also set layer \"%s\" on the children of the %zu selected objects?", layer.c_str(), nodes.size());
-				ImGui::Spacing();
-				if (ImGui::Button("Only Selected"))
-				{
-					for (GameObject* o : nodes)
-						ApplyLayer(*o, panel.pendingLayer, false);
-					panel.pendingLayer = -1;
-					ImGui::CloseCurrentPopup();
-				}
-				ImGui::SameLine();
-				if (ImGui::Button("Include Children"))
-				{
-					for (GameObject* o : nodes)
-						ApplyLayer(*o, panel.pendingLayer, true);
-					panel.pendingLayer = -1;
-					ImGui::CloseCurrentPopup();
-				}
-				if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-				{
-					panel.pendingLayer = -1;
-					ImGui::CloseCurrentPopup();
-				}
-				ImGui::EndPopup();
-			}
-			else if (!layerPrompt)
-			{
-				panel.pendingLayer = -1;
-			}
+			if (selected)
+				node->layer = panel.pendingLayer;
+			else if (children)
+				ApplyLayer(*node, panel.pendingLayer);
 		}
+		if (selected || children || ImGui::IsKeyPressed(ImGuiKey_Escape))
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
 	}
 
 	void Objects::PrefabMenu()

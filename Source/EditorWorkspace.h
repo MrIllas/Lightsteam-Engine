@@ -33,8 +33,8 @@ public:
 	const ImRect& ViewArea() const;
 	// True for a panel beside the Scene, also while it is closed.
 	static bool Docked(const Window& panel);
-	// Leaves every panel floating. Call it only between frames.
-	static void ResetDocking();
+	// Docks the Hierarchy and the Inspector as in a new project. Call it only between frames.
+	void ResetDocking();
 
 	void AlignWindows() const;
 	void DrawShadows() const;
@@ -43,6 +43,8 @@ private:
 	using Panels = std::set<std::string>;
 	Panels Visible() const;
 	void Apply(const Panels& panels);
+	// The Hierarchy above the Inspector, on the left of the Scene.
+	void BuildDefaultDocking(ImVec2 size) const;
 
 	const std::vector<Window*>& windows;
 	ImRect viewArea;

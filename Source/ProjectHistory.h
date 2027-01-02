@@ -72,10 +72,14 @@ public:
 	void WithEmberScene(const std::function<void()>& operation);
 	bool Detached() const;
 	bool Switching() const;
-	bool Quit();
+	// Returns false and tells the user why when the editor has to stay open.
+	bool CanQuit();
+	// Ends the session. Call it once nothing is unsaved.
+	void Quit();
 	std::string UnsavedSceneLabel() const;
 	bool SaveSceneForClose(std::string& message);
-	void DiscardSceneForClose();
+	// Returns the scene to its saved state.
+	void Discard();
 	void ScenesMoved(const std::map<std::string, std::string>& paths);
 	void Saved(const std::string& path);
 	void Protect(const std::string& path);
@@ -114,7 +118,6 @@ private:
 	{
 		None,
 		Open,
-		Quit,
 		Build,
 		BuildAndRun
 	};
@@ -148,12 +151,15 @@ private:
 	void Capture(bool force);
 	void ResetScene();
 	void Recover();
-	void Discard();
 	void RevertCursor(const std::string& path);
 	void RememberCursor();
 	void ReplaceScene(const std::string& path, const Json& rows);
 	void SetDraft(const std::string& path, const Json& value);
-	void Reload(const std::set<std::string>& paths);
+	// Loads the changed files again. Assets keep their IDs, so objects in the scene keep using them.
+	void Reload(const std::set<std::string>& changes);
+	// Lists the .gltf models that name this file as a buffer or image.
+	std::set<std::string> ModelsUsing(const std::string& path) const;
+	void ReimportModel(const std::string& path);
 	void Write(const Values& values);
 	void Replay(int chat, bool redo);
 	const Json* Next(int chat, bool redo) const;

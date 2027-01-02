@@ -273,12 +273,11 @@ void WindowEmberGameplay::FinishFrame()
 			tile.run.reset();
 			continue;
 		}
-		const bool visible = enabled && !hidden && (!maximized || maximized == entry.first);
-		const int width = visible ? int(tile.requested.x) : 0;
-		int rows = visible ? int(tile.requested.y) : 0;
+		// Only tiles that were drawn this frame ask for a picture.
+		int rows = int(tile.requested.y);
 		if (height)
 			rows = std::min(rows, height);
-		tile.run->feed.Request(width, rows, fps);
+		tile.run->feed.Request(int(tile.requested.x), rows, fps);
 		tile.requested = {};
 	}
 }

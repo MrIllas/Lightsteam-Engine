@@ -248,9 +248,7 @@ bool ModuleAI::Init()
 				loaded.permissions = 0;
 				for (Ember::Panel panel : panels)
 				{
-					const char* previousTitle = panel.bit == Access::Chat ? previousChatTitle
-						: panel.bit == Access::Scene ? previousSceneTitle : nullptr;
-					const bool previous = previousTitle && grants.value(previousTitle, false);
+					const bool previous = panel.bit == Access::Chat && grants.value(previousChatTitle, false);
 					if (grants.value(panel.title, previous))
 						loaded.permissions |= panel.bit;
 				}

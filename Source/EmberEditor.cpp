@@ -2221,56 +2221,63 @@ struct EmberEditor
 		}
 	}
 
-	Json PrefabSource(const Ember::Step& step) const
+	std::string PrefabAsset(const std::string& path, unsigned access) const
 	{
-		const bool inspect = step.action == "inspect_prefab";
-		const std::string path = inspect ? step.args.value("path", PrefabEditor::CurrentPath()) : GetField(step.args, "path");
+		Require(ProjectPath(path, access).extension() == ".prefab", "Choose a .prefab asset.");
+		return AssetReference(path, {RESOURCE_TYPE::PREFAB});
+	}
+
+	Json InspectPrefab(const Ember::Step& step) const
+	{
+		const std::string path = step.args.value("path", PrefabEditor::CurrentPath());
 		Require(!path.empty(), "No prefab is open. Supply an asset path.");
-		Require(ProjectPath(path, inspect ? FolderAccess::AIRead : aiEdit).extension() == ".prefab", "Choose a .prefab asset.");
-		const std::string id = AssetReference(path, {RESOURCE_TYPE::PREFAB});
-		if (inspect)
+		const std::string id = PrefabAsset(path, FolderAccess::AIRead);
+		const Prefabs::Json rows = PrefabEditor::ReadAsset(scene, id);
+		Json page = {{"path", path}, {"open", scene.editingPrefab}, {"revision", PrefabEditor::SourceRevision(id, rows)},
+			{"nodes", Json::array()}};
+		const size_t overhead = page.dump().size() + 32;
+		size_t bytes = overhead;
+		for (size_t i = step.args.value("offset", size_t{}); i < rows.size(); ++i)
 		{
-			const Prefabs::Json rows = PrefabEditor::ReadAsset(scene, id);
-			Json page = {{"path", path}, {"open", scene.editingPrefab}, {"revision", PrefabEditor::SourceRevision(id, rows)},
-				{"nodes", Json::array()}};
-			const size_t overhead = page.dump().size() + 32;
-			size_t bytes = overhead;
-			for (size_t i = step.args.value("offset", size_t{}); i < rows.size(); ++i)
+			Json row = rows.at(i);
+			if (step.resultBudget)
 			{
-				Json row = rows.at(i);
-				if (step.resultBudget)
+				size_t size = row.dump().size() + 1;
+				if (overhead + size > step.resultBudget)
 				{
-					size_t size = row.dump().size() + 1;
-					if (overhead + size > step.resultBudget)
+					row = {{"UUID", row.at("UUID")}, {"Name", row.at("Name")}, {"detailsOmitted", true}};
+					for (const Prefabs::Json& component : rows.at(i).at("Components"))
 					{
-						row = {{"UUID", row.at("UUID")}, {"Name", row.at("Name")}, {"detailsOmitted", true}};
-						for (const Prefabs::Json& component : rows.at(i).at("Components"))
+						if (component.at("Type") != SCRIPT)
+							continue;
+						Json entries = Json::array();
+						for (const Prefabs::Json& entry : component.at("Entries"))
 						{
-							if (component.at("Type") != SCRIPT)
-								continue;
-							Json entries = Json::array();
-							for (const Prefabs::Json& entry : component.at("Entries"))
-							{
-								entries.push_back({{"className", entry.at("className")}, {"instanceId", entry.at("instanceId")}});
-							}
-							row["Components"] = Json::array({{{"Type", SCRIPT}, {"Entries", std::move(entries)}}});
-							if (overhead + row.dump().size() + 1 > step.resultBudget)
-								row.erase("Components");
-							break;
+							entries.push_back({{"className", entry.at("className")}, {"instanceId", entry.at("instanceId")}});
 						}
-						size = row.dump().size() + 1;
-					}
-					if (bytes + size > step.resultBudget && !page.at("nodes").empty())
-					{
-						page["nextOffset"] = i;
+						row["Components"] = Json::array({{{"Type", SCRIPT}, {"Entries", std::move(entries)}}});
+						if (overhead + row.dump().size() + 1 > step.resultBudget)
+							row.erase("Components");
 						break;
 					}
-					bytes += size;
+					size = row.dump().size() + 1;
 				}
-				page["nodes"].push_back(std::move(row));
+				if (bytes + size > step.resultBudget && !page.at("nodes").empty())
+				{
+					page["nextOffset"] = i;
+					break;
+				}
+				bytes += size;
 			}
-			return page;
+			page["nodes"].push_back(std::move(row));
 		}
+		return page;
+	}
+
+	Json EditPrefab(const Ember::Step& step) const
+	{
+		const std::string path = GetField(step.args, "path");
+		const std::string id = PrefabAsset(path, aiEdit);
 		Require(!step.operations.empty(), "Expected validated prefab edits.");
 		EditorHierarchy& tree = EditorProperties::Instance()->hierarchy;
 		tree.Sync(scene.Authored());
@@ -2944,76 +2951,86 @@ struct EmberEditor
 		}
 	}
 
+	// Replaces the project paths of a draft with asset references.
+	void ResolveMotion(Animation::Json& steps) const
+	{
+		for (Animation::Json& change : steps)
+		{
+			if (change.at("op") == "event")
+			{
+				if (change.contains("audio"))
+					change["audio"] = AssetReference(change.at("audio"), {RESOURCE_TYPE::AUDIO_CLIP});
+				if (change.contains("prefab"))
+					change["prefab"] = AssetReference(change.at("prefab"), {RESOURCE_TYPE::PREFAB});
+			}
+			if (change.at("op") == "combine" && change.contains("file"))
+			{
+				const std::string file = change.at("file");
+				Require(ProjectPath(file, FolderAccess::AIRead, true).extension() == ".lsanim", "Choose a .lsanim reference.");
+				change["file"] = AssetReference(file, {RESOURCE_TYPE::ANIMATION_DATA});
+			}
+		}
+	}
+
+	Json AnimationAction(const Ember::Step& step) const
+	{
+		Require(!scene.Playing() && !scene.editingPrefab && !editor.history->Detached(), "Return to the active scene to edit clips.");
+		const nlohmann::json& args = step.args;
+		const std::string path = GetField(args, "path");
+		const std::string operation = args.value("op", "inspect");
+		const bool save = operation == "save";
+		const bool shared = args.value("shared", false);
+		ProjectPath(path, shared ? aiEdit : FolderAccess::AIRead, !shared);
+		const std::string asset = AssetReference(path, {RESOURCE_TYPE::MODEL, RESOURCE_TYPE::ANIMATION_DATA});
+		Animation::Json request = args;
+		if (args.contains("to"))
+		{
+			const std::filesystem::path destination = ProjectPath(GetField(args, "to"), aiEdit);
+			Require(destination.extension() == ".lsanim" && !fs::exists(destination), "Choose a new .lsanim file.");
+		}
+		if (args.contains("node"))
+		{
+			GameObject* object = Object(scene.Authored(), GetField(args, "node"));
+			Require(object && !EditorProperties::Instance()->hierarchy.Locked(object), "Choose an unlocked character.");
+			ComponentAnimator* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
+			Require(animator, "Choose an Animator.");
+			request["node"] = object->uuid;
+			const std::string model = animator->settings.value("model", "");
+			if (!model.empty())
+				ProjectPath(Resolve(model), FolderAccess::AIRead, true);
+		}
+		if (save && shared)
+			Require(step.state == Ember::Step::Approved, "Review editing the shared original first.");
+		if (operation == "draft")
+			ResolveMotion(request.at("steps"));
+		Json result = editor.animation->Author(asset, request, step.actor);
+		if (operation == "inspect")
+		{
+			const std::string file = "Animation-" + request.value("node", asset) + ".md";
+			const std::string guidance = "Assets/" + file;
+			if (LibraryFiles::ValidName(file) && Accessible(guidance))
+			{
+				result["guidancePath"] = guidance;
+				result["guidanceAvailable"] = fs::is_regular_file(ProjectPath(guidance));
+			}
+		}
+		if (operation == "inspect" || !editor.animation->enabled)
+			editor.OpenPanel(*editor.animation);
+		if (save && request.contains("node"))
+			Observe(step.actor);
+		return result;
+	}
+
 	Json Execute(const Ember::Step& step) const
 	{
 		const std::string& op = step.action;
 		const nlohmann::json& args = step.args;
 		if (op == "animation_editor")
-		{
-			Require(!scene.Playing() && !scene.editingPrefab && !editor.history->Detached(), "Return to the active scene to edit clips.");
-			const std::string path = GetField(args, "path");
-			const std::string operation = args.value("op", "inspect");
-			const bool save = operation == "save";
-			const bool shared = args.value("shared", false);
-			ProjectPath(path, shared ? aiEdit : FolderAccess::AIRead, !shared);
-			const std::string asset = AssetReference(path, {RESOURCE_TYPE::MODEL, RESOURCE_TYPE::ANIMATION_DATA});
-			Animation::Json request = args;
-			if (args.contains("to"))
-			{
-				const std::filesystem::path destination = ProjectPath(GetField(args, "to"), aiEdit);
-				Require(destination.extension() == ".lsanim" && !fs::exists(destination), "Choose a new .lsanim file.");
-			}
-			if (args.contains("node"))
-			{
-				GameObject* object = Object(scene.Authored(), GetField(args, "node"));
-				Require(object && !EditorProperties::Instance()->hierarchy.Locked(object), "Choose an unlocked character.");
-				ComponentAnimator* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
-				Require(animator, "Choose an Animator.");
-				request["node"] = object->uuid;
-				const std::string model = animator->settings.value("model", "");
-				if (!model.empty())
-					ProjectPath(Resolve(model), FolderAccess::AIRead, true);
-			}
-			if (save && shared)
-				Require(step.state == Ember::Step::Approved, "Review editing the shared original first.");
-			if (operation == "draft")
-			{
-				for (Animation::Json& change : request.at("steps"))
-				{
-					if (change.at("op") == "event")
-					{
-						if (change.contains("audio"))
-							change["audio"] = AssetReference(change.at("audio"), {RESOURCE_TYPE::AUDIO_CLIP});
-						if (change.contains("prefab"))
-							change["prefab"] = AssetReference(change.at("prefab"), {RESOURCE_TYPE::PREFAB});
-					}
-					if (change.at("op") == "combine" && change.contains("file"))
-					{
-						const std::string file = change.at("file");
-						Require(ProjectPath(file, FolderAccess::AIRead, true).extension() == ".lsanim", "Choose a .lsanim reference.");
-						change["file"] = AssetReference(file, {RESOURCE_TYPE::ANIMATION_DATA});
-					}
-				}
-			}
-			Json result = editor.animation->Author(asset, request, step.actor);
-			if (operation == "inspect")
-			{
-				const std::string identity = request.value("node", asset);
-				const std::string guidance = "Assets/Animation-" + identity + ".md";
-				if (LibraryFiles::ValidName("Animation-" + identity + ".md") && Accessible(guidance))
-				{
-					result["guidancePath"] = guidance;
-					result["guidanceAvailable"] = fs::is_regular_file(ProjectPath(guidance));
-				}
-			}
-			if (operation == "inspect" || !editor.animation->enabled)
-				editor.OpenPanel(*editor.animation);
-			if (save && request.contains("node"))
-				Observe(step.actor);
-			return result;
-		}
-		if (op == "inspect_prefab" || op == "edit_prefab")
-			return PrefabSource(step);
+			return AnimationAction(step);
+		if (op == "inspect_prefab")
+			return InspectPrefab(step);
+		if (op == "edit_prefab")
+			return EditPrefab(step);
 		if (op == "window")
 		{
 			Require(step.userWindow, "Only a user request can change a window.");

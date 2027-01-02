@@ -593,7 +593,7 @@ namespace Ember
 				words.resize(words.size() - 6);
 			if (words == Lower(previousChatTitle))
 				words = "ember chat";
-			if (words == Lower(previousSceneTitle))
+			if (words == "scene")
 				words = "scene editor";
 			for (Ember::Panel panel : panels)
 			{
