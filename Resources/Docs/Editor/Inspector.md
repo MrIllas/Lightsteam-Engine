@@ -2,6 +2,8 @@
 
 Open **Panels > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. Click the lock beside the **⋮** window menu to keep inspecting that selection while you work elsewhere. Unlock to follow your latest selection. The lock stays visible but disabled when there is nothing to inspect. If you [hide the tab bar](../Getting-started/Overview.md#hiding-a-tab-bar), right-click the corner triangle and choose **Lock**. The triangle is highlighted while the Inspector is locked. **Show Debug** in the window menu adds IDs.
 
+When you clear the selection, the unlocked Inspector stays open and blank. You can move, resize or dock it.
+
 The object name, active state, layer and search stay above the scrolling list. When you change the layer of an object with children, the Inspector asks whether to apply it to all children as well. All components start expanded. Click a heading to collapse it. Filter by component or property name. Clearing the filter restores the sections you had open. Drag the divider to resize the label column. Click a numeric field to type a value or drag to adjust it.
 
 Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Drag a numeric field to adjust each value by the same amount, or type to give them all one value. Decimal fields show up to two decimals, or more for values below 0.01. Click a field to see and edit the full value. Changing X preserves each object's Y and Z. The Inspector shows common components and matches repeated shapes and behaviours by type and order. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.

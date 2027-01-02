@@ -50,6 +50,7 @@ public:
 	MeshRenderer(Meshe meshData);
 	~MeshRenderer();
 
+	void ReplaceGeometry(Meshe meshData);
 	Graphics::Handle Geometry() const;
 	// Line geometry for the Scene view, uploaded on first use so players never carry it.
 	std::vector<Graphics::Handle> DebugGeometry(Debug_Normals normals, bool showBounds);

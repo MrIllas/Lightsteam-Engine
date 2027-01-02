@@ -33,6 +33,7 @@ public:
 public:
 	static void ImportMeshFromProject(ResourceMesh* resource);
 	static void ImportToProject(ResourceModel* resource);
+	static void ReimportModel(ResourceModel& resource);
 	static size_t ReimportMaterials(ResourceModel& resource);
 	static GameObject* ImportFromProject(ResourceModel* resource);
 
@@ -49,8 +50,8 @@ private:
 	static std::vector<std::string> GetMaterials(
 		aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr, const aiScene* scene = nullptr);
 
-	static void ImportModel(ResourceModel* resource);
-	static void SaveAnimated(Animation::Model& model, ResourceModel* resource);
+	static void ImportModel(ResourceModel* resource, const std::string& path);
+	static void SaveAnimated(Animation::Model& model, ResourceModel* resource, const std::string& path);
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid, GameObject* parent,
 		ResourceModel& resource, size_t& nextMesh);
 	static void BindMesh(ResourceModel& resource, size_t index, Meshe mesh, ComponentMeshRenderer& renderer);

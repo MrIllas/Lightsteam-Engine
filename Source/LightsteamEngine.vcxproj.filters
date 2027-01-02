@@ -184,6 +184,12 @@
     <ClCompile Include="EmberUsagePanel.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
+    <ClCompile Include="EmberGameplay.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowEmberGameplay.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="EmberApprovals.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -759,6 +765,12 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberUsagePanel.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberGameplay.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowEmberGameplay.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberContext.h">

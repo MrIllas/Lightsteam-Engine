@@ -20,6 +20,7 @@
 #include "PlayerAPI.h"
 #include "WindowGame.h"
 #include "WindowAIChat.h"
+#include "WindowEmberGameplay.h"
 #include "WindowProjectSettings.h"
 #include "ProjectCatalog.h"
 #include "Authoring.h"
@@ -338,7 +339,9 @@ namespace
 		bool play = false;
 		std::mutex mutex;
 		Json request, reply;
+		std::string playFailure;
 		Ember::SimulationPreview preview;
+		std::shared_ptr<WindowEmberGameplay::Run> test;
 		std::shared_ptr<Capture> capture;
 		bool pendingStart = false;
 		struct Stage
@@ -463,6 +466,7 @@ namespace
 			work = BackgroundJobManager::Instance().Start(label,
 				[this, bin = GameFiles::Binaries(), seeds = std::move(seeds)](std::stop_token stop) mutable
 			{
+				const char* phase = "preparing the sandbox";
 				try
 				{
 					if (stop.stop_requested())
@@ -471,6 +475,7 @@ namespace
 					sandbox.Prepare();
 					if (play)
 					{
+						phase = "staging the scene and its resources";
 						GameBuilder::StagePlay(sandbox.directory / "Game_Data", settings.get<GameConfig>(), request.at("scene"), folders, stop);
 						for (size_t i = 0; i < seeds.size(); ++i)
 						{
@@ -482,7 +487,9 @@ namespace
 						}
 						seeds.clear();
 					}
+					phase = "launching the worker";
 					sandbox.Launch(stop, bin);
+					phase = "waiting for the worker response";
 					for (int seq = 0; !stop.stop_requested();)
 					{
 						Json next;
@@ -498,6 +505,8 @@ namespace
 							Sleep(15);
 							continue;
 						}
+						if (!seq && test)
+							next["spectator"] = test->feed.Share(sandbox.process.value);
 						const std::string suffix = std::to_string(++seq);
 						GameFiles::Replace(sandbox.directory / ("command" + suffix), next.dump());
 						const std::filesystem::path file = sandbox.directory / "work" / ("response" + suffix);
@@ -545,6 +554,13 @@ namespace
 					BackgroundJobManager::ReportFailure();
 					std::lock_guard lock(mutex);
 					reply = {{"error", std::string("Isolated check stopped. ") + e.what()}};
+					if (play)
+					{
+						if (const Ember::EditorIssue* issue = dynamic_cast<const Ember::EditorIssue*>(&e))
+							playFailure = issue->what();
+						else
+							playFailure = std::string("Isolated Play failed while ") + phase + ". See the step result for details.";
+					}
 				}
 			});
 		}
@@ -555,7 +571,7 @@ namespace
 		std::map<int, std::unique_ptr<Worker>> active;
 		std::vector<std::unique_ptr<Worker>> retiring;
 
-		void Cancel(int id)
+		void Cancel(int id, bool stopped = false)
 		{
 			for (std::map<int, std::unique_ptr<Worker>>::iterator it = active.begin(); it != active.end();)
 			{
@@ -563,6 +579,12 @@ namespace
 				{
 					++it;
 					continue;
+				}
+				if (WindowEmberGameplay::Run* test = it->second->test.get())
+				{
+					test->ended = true;
+					const std::string_view status = test->status;
+					test->status = stopped || status == "Starting" || status == "Running" ? "Stopped" : "Completed";
 				}
 				BackgroundJob<void>& work = it->second->work;
 				if (work.Valid() && !work.Ready())
@@ -583,6 +605,10 @@ namespace
 void ModuleEditor::ConnectBackground(Ember::Executor& api)
 {
 	std::shared_ptr<Workers> workers = std::make_shared<Workers>();
+	api.beginTask = [this]
+	{
+		gameplay->Clear();
+	};
 	std::function<void()> afterPresent = std::move(app->renderer3D->afterPresent);
 	app->renderer3D->afterPresent = [workers, afterPresent]
 	{
@@ -704,7 +730,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		}
 		if (op == "stop")
 		{
-			workers->Cancel(id);
+			workers->Cancel(id, true);
 			output = "Background Play stopped.";
 			return true;
 		}
@@ -751,20 +777,37 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					}
 					command["scene"] = scene.PlaySnapshot();
 					command["path"] = scene.Path(true);
+					worker->test = gameplay->StartTest(id, step.workerName);
 				}
 				worker->request = std::move(command);
 				if (start && !Graphics::BetweenFrames())
 					worker->pendingStart = true;
 				else
-					worker->Start();
+				{
+					try
+					{
+						worker->Start();
+					}
+					catch (...)
+					{
+						if (worker->test)
+						{
+							worker->test->ended = true;
+							worker->test->result = "Failed";
+						}
+						throw;
+					}
+				}
 				active[id] = std::move(worker);
 			}
 			else
 			{
 				if (!active.contains(id) || !active.at(id)->play)
-					throw std::runtime_error("Start isolated Play first.");
+					throw Ember::EditorIssue("Start isolated Play first.");
 				Worker& worker = *active.at(id);
 				std::lock_guard lock(worker.mutex);
+				if (worker.test && (op == "resume" || op == "tick"))
+					worker.test->status = "Running";
 				worker.capture.reset();
 				worker.request = std::move(command);
 			}
@@ -773,7 +816,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			return false;
 		}
 		if (!active.contains(id))
-			throw std::runtime_error("Isolated check was cancelled.");
+			throw Ember::EditorIssue("Isolated check was cancelled.");
 		Worker& worker = *active.at(id);
 		if (!worker.play && !worker.work.Ready())
 			return false;
@@ -785,14 +828,29 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			if (worker.play && !worker.reply.value("ok", false) && worker.work.Valid() && !worker.work.Ready())
 				return false;
 			output = std::exchange(worker.reply, Json{});
+			if (worker.play && output.contains("error"))
+			{
+				step.playFailure = worker.playFailure.empty() ? "Isolated Play worker reported an error. See the step result for details."
+															: worker.playFailure;
+			}
 		}
 		step.waitingFor.clear();
 		const uint64_t revision = worker.revision;
 		const bool stale = worker.play ? worker.Stale(scene, projectSettings->settings.game) : revision != project.Version();
+		if (WindowEmberGameplay::Run* test = worker.test.get())
+		{
+			test->seconds = output.value("gameTime", test->seconds);
+			test->status = output.value("paused", false) ? "Paused" : "Waiting";
+			const std::string verification = output.contains("verification") ? output.at("verification").value("status", "") : "";
+			if (!output.value("ok", false) || output.value("scriptErrors", 0) || verification == "failed")
+				test->result = "Failed";
+			else if (!test->result && (stale || verification == "unverified"))
+				test->result = "Unverified";
+		}
 		if (!worker.play || stale || !output.value("ok", false))
 			workers->Cancel(id);
-		if (stale)
-			throw std::runtime_error(
+		if (stale && !output.contains("error"))
+			throw Ember::EditorIssue(
 				"Inputs changed during testing. Ignore the result, inspect the latest changes and repeat the affected check.");
 		if (output.contains("error"))
 			throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
@@ -928,12 +986,15 @@ int EmberWorkerMain()
 	Data input = Data::object();
 	std::unique_ptr<Application> app;
 	Scripts::syntheticInput = &input;
+	Ember::GameplayFeed spectator;
 	for (int seq = 1;; ++seq)
 	{
 		std::string suffix = std::to_string(seq);
 		std::filesystem::path file = fs::path("..") / ("command" + suffix);
 		while (!fs::exists(file))
 		{
+			if (app)
+				spectator.Sample(*app, false, false);
 			Sleep(15);
 		}
 		Data reply;
@@ -954,6 +1015,7 @@ int EmberWorkerMain()
 					reply = {{"ok", true}, {"diagnostics", Data::array()}, {"classes", Data::object()}};
 				if (action == "play" && reply.at("ok").get<bool>())
 				{
+					spectator.Attach(request.value("spectator", uintptr_t(0)));
 					app = Ember::StartPlay(request, files.empty() ? "" : "out/GameScripts.dll");
 				}
 			}
@@ -990,6 +1052,7 @@ int EmberWorkerMain()
 					{
 						if (app->Step(action == "tick") != UPDATE_CONTINUE)
 							throw std::runtime_error("Isolated Play stopped.");
+						spectator.Sample(*app, true, i + 1 == frames);
 						for (const char* key : {"key", "mouse"})
 						{
 							if (input.contains(key))

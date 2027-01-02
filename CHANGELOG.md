@@ -67,6 +67,7 @@ Work since December 2026. The engine reports version 0.4.1.
 - Ember Chat no longer shows your plan above the message box. **Manage usage** is in the Ember profile settings.
 - Ember Chat slides in from the right like the Library and no longer docks or floats. The Scene, Game and Library make room for it. Drag its left edge to resize it and press **Escape** to step back and close it.
 - Ember and its workers show their activity at the right end of the toolbar below the menu, also while you play.
+- Ember's model requests no longer appear in Background Tasks. The toolbar and Ember Chat show their progress and errors.
 - **Escape** closes the Library or Ember Chat, whichever has the focus. From the Scene, it closes the one you used last.
 - **Ctrl+Space** hides or restores the editor tools, instead of **Shift+Space**. The Library no longer has its own shortcut.
 - Moved Scene Tools into the Scene viewport. View controls use icons on the left and transform and snapping controls sit on the right. Narrow windows tuck extra controls into **More Scene tools**.
@@ -89,6 +90,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- Clicking outside Ember Chat with the left or right mouse button leaves the message box, so the Scene camera keys no longer type into the chat.
 - Hierarchy folder colors tint every row inside the folder and stay visible on hovered and selected rows.
 - Hidden tab bars stay hidden between sessions, and showing one again with a double-click stays saved for later sessions.
 - **Move to Recycle Bin** in Vault removes every selected asset instead of only one.

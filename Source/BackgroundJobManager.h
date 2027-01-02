@@ -19,6 +19,11 @@ enum class BackgroundJobPolicy
 	Cancel,
 	Finish
 };
+enum class BackgroundJobVisibility
+{
+	Visible,
+	Hidden
+};
 enum class BackgroundJobStatus
 {
 	Running,
@@ -119,8 +124,9 @@ public:
 	void Shutdown();
 
 	template<typename Function>
-	BackgroundJob<std::invoke_result_t<Function&, std::stop_token>> Start(
-		std::string name, Function function, BackgroundJobPolicy policy = BackgroundJobPolicy::Cancel)
+	BackgroundJob<std::invoke_result_t<Function&, std::stop_token>> Start(std::string name, Function function,
+		BackgroundJobPolicy policy = BackgroundJobPolicy::Cancel,
+		BackgroundJobVisibility visibility = BackgroundJobVisibility::Visible)
 	{
 		using Result = std::invoke_result_t<Function&, std::stop_token>;
 		BackgroundJob<Result> job;
@@ -145,7 +151,7 @@ public:
 			}
 		});
 		job.result = task.get_future();
-		job.worker = Launch(std::move(name), job.cancel, std::move(task));
+		job.worker = Launch(std::move(name), job.cancel, std::move(task), visibility);
 		return job;
 	}
 
@@ -164,11 +170,13 @@ private:
 	{
 		std::string name;
 		std::stop_source cancel;
+		BackgroundJobVisibility visibility = BackgroundJobVisibility::Visible;
 		Clock::time_point start = Clock::now(), end;
 		std::atomic<uint64_t> done = 0, total = 0;
 		BackgroundJobStatus outcome = BackgroundJobStatus::Completed;
 	};
-	std::thread Launch(std::string name, std::stop_source cancel, std::move_only_function<void(std::stop_token)> task);
+	std::thread Launch(std::string name, std::stop_source cancel, std::move_only_function<void(std::stop_token)> task,
+		BackgroundJobVisibility visibility);
 	static thread_local Job* current;
 	mutable std::mutex mutex;
 	std::condition_variable idle;

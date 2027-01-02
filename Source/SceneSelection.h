@@ -14,7 +14,6 @@ public:
 	enum class Action
 	{
 		Select,
-		Inspect,
 		Context
 	};
 

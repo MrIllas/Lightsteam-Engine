@@ -418,12 +418,61 @@ namespace Ember::ClaudeCode
 			return separator == '.' ? label : std::string();
 		}
 
-		// The client knows which version each alias runs. Asking for it sends no prompt.
-		Models ListModels(const fs::path& exe, std::wstring& environment, std::stop_token stop, Clock::time_point deadline)
+		std::optional<PlanUsage> ReadLimits(const Json& message)
+		{
+			using namespace std::chrono;
+			const Json::json_pointer path("/response/response/rate_limits");
+			if (!message.contains(path) || !message.at(path).is_object())
+				return std::nullopt;
+			const Json& response = message.at("response");
+			if (!response.contains("request_id") || response.at("request_id") != "usage" ||
+				!response.contains("subtype") || response.at("subtype") != "success")
+				return std::nullopt;
+
+			PlanUsage plan{Provider::ClaudeCode, "Claude Code"};
+			const Json& limits = message.at(path);
+			constexpr const char* windows[][2] = {{"five_hour", "5-hour window"}, {"seven_day", "Weekly"},
+				{"seven_day_opus", "Weekly Opus"}, {"seven_day_sonnet", "Weekly Sonnet"}, {"seven_day_oauth_apps", "Weekly apps"}};
+			for (const char* const (&window)[2] : windows)
+			{
+				if (!limits.contains(window[0]))
+					continue;
+				const Json& data = limits.at(window[0]);
+				if (!data.contains("utilization") || !data.at("utilization").is_number())
+					continue;
+				const double used = data.at("utilization").get<double>();
+				if (used < 0 || used > 100)
+					continue;
+				PlanMeter meter;
+				meter.label = window[1];
+				meter.percent = static_cast<unsigned>(used);
+				meter.limited = used >= 100;
+				if (data.contains("resets_at") && data.at("resets_at").is_string())
+				{
+					const std::string& date = data.at("resets_at").get_ref<const std::string&>();
+					std::istringstream input(date);
+					sys_time<nanoseconds> reset;
+					if (input >> parse(date.ends_with('Z') ? "%FT%TZ" : "%FT%T%Ez", reset))
+						meter.resetsAt = floor<seconds>(reset);
+				}
+				plan.meters.push_back(std::move(meter));
+			}
+			if (plan.meters.empty())
+				return std::nullopt;
+			return plan;
+		}
+
+		void InspectClient(const fs::path& exe, std::wstring& environment, std::stop_token stop, Clock::time_point deadline,
+			Action action, Result& result)
 		{
 			std::string output;
-			const std::string input = R"({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}})"
+			std::string input = R"({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}})"
 									  "\n";
+			if (action == Action::Usage)
+			{
+				input += R"({"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}})"
+						 "\n";
+			}
 			try
 			{
 				Invoke(exe, environment, session, input, stop, deadline, [&](std::string_view bytes)
@@ -440,11 +489,24 @@ namespace Ember::ClaudeCode
 			std::string line;
 			while (std::getline(lines, line))
 			{
-				std::map<std::string, Ember::ModelInfo> models = ReadModels(Json::parse(line, nullptr, false));
-				if (!models.empty())
-					return models;
+				const Json message = Json::parse(line, nullptr, false);
+				if (action == Action::Usage)
+				{
+					result.planUsage = ReadLimits(message);
+					if (result.planUsage)
+						return;
+				}
+				else
+				{
+					result.models = ReadModels(message);
+					if (!result.models.empty())
+						return;
+				}
 			}
-			return Aliases(); // Older clients do not report their models.
+			if (action == Action::Usage)
+				result.error = "Claude Code did not report plan limits. Open Manage to check usage and reset times.";
+			else
+				result.models = Aliases();
 		}
 
 		// Do not echo raw CLI errors, stdout, prompts or account details into logs.
@@ -591,14 +653,14 @@ namespace Ember::ClaudeCode
 		result.calls = std::move(calls);
 	}
 
-	void Run(const Profile& profile, const Request* request, bool login, std::stop_token stop, Result& result,
+	void Run(const Profile& profile, const Request* request, Action action, std::stop_token stop, Result& result,
 		const std::function<void(RequestPhase)>& progress, const std::function<void(const std::string&)>& text)
 	{
 		Handle file;
 		std::filesystem::path exe = FindClient(file);
 		std::wstring env = Environment();
 		Check(stop, Clock::time_point::max());
-		if (login)
+		if (action == Action::Login)
 			Login(exe, env, stop);
 
 		// Check the CLI's actual login on every request. It can change outside Ember.
@@ -618,7 +680,7 @@ namespace Ember::ClaudeCode
 			throw std::runtime_error(signIn);
 		if (!request)
 		{
-			result.models = ListModels(exe, env, stop, std::min(deadline, Clock::now() + 30s));
+			InspectClient(exe, env, stop, std::min(deadline, Clock::now() + 30s), action, result);
 			return;
 		}
 

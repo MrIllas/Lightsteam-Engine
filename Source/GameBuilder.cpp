@@ -158,6 +158,9 @@ namespace
 		const GraphicsPipeline pipeline;
 		const std::stop_token stop;
 		std::map<std::string, Asset> assets;
+		std::map<std::string, std::string> modelMaterials;
+		std::map<std::string, std::string> materialSources;
+		bool indexedMaterials = false;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
 		std::set<std::string> fullScreenMaterials, particleMaterials;
 		Json database = Json::object();
@@ -247,6 +250,14 @@ namespace
 							meta.value("Sampling", Json()), meta.value("Clip Edits", Json::object())});
 					if (type == Type::MODEL)
 					{
+						if (playFolders && meta.contains("Imported Materials"))
+						{
+							for (const Json& slot : meta.at("Imported Materials"))
+							{
+								if (slot.is_object() && slot.value("SourceModel", "") == id && slot.contains("UUID"))
+									modelMaterials.emplace(slot.at("UUID").get<std::string>(), id);
+							}
+						}
 						for (nlohmann::ordered_json& mesh : meta.at("Model Meshes"))
 						{
 							RegisterAsset(mesh.at("Uuid"), {Type::MESH, PathText(source), mesh.at("Project Path"), "", "", id});
@@ -461,6 +472,8 @@ namespace
 		{
 			Material material;
 			material.Load(Json::parse(source));
+			if (playFolders)
+				material.uuid = id;
 			const std::string& shaderId = material.ShaderId();
 			if (ShaderManager::IsPrivatePass(shaderId))
 				throw std::runtime_error(material.Problem());
@@ -524,12 +537,49 @@ namespace
 				throw std::runtime_error(assets.at(id).source + " requires a full-screen shader with a source texture and no object inputs");
 		}
 
+		// Regenerated sidecars can leave the model and material source pointing at the original UUID.
+		std::string ResolvePlayMaterial(const std::string& id)
+		{
+			if (!indexedMaterials)
+			{
+				for (const std::pair<const std::string, Asset>& entry : assets)
+				{
+					CheckBuild(stop);
+					if (entry.second.type != Type::MATERIAL)
+						continue;
+					const Json source = Json::parse(GameFiles::Read(SourceFile(entry.second.source)), nullptr, false);
+					if (!source.contains("UUID") || !source.at("UUID").is_string())
+						continue;
+					const std::string original = source.at("UUID").get<std::string>();
+					if (!modelMaterials.contains(original))
+						continue;
+					if (!materialSources.emplace(original, entry.first).second)
+						materialSources.at(original).clear();
+				}
+				indexedMaterials = true;
+			}
+			const std::string& model = modelMaterials.at(id);
+			if (!materialSources.contains(id))
+				throw Ember::EditorIssue("Play staging failed. Model " + model + " requires material " + id +
+					". No accessible material matches. Check folder access and the material metadata.");
+			if (materialSources.at(id).empty())
+				throw Ember::EditorIssue("Play staging failed. Multiple accessible materials claim " + id + " for model " + model +
+					". Resolve the duplicate material IDs before retrying.");
+			return materialSources.at(id);
+		}
+
 		void Include(const std::string& id, Type required)
 		{
 			CheckBuild(stop);
 			if (id.empty() && required != Type::UNKNOWN)
 				return;
-			std::map<std::string, Asset>::iterator found = assets.find(id);
+			std::string importedId = id;
+			if (playFolders && required == Type::MATERIAL && !assets.contains(id) && modelMaterials.contains(id) &&
+				id.size() == 36 && id.find_first_not_of("0123456789abcdefABCDEF-") == std::string::npos)
+			{
+				importedId = ResolvePlayMaterial(id);
+			}
+			std::map<std::string, Asset>::iterator found = assets.find(importedId);
 			if (found == assets.end())
 			{
 				const char* hint = playFolders ? ". Its folder may be hidden from Ember." : "";
@@ -549,7 +599,7 @@ namespace
 					asset.type == Type::SKYBOX || asset.type == Type::RENDER_TEXTURE)
 				{
 					const std::filesystem::path imported = Projects::FromUtf8(asset.project);
-					if (playFolders && !IsImportedFile(imported, id, asset.type))
+					if (playFolders && !IsImportedFile(imported, importedId, asset.type))
 						throw std::runtime_error("Missing or invalid imported resource.");
 					bytes = GameFiles::Read(ProjectFile(imported, PROJECT_ROOT));
 				}
@@ -776,6 +826,10 @@ namespace
 					database[id]["compressed"] = true;
 				if (!asset.sprites.empty())
 					database[id]["sprites"] = asset.sprites;
+			}
+			catch (const Ember::EditorIssue&)
+			{
+				throw;
 			}
 			catch (const std::exception& e)
 			{

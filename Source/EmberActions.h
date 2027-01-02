@@ -28,6 +28,7 @@ namespace Ember
 		Json args;
 		Permissions needs = 0;
 		std::string approval;
+		std::string playFailure;
 		std::string result;
 		enum State
 		{
@@ -81,6 +82,7 @@ namespace Ember
 		std::function<bool(int, Step&)> prepare;
 		std::function<bool(int, Step&, Json&)> background;
 		std::function<void(int)> cancelWork;
+		std::function<void()> beginTask;
 		std::function<SimulationPreview*(int)> simulation;
 		std::function<std::pair<uint64_t, std::string>()> scene;
 		std::function<void(const Conversation&, const Step&, bool)> record;

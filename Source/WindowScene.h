@@ -33,7 +33,6 @@ public:
 	// Keep the existing XML key for project settings compatibility.
 	const char* SettingsKey() const override { return "Scene"; }
 	bool Manipulating() const;
-	ImRect SelectionBounds(const std::vector<GameObject*>& objects) const;
 	SceneFind find;
 	ImVec2 gameResolution{960, 540};
 	// The space that the docked panels, Ember Chat and the Library leave.

@@ -44,6 +44,9 @@ Play.
 
 **Enter** sends and **Shift+Enter** starts a new line.
 
+Click outside the chat with the left or right mouse button to leave the message box. The keys
+then go back to the editor, so you can move the Scene camera without typing into the chat.
+
 | Type | To add |
 | --- | --- |
 | `$` | A [skill](Ember-Tasks.md#skills-and-references) |
@@ -78,6 +81,7 @@ sends nothing to the provider.
 - Click a mini Ember or a worker in **Team** to see its assignment and activity. To send
   instructions, choose **Message** or begin with the worker's name, such as `@Spark`.
   See [Follow and direct the team](Ember-Team.md#follow-and-direct-the-team).
+- Choose **Panels > Ember Gameplay** to [watch gameplay tests](Ember-Tasks.md#watch-gameplay-tests) from Ember and its workers.
 
 **Conversation view** in the window menu sets how much you see. **Conversation** shows messages, milestones and problems. **Compact** groups the actions between messages. **Detailed** lists every action.
 

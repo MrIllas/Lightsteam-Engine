@@ -51,6 +51,18 @@ Background Play runs the current scene through the same game loop and renderer a
 
 The isolated session uses fixed steps of 1/60 second, silent audio and assets Ember can read. Use editor Play to check scene switches and audio output.
 
+### Watch gameplay tests
+
+Open **Panels > Ember Gameplay** or choose **Watch Gameplay** in a mini-Ember's activity panel. The window is spectator-only. Double-click a preview or choose **Maximize** to watch one test. Double-click again or choose **Grid** to see all tests.
+
+The timer shows simulated game time. The FPS counter measures frames displayed in the preview. Tests run in batches, so the picture holds still while Ember is **Waiting** for another command or the game is **Paused**.
+
+The preview defaults to **15 FPS** and **720p**. Lower the frame rate to reduce how often the engine reads back Game pixels. The resolution limit reduces the size of the image transferred to the editor. Each image fits its tile without changing the game's resolution or simulation steps. **Unlimited** removes the preview frame rate limit. **Native** removes the height limit.
+
+Hidden previews stop receiving frames. If you watch a test, its last visible frame stays available. A test that ran entirely out of sight shows its result without a picture. **Completed** means the session finished. Check **Game checks** for verification details. **Failed** and **Unverified** indicate problems even when the game ran.
+
+**Auto-open on testing** is off by default. Turn it on to open this panel without taking focus. Close it to prevent automatic reopening for the rest of the task. Use **Dismiss** to remove a finished test. A new test replaces that Ember's previous one, and a new task clears the grid.
+
 ## Shaders, materials and lights
 
 For example: “Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light.”

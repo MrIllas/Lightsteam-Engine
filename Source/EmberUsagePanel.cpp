@@ -568,7 +568,9 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 	const int frame = ImGui::GetFrameCount();
 	const bool opened = frame > lastFrame + 1;
 	lastFrame = frame;
-	if (!profile || profile->id != planProfile || !ai.IsEnabled() || !profile->hasKey || opened)
+	const bool claude = profile && profile->provider == Provider::ClaudeCode;
+	const bool ready = profile && ai.IsEnabled() && (claude || profile->hasKey);
+	if (!ready || profile->id != planProfile || opened)
 	{
 		if (planRequest)
 		{
@@ -587,15 +589,21 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 	{
 		return;
 	}
-	if (!details.usagePath)
+	if (!details.usagePath && !claude)
 	{
 		DrawPlanCard({profile->provider, details.name});
-		ImGui::TextWrapped("Open Manage to check plan usage. This connection does not report subscription limits.");
+		if (profile->provider == Provider::ChatGPT)
+			ImGui::TextWrapped("Open Manage to see ChatGPT plan usage, app limits and reset times. ChatGPT does not share these numbers with Ember.");
+		else
+			ImGui::TextWrapped("Open Manage to check plan usage. This connection does not report subscription limits.");
 		return;
 	}
-	if (!ai.IsEnabled() || !profile->hasKey)
+	if (!ready)
 	{
-		ImGui::TextWrapped("Enable Ember and save a %s API key to see account usage.", ProviderName(profile->provider));
+		if (claude)
+			ImGui::TextWrapped("Enable Ember to check Claude Code plan usage.");
+		else
+			ImGui::TextWrapped("Enable Ember and save a %s API key to see account usage.", ProviderName(profile->provider));
 		return;
 	}
 

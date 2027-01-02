@@ -51,12 +51,13 @@ void BackgroundJobManager::Shutdown()
 	});
 }
 
-std::thread BackgroundJobManager::Launch(std::string name, std::stop_source cancel, std::move_only_function<void(std::stop_token)> task)
+std::thread BackgroundJobManager::Launch(std::string name, std::stop_source cancel,
+	std::move_only_function<void(std::stop_token)> task, BackgroundJobVisibility visibility)
 {
 	std::lock_guard lock(mutex);
 	if (stopping && cancel.stop_possible())
 		throw BackgroundJobCancelled();
-	std::list<Job>::iterator job = active.emplace(active.end(), std::move(name), std::move(cancel));
+	std::list<Job>::iterator job = active.emplace(active.end(), std::move(name), std::move(cancel), visibility);
 	try
 	{
 		return std::thread([this, job, task = std::move(task)]() mutable
@@ -70,9 +71,16 @@ std::thread BackgroundJobManager::Launch(std::string name, std::stop_source canc
 			job->end = Clock::now();
 			if (job->cancel.stop_requested())
 				job->outcome = BackgroundJobStatus::Cancelled;
-			inactive.splice(inactive.begin(), active, job);
-			if (inactive.size() > 64)
-				inactive.pop_back();
+			if (job->visibility == BackgroundJobVisibility::Visible)
+			{
+				inactive.splice(inactive.begin(), active, job);
+				if (inactive.size() > 64)
+					inactive.pop_back();
+			}
+			else
+			{
+				active.erase(job);
+			}
 			if (active.empty())
 				idle.notify_all();
 		});
@@ -124,6 +132,8 @@ std::vector<BackgroundJobInfo> BackgroundJobManager::Snapshot(bool includeInacti
 	rows.reserve(active.size() + (includeInactive ? inactive.size() : 0));
 	auto append = [&](const Job& job, BackgroundJobStatus status, Clock::time_point end)
 	{
+		if (job.visibility != BackgroundJobVisibility::Visible)
+			return;
 		rows.push_back({job.name, status, std::chrono::duration_cast<std::chrono::milliseconds>(end - job.start),
 			job.done.load(std::memory_order_relaxed), job.total.load(std::memory_order_relaxed)});
 	};

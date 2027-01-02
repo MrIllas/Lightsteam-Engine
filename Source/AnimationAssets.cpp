@@ -158,6 +158,13 @@ std::string ComponentAnimator::CurrentClipAsset() const
 uint64_t ComponentAnimator::LinkStamp() const
 {
 	uint64_t stamp = 0;
+	const std::string modelId = settings.value("model", "");
+	if (!modelId.empty())
+	{
+		const ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(modelId.c_str());
+		if (model)
+			stamp = model->serial * 31 + model->ClipRevision();
+	}
 	if (!settings.contains("clips"))
 		return stamp;
 	for (const Json& link : settings.at("clips"))

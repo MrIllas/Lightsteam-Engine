@@ -204,6 +204,11 @@ void EditorWorkspace::Place(const Window& panel)
 		size = ImMin(limit, {centerWidth, ImMax(150.f, height)});
 		pivot.y = 0;
 	}
+	else if (panel.name == "Inspector")
+	{
+		size = ImMin(limit, {sideWidth, ImMin(780.f, room.y * .78f)});
+		pivot.x = 0;
+	}
 
 	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowPos(area.Min + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);

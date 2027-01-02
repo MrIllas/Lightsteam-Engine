@@ -420,7 +420,7 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 				}
 				Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
 				picker.Watch();
-				const bool edited = DrawProperty(first, property);
+				const bool edited = DrawProperty(first, property, mixed);
 				Inspector::Json saved;
 				if (picker.Opened())
 				{
@@ -588,7 +588,7 @@ bool MaterialEditor::DrawShader(Material& material)
 	return true;
 }
 
-bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& property)
+bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& property, bool mixed)
 {
 	ImGui::PushID(property.name.c_str());
 	const ShaderValue stored = material.Get(property.name).value_or(property.initial);
@@ -597,7 +597,7 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 	switch (property.type)
 	{
 		case PropertyType::Texture:
-			changed = DrawTexture(material, property);
+			changed = DrawTexture(material, property, mixed);
 			break;
 		case PropertyType::Int:
 		case PropertyType::Toggle:
@@ -652,7 +652,7 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 	return changed;
 }
 
-bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& property)
+bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& property, bool mixed)
 {
 	const std::string current = std::get<TextureReference>(material.Get(property.name).value_or(property.initial)).id;
 	Inspector::FieldOptions options;
@@ -662,7 +662,7 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 		{.id = "gray", .name = "Gray", .color = IM_COL32(128, 128, 128, 255), .special = true},
 		{.id = "bump", .name = "Flat normal", .color = IM_COL32(128, 128, 255, 255), .special = true}};
 	std::string id = current;
-	if (!Inspector::AssetField("##Texture", id, RESOURCE_TYPE::TEXTURE, false, options) || id == current)
+	if (!Inspector::AssetField("##Texture", id, RESOURCE_TYPE::TEXTURE, mixed, options) || (!mixed && id == current))
 		return false;
 	material.Set(property.name, TextureReference{id});
 	return true;

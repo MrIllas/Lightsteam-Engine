@@ -41,6 +41,17 @@ MeshRenderer::MeshRenderer(Meshe meshData) : mesh(std::move(meshData))
 	geometry = Graphics::CreateMesh(vertices.data(), vertices.size(), mesh.indices.data(), mesh.indices.size());
 }
 
+void MeshRenderer::ReplaceGeometry(Meshe meshData)
+{
+	MeshRenderer replacement(std::move(meshData));
+	std::swap(mesh, replacement.mesh);
+	std::swap(geometry, replacement.geometry);
+	std::swap(edges, replacement.edges);
+	std::swap(bounds, replacement.bounds);
+	bBox.clear();
+	CleanNormals();
+}
+
 MeshRenderer::~MeshRenderer()
 {
 	Graphics::Destroy(geometry);

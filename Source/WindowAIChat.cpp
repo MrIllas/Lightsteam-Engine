@@ -1613,6 +1613,14 @@ void WindowAIChat::Update()
 	ImGui::PopStyleVar();
 	if (visible)
 	{
+		const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+		if (clicked && !ImGui::GetTopMostPopupModal() &&
+			!ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+		{
+			focus = false;
+			if (composer.Writing())
+				ImGui::ClearActiveID();
+		}
 		TrackTyping();
 		DrawHeader();
 		if (chatFont)

@@ -333,7 +333,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		return fail("Enable Ember in Configuration first.");
 	if (!profile)
 		return fail("Choose an active Ember profile.");
-	if (task == Task::PlanUsage && !PlanUsagePath(profile->provider))
+	if (task == Task::PlanUsage && profile->provider != Provider::ClaudeCode && !PlanUsagePath(profile->provider))
 	{
 		return fail("This provider has no supported usage endpoint.");
 	}
@@ -406,6 +406,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			else
 				label = "Ember response";
 		}
+		const BackgroundJobVisibility visibility = request ? BackgroundJobVisibility::Hidden : BackgroundJobVisibility::Visible;
 		worker.work = BackgroundJobManager::Instance().Start(label,
 			[job, task, p = *profile, request = std::move(request), key, &prices = catalog](std::stop_token shutdown) mutable
 		{
@@ -453,7 +454,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					});
 					return body;
 				};
-				if (task == Task::PlanUsage)
+				if (task == Task::PlanUsage && p.provider != Provider::ClaudeCode)
 				{
 					out.planUsage = ReadPlanUsage(p.provider, get(PlanUsagePath(p.provider)));
 				}
@@ -474,7 +475,12 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				};
 				if (p.provider == Provider::ClaudeCode)
 				{
-					ClaudeCode::Run(p, request ? &*request : nullptr, task == Task::ClaudeLogin, stop, out, progress, text);
+					ClaudeCode::Action clientAction = ClaudeCode::Action::Connect;
+					if (task == Task::ClaudeLogin)
+						clientAction = ClaudeCode::Action::Login;
+					else if (task == Task::PlanUsage)
+						clientAction = ClaudeCode::Action::Usage;
+					ClaudeCode::Run(p, request ? &*request : nullptr, clientAction, stop, out, progress, text);
 				}
 				else if (task == Task::ConnectionTest || task == Task::Discovery)
 				{
@@ -586,7 +592,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			std::lock_guard lock(job->mutex);
 			job->timer.Stop();
 			job->complete = true;
-		});
+		}, BackgroundJobPolicy::Cancel, visibility);
 		workers.push_back(std::move(worker));
 	}
 	catch (const BackgroundJobCancelled&)

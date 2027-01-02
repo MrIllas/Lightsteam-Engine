@@ -5,8 +5,14 @@
 
 namespace Ember::ClaudeCode
 {
-	// Runs on a ModuleAI worker. A null request only checks the CLI and its login.
-	void Run(const Profile& profile, const Request* request, bool login, std::stop_token stop, Result& result,
+	enum class Action
+	{
+		Login,
+		Usage,
+		Connect
+	};
+
+	void Run(const Profile& profile, const Request* request, Action action, std::stop_token stop, Result& result,
 		const std::function<void(RequestPhase)>& progress, const std::function<void(const std::string&)>& text);
 
 	void CheckAccount(const nlohmann::json& status);

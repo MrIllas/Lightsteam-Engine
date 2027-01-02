@@ -39,6 +39,12 @@ void ResourceModel::ReleaseRig()
 	rigLoaded = false;
 }
 
+void ResourceModel::ModelImported()
+{
+	++clipRevision;
+	ReleaseRig();
+}
+
 void ResourceModel::SetClipEdits(nlohmann::ordered_json edits)
 {
 	clipEdits = std::move(edits);

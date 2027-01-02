@@ -39,8 +39,8 @@ private:
 	bool Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column, Inspector::Objects* view,
 		const Inspector::Section* part);
 	bool DrawShader(Material& material);
-	bool DrawProperty(Material& material, const ShaderProperty& property);
-	bool DrawTexture(Material& material, const ShaderProperty& property);
+	bool DrawProperty(Material& material, const ShaderProperty& property, bool mixed = false);
+	bool DrawTexture(Material& material, const ShaderProperty& property, bool mixed);
 	bool DrawRenderState(
 		Material& material, float& column, const std::string& filter, Inspector::Objects* view, const Inspector::Section* part);
 

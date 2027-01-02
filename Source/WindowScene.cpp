@@ -18,7 +18,6 @@
 #include "CameraAsset.h"
 #include "Renderer.h"
 #include "GameObject.h"
-#include "ComponentTransform.h"
 
 #include "MathGeoLib/include/Math/float2.h"
 #include "ImGui/imgui_internal.h"
@@ -83,35 +82,6 @@ bool WindowScene::Manipulating() const
 	return transform.Dragging() || uiTool.Dragging() || selection.Pressed();
 }
 
-ImRect WindowScene::SelectionBounds(const std::vector<GameObject*>& objects) const
-{
-	ImRect result(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
-	if (objects.empty())
-		return result;
-	if (GameTime::IsStopped() && uiTool.Active())
-	{
-		if (uiTool.selectionMax.x > uiTool.selectionMin.x)
-			result = ImRect(uiTool.selectionMin, uiTool.selectionMax);
-		return result;
-	}
-
-	// Use the same projection as the gizmos drawn in this frame, including orthographic cameras.
-	for (GameObject* object : objects)
-	{
-		float2 point;
-		ComponentTransform* pose = object->GetComponent<ComponentTransform>(TRANSFORM);
-		if (pose && Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), point))
-		{
-			const float radius = 6 * ImGui::GetFontSize();
-			result.Add(ImRect(point.x - radius, point.y - radius, point.x + radius, point.y + radius));
-		}
-		const ImRect bounds = SceneSelection::MeshBounds(*object);
-		if (!bounds.IsInverted())
-			result.Add(bounds);
-	}
-	return result;
-}
-
 void WindowScene::Deactivate()
 {
 	find.Close();
@@ -164,9 +134,6 @@ void WindowScene::RenderSpace()
 	ImGui::SetCursorScreenPos(start);
 	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools, settings))
 	{
-		if (!picking && input && !overTools && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-			sceneInstance->GetSelectedGO())
-			app.editor->ShowInspector();
 		if (rename)
 			SelectionActions(input, true);
 		return;
@@ -225,8 +192,7 @@ void WindowScene::RenderSpace()
 			ImGui::SetTooltip("Fly speed  %.2f units/s", settings.flySpeed);
 	}
 
-	const bool inspect = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || inspect || picking);
+	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || picking);
 	Gizmos::Detail::view.snaps = settings.Snapping();
 	GameObject* icon = gizmos.Draw(app, settings);
 	if (!picking)
@@ -249,8 +215,6 @@ void WindowScene::SelectionActions(bool input, bool shortcuts)
 	const SceneSelection::Action action = selection.TakeAction();
 	if (!app.editor)
 		return;
-	if (input && action == SceneSelection::Action::Inspect && sceneInstance->GetSelectedGO())
-		app.editor->ShowInspector();
 	if (input && action == SceneSelection::Action::Context)
 		ImGui::OpenPopup("Scene actions");
 	if (ImGui::BeginPopup("Scene actions"))

@@ -263,26 +263,48 @@ namespace Inspector
 		};
 
 		// Draws the name of the value and the button that opens the picker.
-		Press DrawField(const std::string& name, bool open, float reserved)
+		Press DrawField(const std::string& name, bool open, float reserved, Resource* texture = nullptr, ImU32 swatch = 0)
 		{
 			const float size = ImGui::GetFrameHeight();
 			const float width = std::max(16.f, ImGui::CalcItemWidth() - size - 2 - reserved);
 			const ImGuiStyle& style = ImGui::GetStyle();
+			LibraryThumbnails* thumbnails = ObjectPicker::Instance().thumbnails;
+			const bool preview = swatch || (texture && thumbnails);
+			const float side = preview ? std::min(size * 2, width * .4f) : 0.f;
+			const float height = std::max(size, side + 4.f);
 			Press press = Press::None;
 			ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[open ? ImGuiCol_FrameBgActive : ImGuiCol_FrameBg]);
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_FrameBgHovered]);
 			ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_FrameBgActive]);
-			if (ImGui::Button("##Reference", {width, size}))
+			if (ImGui::Button("##Reference", {width, height}))
 				press = Press::Name;
 			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 				press = Press::NameTwice;
 			const ImGuiLastItemData item = ImGui::GetCurrentContext()->LastItemData;
 			const ImVec2 min = item.Rect.Min;
 			const ImVec2 max = item.Rect.Max;
-			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {min.x + style.FramePadding.x, min.y + style.FramePadding.y},
+			ImDrawList* draw = ImGui::GetWindowDrawList();
+			float textX = min.x + style.FramePadding.x;
+			if (preview && ImGui::IsItemVisible())
+			{
+				const ImVec2 start(min.x + 2, min.y + (height - side) * .5f);
+				const ImVec2 end = start + ImVec2(side, side);
+				if (swatch)
+				{
+					draw->AddRectFilled(start, end, ImGui::GetColorU32(swatch), 3);
+				}
+				else
+				{
+					ImGui::RenderColorRectWithAlphaCheckerboard(draw, start, end, 0, style.Alpha, side / 8, {0, 0}, 3);
+					const LibraryTile::Asset tile{LibraryTile::Type::Texture, texture->GetAssetsFile(), texture};
+					LibraryTile::Draw(*thumbnails, tile, start, side, true, false);
+				}
+				textX = end.x + style.ItemInnerSpacing.x;
+			}
+			ImGui::RenderTextEllipsis(draw, {textX, min.y + (height - ImGui::GetFontSize()) * .5f},
 				{max.x - 2, max.y}, max.x - 2, name.c_str(), nullptr, nullptr);
 			ImGui::SameLine(0, 2);
-			if (ImGui::Button("##Picker", {size, size}))
+			if (ImGui::Button("##Picker", {size, height}))
 				press = Press::Picker;
 			ImGui::PopStyleColor(3);
 			const ImVec2 center = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
@@ -436,9 +458,17 @@ namespace Inspector
 		else if (name.empty())
 			name = "Missing " + std::string(LibraryTile::TypeName(type));
 
+		Resource* texture = nullptr;
+		ImU32 swatch = 0;
+		if (!mixed && type == RESOURCE_TYPE::TEXTURE && !current.id.empty())
+		{
+			swatch = current.color;
+			if (asset && asset->GetType() == RESOURCE_TYPE::TEXTURE)
+				texture = asset;
+		}
 		ImGui::BeginGroup();
 		const bool open = picker.IsOpen(field);
-		const Press press = DrawField(name, open, 0);
+		const Press press = DrawField(name, open, 0, texture, swatch);
 		const bool find = !mixed && !current.path.empty() && picker.library;
 		changed |= DropAsset(field, id, type, options);
 		// A single click only opens the picker when there is nothing to find.

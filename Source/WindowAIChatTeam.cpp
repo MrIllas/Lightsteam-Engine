@@ -253,6 +253,8 @@ void WindowAIChat::WorkerControls(const Ember::Team& team, const Ember::Worker& 
 	};
 	if (menu && button("Inspect"))
 		inspect();
+	if (hasGameplay && hasGameplay(worker.chat.id) && button("Watch Gameplay"))
+		watchGameplay(worker.chat.id);
 	if (live && worker.status != "Cancelled")
 	{
 		ImGui::BeginDisabled(worker.image);

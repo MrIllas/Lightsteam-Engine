@@ -230,8 +230,6 @@ void SceneSelection::Draw(VisualPick& picking, SceneGizmos& gizmos, GameObject* 
 		pressedIcon = icon ? icon->uuid : "";
 		pressedCluster = gizmos.OverCluster();
 		requested = context ? Action::Context : Action::Select;
-		if (!context && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-			requested = Action::Inspect;
 		mode = Mode::Replace;
 		if (requested == Action::Select)
 		{
@@ -252,7 +250,6 @@ void SceneSelection::Draw(VisualPick& picking, SceneGizmos& gizmos, GameObject* 
 	if (!context && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
 	{
 		box = true;
-		requested = Action::Select;
 	}
 	ImRect area(start, start);
 	if (box)

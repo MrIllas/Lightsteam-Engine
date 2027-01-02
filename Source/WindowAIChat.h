@@ -65,6 +65,9 @@ private:
 	friend struct EmberCapture;
 	friend class ModuleEditor;
 	friend class ProjectHistory;
+	friend class WindowEmberGameplay;
+	std::function<bool(int)> hasGameplay;
+	std::function<void(int)> watchGameplay;
 	ModuleAI& ai;
 	Ember::ChatSession chatSession;
 	std::function<void(const std::string&)> openDocs;

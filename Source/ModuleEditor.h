@@ -45,6 +45,7 @@ class WindowLibrary;
 class AnimationEditor;
 class WindowConsole;
 class WindowAIChat;
+class WindowEmberGameplay;
 class WindowDocs;
 class WindowVault;
 class WindowAudioMixer;
@@ -184,6 +185,7 @@ private:
 	// Opens the window or brings it to the front. Never closes it.
 	void OpenPanel(Window& window);
 	WindowAIChat* ember = nullptr;
+	WindowEmberGameplay* gameplay = nullptr;
 	WindowDocs* docs = nullptr;
 	WindowVault* vaultWindow = nullptr;
 	WindowAudioMixer* audioMixer = nullptr;

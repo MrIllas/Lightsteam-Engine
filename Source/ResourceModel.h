@@ -25,6 +25,7 @@ public:
 	bool HasRig() const;
 	// Takes a rig that was already read from the project file, with the clip edits.
 	void SetRig(std::shared_ptr<const Animation::Rig> loaded);
+	void ModelImported();
 	void ReleaseRig();
 
 	// What the Animation window changed in the imported clips, by clip name.

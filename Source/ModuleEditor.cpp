@@ -21,6 +21,7 @@
 #include "Window.h"
 #include "WindowAbout.h"
 #include "WindowAIChat.h"
+#include "WindowEmberGameplay.h"
 #include "WindowDocs.h"
 #include "WindowEvolveEmber.h"
 #include "WindowConfiguration.h"
@@ -150,7 +151,7 @@ void ModuleEditor::LoadIcons()
 	load("Logo/logo.png", {"Lightsteam.Logo"}, false);
 	load("Windows/window_about.png", {"About"});
 	load("Vault/keyframe.png", {"Animation"});
-	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
+	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEmberGameplay::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
 	load("Ember/tasks.png", {"Ember.Tasks"}, false);
 	load("Ember/information.png", {"Ember.Information"});
@@ -161,6 +162,13 @@ void ModuleEditor::LoadIcons()
 	load("Windows/window_inspector.png", {"Inspector"});
 	load("Windows/window_library.png", {"Library"});
 	load("Windows/window_settings.png", {"Configuration", "Project Settings"});
+	load("Windows/window_animator.png", {"Animator"});
+	load("Windows/window_timeline.png", {"Timeline"});
+	load("Windows/window_audio_mixer.png", {"Audio Mixer"});
+	load("Windows/window_lighting.png", {"Lighting"});
+	load("Windows/window_post_processing.png", {"Post-Processing"});
+	load("Windows/window_history.png", {"History"});
+	load("Windows/window_usages.png", {"Find Usages"});
 	load("player-play.png", {"Play", "Resume", "Build and Run"});
 	load("player-stop.png", {"Stop"});
 	load("player-pause.png", {"Pause"});
@@ -298,6 +306,17 @@ bool ModuleEditor::Start()
 		configuration->OpenEmber();
 	});
 	windows.emplace_back(ember);
+	gameplay = new WindowEmberGameplay(*ember);
+	windows.emplace_back(gameplay);
+	ember->hasGameplay = [this](int id)
+	{
+		return gameplay->HasTest(id);
+	};
+	ember->watchGameplay = [this](int id)
+	{
+		OpenPanel(*gameplay);
+		gameplay->Watch(id);
+	};
 	vaultWindow = new WindowVault(*ai, *app->audio, &ember->Vault());
 	vaultWindow->directory = vaultDirectory;
 	vaultWindow->scenePreviews = &thumbnails.scenes;
@@ -444,6 +463,8 @@ bool ModuleEditor::CleanUp()
 		vaultWindow->Shutdown();
 	if (ember)
 		ember->Shutdown();
+	if (gameplay)
+		gameplay->Clear();
 	eProps->hierarchy.Close();
 	eProps->reflectionCapture.Reset();
 	ai->CleanUp();
@@ -523,6 +544,7 @@ UpdateStatus ModuleEditor::Update()
 	ai->Update();
 	vaultWindow->Poll();
 	DrawEditorGui();
+	gameplay->FinishFrame();
 	thumbnails.scenes.Record();
 	thumbnails.models.Record();
 
@@ -682,7 +704,7 @@ const std::vector<ModuleEditor::WindowMenu>& ModuleEditor::WindowMenus()
 		{"Editors", {{"Animation", "Animator", "Timeline"}, {"Code Editor"}, {"Vault"}}},
 		{"Panels",
 			{{"Hierarchy", "Inspector", "Library", "Console"}, {"Lighting", "Post-Processing", "Audio Mixer"}, {"History", "Find Usages"},
-				{"Ember Chat", WindowEvolveEmber::Title}, {"Configuration", "Project Settings"}}}};
+				{"Ember Chat", WindowEmberGameplay::Title, WindowEvolveEmber::Title}, {"Configuration", "Project Settings"}}}};
 	return menus;
 }
 
@@ -1187,8 +1209,6 @@ void ModuleEditor::OpenPanel(Window& window)
 	}
 	if (maximizer.Maximized() && maximizer.Maximized() != &window)
 		maximizer.Restore();
-	if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(&window))
-		inspector->Open();
 	if (!window.enabled)
 	{
 		window.enabled = true;
@@ -1579,12 +1599,6 @@ void ModuleEditor::UpdateWindows()
 			continue;
 		if (panel->Backdrop() || (wasPlaying && dynamic_cast<PanelEditor*>(panel)))
 			continue;
-		if (WindowInspector* inspector = dynamic_cast<WindowInspector*>(panel))
-		{
-			inspector->rightInset = ember->ReservedWidth();
-			inspector->DrawWorkspace(sceneView->enabled ? sceneView : nullptr, &maximizer);
-			continue;
-		}
 		EditorWorkspace::Place(*panel);
 		panel->Update();
 	}
@@ -1615,6 +1629,8 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 			docs->Load(node);
 		if (windows[i] == ember)
 			ember->LoadSettings(node);
+		if (windows[i] == gameplay)
+			gameplay->Load(node);
 		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i]))
 			library->LoadZoom(node);
 		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i]))
@@ -1655,6 +1671,8 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 			docs->Save(node);
 		if (windows[i] == ember)
 			ember->SaveSettings(node);
+		if (windows[i] == gameplay)
+			gameplay->Save(node);
 		if (WindowLibrary* library = dynamic_cast<WindowLibrary*>(windows[i]))
 			library->SaveZoom(node);
 		if (WindowConsole* console = dynamic_cast<WindowConsole*>(windows[i]))

@@ -1415,6 +1415,8 @@ namespace Ember
 				RequestCount(chat.task ? chat.task->runRequests : turn.requests, ai.RequestLimit()));
 			if (step.checkFailed)
 				detail += "Gameplay check failed. See measured results in the conversation.";
+			else if (!step.playFailure.empty())
+				detail += step.playFailure;
 			else if (const Ember::EditorIssue* issue = dynamic_cast<const EditorIssue*>(&e))
 				detail += issue->what();
 			else if (const Json::exception* json = dynamic_cast<const Json::exception*>(&e))
@@ -2225,6 +2227,8 @@ namespace Ember
 			if (chat.title.empty())
 				chat.title = chat.draft.empty() ? "Attachments" : FirstLine(chat.draft);
 			chat.turns.push_back({{std::exchange(chat.draft, {}), {}}, {}});
+			if (editor.beginTask && !chat.worker)
+				editor.beginTask();
 			Ember::Turn& turn = chat.turns.back();
 			turn.plan.autoTesting = ai.AutoTesting();
 			turn.attached = std::exchange(chat.attached, {});

@@ -487,10 +487,99 @@ namespace
 
 void MeshImporter::ImportToProject(ResourceModel* resource)
 {
+	ImportModel(resource, std::string(PROJECT_MODELS) + "/" + LS_UUID::Generate() + ".mdl");
+}
+
+void MeshImporter::ReimportModel(ResourceModel& resource)
+{
+	const std::string path = resource.GetProjectFile();
+	const std::filesystem::path cache(path);
+	const std::string id = cache.stem().string();
+	if (cache.parent_path() != PROJECT_MODELS || cache.extension() != ".mdl" || id.size() != 36 ||
+		id.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos)
+	{
+		throw std::runtime_error("Invalid model cache path");
+	}
+	ImportModel(&resource, path);
+	resource.Save();
+	Resource::NotifyChanged();
+}
+
+void MeshImporter::ImportModel(ResourceModel* resource, const std::string& path)
+{
 	const size_t previous = resource->meshes.size();
 	try
 	{
-		ImportModel(resource);
+		std::string extension = std::filesystem::path(resource->GetAssetsFile()).extension().string();
+		std::ranges::transform(extension, extension.begin(), [](unsigned char ch)
+		{
+			return char(std::tolower(ch));
+		});
+		if (extension == ".gltf" || extension == ".glb")
+		{
+			Animation::Model model = Animation::ReadGltf(resource->GetAssetsFile());
+			ImportSurfaces(*resource, model);
+			SaveAnimated(model, resource, path);
+			return;
+		}
+		std::unique_ptr<GameObject> parent;
+		size_t nextMesh = 0;
+		// GlobalScale converts the unit that the file declares to metres.
+		AssimpUtilities::Scene imported = AssimpUtilities::Import(resource->GetAssetsFile());
+		const aiScene* scene = imported.get();
+		aiNode* node = nullptr;
+		if (!scene || !scene->mRootNode)
+			throw std::runtime_error(aiGetErrorString());
+		bool animated = scene->HasAnimations();
+		for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+		{
+			aiMesh* mesh = scene->mMeshes[i];
+			if (mesh->HasBones() || mesh->mNumAnimMeshes)
+				animated = true;
+		}
+		if (animated)
+		{
+			Animation::Model model;
+			model.rig = Animation::ImportRig(*scene, resource->GetAssetsFile());
+			std::vector<std::string> materials = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
+			for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+			{
+				aiMesh* mesh = scene->mMeshes[i];
+				model.parts.push_back({mesh->mName.C_Str(), GenerateMesh(mesh, &model.rig.skins.at(i), scene), materials.at(mesh->mMaterialIndex)});
+			}
+			SaveAnimated(model, resource, path);
+			return;
+		}
+
+		// Load model from assets
+		if (scene != nullptr && scene->HasMeshes())
+		{
+			LOG(LOG_TYPE::SUCCESS, "IMPORTING MODEL TO PROJECT: %s", resource->GetAssetsFile().c_str());
+
+			node = scene->mRootNode;
+
+			std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
+			parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, *resource, nextMesh));
+		}
+
+		if (parent != nullptr)
+		{
+			// Save model to Project/Model
+			nlohmann::JsonData data;
+			std::vector<nlohmann::ordered_json> goPool;
+
+			SaveGameObjects(parent.get(), goPool);
+			data.data.emplace("Model", goPool);
+
+			GameFiles::Replace(path, data.data.dump(4));
+			resource->SetProjectFile(path);
+			resource->ModelImported();
+			TrimMeshes(*resource, nextMesh);
+		}
+		else
+		{
+			throw std::runtime_error("Model has no meshes");
+		}
 	}
 	catch (...)
 	{
@@ -499,82 +588,7 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 	}
 }
 
-void MeshImporter::ImportModel(ResourceModel* resource)
-{
-	std::string extension = std::filesystem::path(resource->GetAssetsFile()).extension().string();
-	std::ranges::transform(extension, extension.begin(), [](unsigned char ch)
-	{
-		return char(std::tolower(ch));
-	});
-	if (extension == ".gltf" || extension == ".glb")
-	{
-		Animation::Model model = Animation::ReadGltf(resource->GetAssetsFile());
-		ImportSurfaces(*resource, model);
-		SaveAnimated(model, resource);
-		return;
-	}
-	std::unique_ptr<GameObject> parent;
-	size_t nextMesh = 0;
-	// GlobalScale converts the unit that the file declares to metres.
-	AssimpUtilities::Scene imported = AssimpUtilities::Import(resource->GetAssetsFile());
-	const aiScene* scene = imported.get();
-	aiNode* node = nullptr;
-	if (!scene || !scene->mRootNode)
-		throw std::runtime_error(aiGetErrorString());
-	bool animated = scene->HasAnimations();
-	for (unsigned i = 0; i < scene->mNumMeshes; ++i)
-	{
-		aiMesh* mesh = scene->mMeshes[i];
-		if (mesh->HasBones() || mesh->mNumAnimMeshes)
-			animated = true;
-	}
-	if (animated)
-	{
-		Animation::Model model;
-		model.rig = Animation::ImportRig(*scene, resource->GetAssetsFile());
-		std::vector<std::string> materials = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
-		for (unsigned i = 0; i < scene->mNumMeshes; ++i)
-		{
-			aiMesh* mesh = scene->mMeshes[i];
-			model.parts.push_back({mesh->mName.C_Str(), GenerateMesh(mesh, &model.rig.skins.at(i), scene), materials.at(mesh->mMaterialIndex)});
-		}
-		SaveAnimated(model, resource);
-		return;
-	}
-
-	// Load model from assets
-	if (scene != nullptr && scene->HasMeshes())
-	{
-		LOG(LOG_TYPE::SUCCESS, "IMPORTING MODEL TO PROJECT: %s", resource->GetAssetsFile().c_str());
-
-		node = scene->mRootNode;
-
-		std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
-		parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, *resource, nextMesh));
-	}
-
-	if (parent != nullptr)
-	{
-		// Save model to Project/Model
-		nlohmann::JsonData data;
-		std::vector<nlohmann::ordered_json> goPool;
-
-		SaveGameObjects(parent.get(), goPool);
-		data.data.emplace("Model", goPool);
-
-		std::string savePath = PROJECT_MODELS;
-		savePath += "/";
-		savePath += LS_UUID::Generate();
-		savePath += ".mdl";
-
-		GameFiles::Replace(savePath, data.data.dump(4));
-		resource->SetProjectFile(savePath);
-		resource->ReleaseRig();
-		TrimMeshes(*resource, nextMesh);
-	}
-}
-
-void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource)
+void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource, const std::string& path)
 {
 	std::unique_ptr<GameObject> root = std::make_unique<GameObject>(std::filesystem::path(resource->GetAssetsFile()).stem().string());
 	ComponentAnimator* animator = static_cast<ComponentAnimator*>(root->CreateComponent(ANIMATOR));
@@ -596,10 +610,9 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	std::vector<Animation::Json> rows;
 	SaveGameObjects(root.get(), rows);
 	Animation::Json data = {{"Model", std::move(rows)}, {"Animation", rig.Write()}};
-	std::string path = std::string(PROJECT_MODELS) + "/" + LS_UUID::Generate() + ".mdl";
 	GameFiles::Replace(path, data.dump());
 	resource->SetProjectFile(path);
-	resource->ReleaseRig();
+	resource->ModelImported();
 	TrimMeshes(*resource, model.parts.size());
 }
 
@@ -631,7 +644,11 @@ void MeshImporter::BindMesh(ResourceModel& resource, size_t index, Meshe mesh, C
 	slot->SetProjectFile(path);
 	// A scene or LOD can still hold this resource. The temporary import hierarchy
 	// releases only its own reference when it is destroyed.
-	if (!slot->meshRenderer)
+	if (slot->meshRenderer)
+	{
+		slot->meshRenderer->ReplaceGeometry(std::move(mesh));
+	}
+	else
 	{
 		slot->meshRenderer = new MeshRenderer(std::move(mesh));
 		slot->meshRenderer->uuid = id;
